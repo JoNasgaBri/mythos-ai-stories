@@ -1375,57 +1375,82 @@ export interface DifficultyMeta {
 export const DIFFICULTIES: DifficultyMeta[] = [
   {
     id: 'easy',
-    dc: 7,
+    dc: 11,
     label: { 'pt-BR': 'Fácil', en: 'Easy', fr: 'Facile' },
-    subtitle: { 'pt-BR': 'DC 7 · Foco na história', en: 'DC 7 · Story first', fr: 'DD 7 · Histoire avant tout' },
+    subtitle: {
+      'pt-BR': 'CD -2 · +1 PB · +25% PV · Explorador',
+      en: 'DC -2 · +1 PB · +25% HP · Explorer',
+      fr: 'DD -2 · +1 BM · +25% PV · Explorateur',
+    },
     philosophy: {
-      'pt-BR': 'O mundo favorece heroísmo e descobertas sem punições severas.',
-      en: 'The world favors heroic momentum with gentle consequences.',
-      fr: 'Le monde favorise l’élan héroïque sans punitions sévères.',
+      'pt-BR':
+        'Estilo Explorador (BG3): +25% PV, +1 de Proficiência, inimigos com -20% PV e sem golpes críticos.',
+      en: 'Explorer mode (BG3): +25% Hero HP, +1 Proficiency, foes at -20% HP and no enemy crits.',
+      fr: 'Mode Explorateur (BG3) : +25% PV, +1 Maîtrise, ennemis -20% PV sans critiques.',
     },
   },
   {
     id: 'normal',
-    dc: 11,
+    dc: 13,
     label: { 'pt-BR': 'Normal', en: 'Normal', fr: 'Normal' },
-    subtitle: { 'pt-BR': 'DC 11 · Equilíbrio clássico', en: 'DC 11 · Balanced stakes', fr: 'DD 11 · Équilibre classique' },
+    subtitle: {
+      'pt-BR': 'CD 0 · Regras D&D 5.2 Puras',
+      en: 'DC 0 · Pure D&D 5.2 Rules',
+      fr: 'DD 0 · Règles D&D 5.2 Pures',
+    },
     philosophy: {
-      'pt-BR': 'Sucessos parciais geram reviravoltas; boas táticas recompensam.',
-      en: 'Partial hits create drama; smart tactics pay off.',
-      fr: 'Les réussites partielles créent des rebondissements.',
+      'pt-BR':
+        'Equilíbrio puro SRD 5.2 (1.0×): tática, posicionamento e recursos sem penalidades extras.',
+      en: 'Pure SRD 5.2 balance (1.0×): tactics, positioning, and resources without hidden taxes.',
+      fr: 'Équilibre pur SRD 5.2 (1.0×) : tactique, placement et ressources authentiques.',
     },
   },
   {
     id: 'hard',
     dc: 14,
     label: { 'pt-BR': 'Difícil', en: 'Hard', fr: 'Difficile' },
-    subtitle: { 'pt-BR': 'DC 14 · Cada erro cobra preço', en: 'DC 14 · Mistakes bite back', fr: 'DD 14 · Chaque erreur se paie' },
+    subtitle: {
+      'pt-BR': 'CD +1 · Inimigos +20% PV · +15% XP',
+      en: 'DC +1 · Foes +20% HP · +15% XP',
+      fr: 'DD +1 · Ennemis +20% PV · +15% XP',
+    },
     philosophy: {
-      'pt-BR': 'Recursos importam, inimigos são espertos e riscos elevados exigem preparo.',
-      en: 'Supplies matter, foes adapt, and reckless risks hurt.',
-      fr: 'Les ressources comptent et les risques inconsidérés blessent.',
+      'pt-BR':
+        'Estilo Estrategista: CD +1, inimigos com +20% PV e +1 Acerto/Dano, recompensando com +15% XP.',
+      en: 'Tactician mode: DC +1, enemies get +20% HP and +1 Hit/Damage, rewarding +15% XP.',
+      fr: 'Mode Tacticien : DD +1, ennemis +20% PV et +1 Toucher/Dégâts, récompense +15% XP.',
     },
   },
   {
     id: 'insane',
-    dc: 17,
+    dc: 15,
     label: { 'pt-BR': 'Insano', en: 'Insane', fr: 'Insensé' },
-    subtitle: { 'pt-BR': 'DC 17 · Sobrevivência brutal', en: 'DC 17 · Brutal survival', fr: 'DD 17 · Survie brutale' },
+    subtitle: {
+      'pt-BR': 'CD +2 · Chefe Lendário · +25% XP',
+      en: 'DC +2 · Legendary Boss · +25% XP',
+      fr: 'DD +2 · Boss Légendaire · +25% XP',
+    },
     philosophy: {
-      'pt-BR': 'O mundo é hostil e imprevisível. Use itens e sinergias para sobreviver.',
-      en: 'Hostile world. Lean on skills, leverage, and items to survive.',
-      fr: 'Monde hostile. Exploitez chaque compétence et objet.',
+      'pt-BR':
+        'Sobrevivência brutal: CD +2, inimigos +35% PV (+2 Atk/+1 CA), Chefes com Ação Lendária e +25% XP.',
+      en: 'Brutal survival: DC +2, foes +35% HP (+2 Hit/+1 AC), Legendary Boss actions, and +25% XP.',
+      fr: 'Survie brutale : DD +2, ennemis +35% PV (+2/+1 CA), actions légendaires et +25% XP.',
     },
   },
   {
     id: 'good-luck',
-    dc: 19,
+    dc: 16,
     label: { 'pt-BR': 'Boa Sorte', en: 'Good Luck', fr: 'Bonne Chance' },
-    subtitle: { 'pt-BR': 'DC 19 · Impiedoso', en: 'DC 19 · Unforgiving fate', fr: 'DD 19 · Destin impitoyable' },
+    subtitle: {
+      'pt-BR': 'CD +3 · Modo Honra · +40% XP',
+      en: 'DC +3 · Honour Mode · +40% XP',
+      fr: 'DD +3 · Mode Honneur · +40% XP',
+    },
     philosophy: {
-      'pt-BR': 'Até ações simples cobram tensão. Somente astúcia extrema evita a ruína.',
-      en: 'Even routine moves carry peril. Only cunning escapes ruin.',
-      fr: 'Même les gestes simples comportent un péril mortel.',
+      'pt-BR':
+        'Modo Honra: CD +3 (nunca impossível no d20), inimigos +50% PV (+2 Atk/CA/Dano), Chefe Lendário, máx. 2 Descansos Curtos/dia e +40% XP.',
+      en: 'Honour mode: DC +3 (always fair on d20), foes +50% HP (+2 Hit/AC/Dmg), Legendary Boss, max 2 Short Rests/day, and +40% XP.',
+      fr: 'Mode Honneur : DD +3, ennemis +50% PV (+2/+2/+2), Boss Légendaire, max 2 Repos Courts/jour et +40% XP.',
     },
   },
 ];

@@ -136,6 +136,11 @@ export interface DndItemStats {
   strReq?: number; // 13 or 15 for heavy armor
   stealthDisadvantage?: boolean;
   healDice?: string; // e.g. '2d4+2' for Potion of Healing
+  tempHpGrant?: string; // e.g. '1d8+4' temporary HP elixir
+  spellGranted?: string;
+  passiveEffect?: string;
+  critRange?: number; // e.g. 19 for keen weapons
+  speedBonus?: number; // in feet, e.g. +5 or +10 for boots
   requiresAttunement?: boolean;
   attuned?: boolean;
 }
@@ -196,6 +201,7 @@ export interface Dnd5ePlayerSheet {
   pendingSubclassChoice?: boolean; // Triggered at Level 3
   pendingAsiOrFeat?: number; // Count of pending ASI/Feat choices (Lv 4/8/12/16/19...)
   pendingEpicBoon?: boolean; // Triggered at Level 19
+  storyAttributeBoons?: Partial<Record<AttributeId, number>>; // Rare BG3-style permanent story bonuses (up to 24), preserved across Respec
 }
 
 export interface PendingSavingThrow {
@@ -320,7 +326,9 @@ export type EquipSlot =
   | 'offhand'
   | 'head'
   | 'armor'
+  | 'boots'
   | 'accessory'
+  | 'ring'
   | 'utility';
 
 export interface ItemBonuses {
@@ -383,7 +391,17 @@ export interface TacticalAction {
   unlockHint?: string;
 }
 
-export type ItemCategory = 'weapon' | 'tool' | 'relic' | 'consumable' | 'clue' | 'misc';
+export type ItemCategory =
+  | 'weapon'
+  | 'armor'
+  | 'shield'
+  | 'accessory'
+  | 'consumable'
+  | 'tool'
+  | 'relic'
+  | 'clue'
+  | 'material'
+  | 'misc';
 
 export interface InventoryItem {
   id: string;
@@ -397,6 +415,12 @@ export interface InventoryItem {
   storage?: ItemStorageLocation;
   bonuses?: ItemBonuses;
   dndStats?: DndItemStats;
+  value?: number;
+  weight?: number;
+  charges?: number;
+  maxCharges?: number;
+  tags?: string[];
+  favorite?: boolean;
 }
 
 export interface Quest {
@@ -445,12 +469,16 @@ export interface NpcRecord {
   personality?: string;
   currentMood?: string;
   level?: number;
+  xp?: number;
+  xpToNextLevel?: number;
+  attributePoints?: number;
   vigor?: number;
   maxVigor?: number;
   armorClass?: number;
   attackBonus?: number;
   damageDice?: string;
   attributes?: CharacterAttributes;
+  equippedItems?: InventoryItem[];
   skills?: string[];
   traits?: string[];
   likes?: string[];
@@ -458,9 +486,12 @@ export interface NpcRecord {
   bondMemories?: NpcBondMemory[];
   orgMember?: boolean;
   orgRank?: OrgRank;
+  orgRankTitle?: string;
   orgDivision?: OrgDivisionId;
   orgDuty?: OrgMemberDuty;
   dailyWage?: number;
+  factionId?: string;
+  factionRankTitle?: string;
   injuryNote?: string;
   recoveryHoursLeft?: number;
   hiddenFlaw?: string;
@@ -507,6 +538,15 @@ export type FactionTreaty =
   | 'alliance'
   | 'war';
 
+export type FactionHierarchyStyle =
+  | 'monarchy'
+  | 'council'
+  | 'military'
+  | 'syndicate'
+  | 'guild'
+  | 'cult'
+  | 'corporate';
+
 export interface FactionRecord {
   id: string;
   name: string;
@@ -515,6 +555,13 @@ export interface FactionRecord {
   influence: string;
   treaty?: FactionTreaty;
   reputationScore?: number; // -100 to 100
+  hierarchyStyle?: FactionHierarchyStyle;
+  leaderName?: string;
+  leaderTitle?: string;
+  ranks?: string[]; // ascending ranks from lowest to highest
+  playerRankIndex?: number; // -1 = outsider, 0..ranks.length-1 = protagonist rank
+  hierarchyNotes?: string;
+  subGroups?: string[];
 }
 
 export interface CanonFact {
@@ -957,6 +1004,11 @@ export interface AiStateChanges {
     division?: OrgDivisionId;
     dailyWage?: number;
   };
+  permanentAttributeBonus?: {
+    attribute: AttributeId;
+    amount: 1 | 2;
+    source: string;
+  };
   addCanonFacts?: string[];
 }
 
@@ -1252,10 +1304,26 @@ export type OrgDivisionId =
 
 export type OrgRank =
   | 'leader'
+  | 'commander'
   | 'lieutenant'
   | 'specialist'
   | 'member'
+  | 'recruit'
   | 'hired_merc';
+
+export type OrgHierarchyStructure =
+  | 'pyramidal'
+  | 'council'
+  | 'cells'
+  | 'meritocracy'
+  | 'feudal';
+
+export interface OrgHierarchyConfig {
+  structure: OrgHierarchyStructure;
+  rankTitles?: Partial<Record<OrgRank, string>>;
+  divisionLeaders?: Partial<Record<OrgDivisionId, string>>;
+  allowAutoPromotion?: boolean;
+}
 
 export type OrgMemberDuty =
   | 'available'
@@ -1355,7 +1423,7 @@ export interface OrgHistoryEntry {
   id: string;
   day: number;
   turn: number;
-  kind: 'founded' | 'operation' | 'upkeep' | 'recruit' | 'outpost' | 'diplomacy';
+  kind: 'founded' | 'operation' | 'upkeep' | 'recruit' | 'outpost' | 'diplomacy' | 'hierarchy';
   text: string;
 }
 
@@ -1369,6 +1437,7 @@ export interface OrganizationState {
   morale: number; // 0 to 100
   heat: number; // 0 to 100
   policies: OrgPolicies;
+  hierarchy?: OrgHierarchyConfig;
   outposts: OrgOutpost[];
   operations: OrgOperation[];
   recruitPool: OrgRecruitCandidate[];

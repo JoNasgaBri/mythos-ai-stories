@@ -156,12 +156,16 @@ export function normalizeCampaign(raw: Partial<Campaign>): Campaign {
           item.equipSlot ?? inferEquipSlotFromCategory(item.category, item.name),
       }))
     : [];
-  const computedMaxVigor = computeMaxHpForRuleset(ruleset, {
-    level,
-    attributes,
-    inventory,
-    dnd: rawPlayer?.dnd,
-  });
+  const computedMaxVigor = computeMaxHpForRuleset(
+    ruleset,
+    {
+      level,
+      attributes,
+      inventory,
+      dnd: rawPlayer?.dnd,
+    },
+    raw.difficulty,
+  );
   const minPlayerFloor = ruleset === 'dnd5e_2024' ? 4 : 60;
   const maxVigor =
     typeof rawPlayer?.maxVigor === 'number' && rawPlayer.maxVigor >= minPlayerFloor

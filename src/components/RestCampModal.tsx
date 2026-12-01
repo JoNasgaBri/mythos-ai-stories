@@ -6,12 +6,13 @@ import {
   Heart,
   Home,
   Moon,
+  RotateCcw,
   Shield,
   Sparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { isDndRuleset } from '../engine/dnd52Rules';
+import { getDifficultyBalance, isDndRuleset } from '../engine/dnd52Rules';
 import {
   formatClockTime,
   getAttributeModifier,
@@ -45,6 +46,7 @@ interface RestCampModalProps {
   isBusy: boolean;
   onClose: () => void;
   onConfirmRest: (payload: RestChoicePayload) => void;
+  onOpenRespec?: () => void;
 }
 
 const REST_FLAVOR: Record<
@@ -89,6 +91,7 @@ export function RestCampModal({
   isBusy,
   onClose,
   onConfirmRest,
+  onOpenRespec,
 }: RestCampModalProps) {
   const [kind, setKind] = useState<RestKind>('short');
   const [focus, setFocus] = useState<RestFocus>('quiet');
@@ -105,6 +108,12 @@ export function RestCampModal({
   const missingHp = Math.max(0, campaign.player.maxVigor - campaign.player.vigor);
   const effConMod = getAttributeModifier(getEffectiveAttributes(campaign.player).con);
   const pb = getProficiencyBonus(campaign.player.level);
+  const diffBalance = getDifficultyBalance(campaign.difficulty);
+  const dndShortRestCap = diffBalance.shortRestMaxPerDay;
+  const shortRestsUsed = campaign.worldClock?.shortRestsUsedToday ?? 0;
+  const effectiveShortCap = isDnd ? dndShortRestCap : MAX_SHORT_RESTS_PER_DAY;
+  const shortRestsLeft =
+    effectiveShortCap !== null ? Math.max(0, effectiveShortCap - shortRestsUsed) : null;
 
   const aliveNpcs = campaign.codex.npcs.filter((n) => n.status === 'alive');
   const partyFirst = [
@@ -123,8 +132,7 @@ export function RestCampModal({
 
   useEffect(() => {
     if (!open) return;
-    const used = campaign.worldClock?.shortRestsUsedToday ?? 0;
-    setKind(!isDnd && used >= MAX_SHORT_RESTS_PER_DAY ? 'long' : 'short');
+    setKind(shortRestsLeft !== null && shortRestsLeft <= 0 ? 'long' : 'short');
     setFocus('quiet');
     setCompanionName(partyFirst[0]?.name ?? '');
     setSkillName(skills[0]?.name ?? '');
@@ -146,8 +154,6 @@ export function RestCampModal({
 
   const flavor =
     REST_FLAVOR[campaign.world.primaryTheme] ?? REST_FLAVOR.fantasy;
-  const shortRestsUsed = campaign.worldClock?.shortRestsUsedToday ?? 0;
-  const shortRestsLeft = Math.max(0, MAX_SHORT_RESTS_PER_DAY - shortRestsUsed);
   const hasMedbay = Boolean(
     campaign.stronghold?.upgrades.some((u) => u.id === 'medbay'),
   );
@@ -198,19 +204,44 @@ export function RestCampModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {isDnd && onOpenRespec ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenRespec();
+                }}
+                title="Respec (Redistribuir atributos, talentos e perícias)"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Respec</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="max-h-[75vh] space-y-4 overflow-y-auto p-5">
           <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
             {flavor.subtitle}
           </p>
+
+          {isDnd && dndShortRestCap !== null ? (
+            <div className="flex items-center justify-between rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-200">
+              <span>Modo Honra (Boa Sorte): máx. {dndShortRestCap} Descansos Curtos por dia.</span>
+              <span className="font-mono-tech font-bold text-amber-300">
+                {shortRestsLeft}/{dndShortRestCap}
+              </span>
+            </div>
+          ) : null}
 
           {isHighTension ? (
             <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--warning)]/50 bg-[var(--warning)]/10 p-3 text-xs text-[var(--warning)]">
@@ -225,7 +256,7 @@ export function RestCampModal({
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              disabled={!isDnd && shortRestsLeft <= 0}
+              disabled={shortRestsLeft !== null && shortRestsLeft <= 0}
               onClick={() => setKind('short')}
               className={`rounded-2xl border p-3.5 text-left transition disabled:opacity-45 ${
                 kind === 'short'
@@ -239,7 +270,11 @@ export function RestCampModal({
                   Descanso Curto
                 </span>
                 <span className="font-mono-tech rounded bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 text-[10px] text-[var(--accent)]">
-                  {isDnd ? `${hitDiceAvailable}/${campaign.player.level} d${hitDieSize}` : `${shortRestsLeft}/${MAX_SHORT_RESTS_PER_DAY}`}
+                  {isDnd
+                    ? dndShortRestCap !== null
+                      ? `${shortRestsLeft}/${dndShortRestCap} · ${hitDiceAvailable}d${hitDieSize}`
+                      : `${hitDiceAvailable}/${campaign.player.level} d${hitDieSize}`
+                    : `${shortRestsLeft}/${MAX_SHORT_RESTS_PER_DAY}`}
                 </span>
               </div>
               <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-secondary)]">

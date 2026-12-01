@@ -43,10 +43,13 @@ export function LevelUpModal({
   const needsAsi = (dnd?.pendingAsiOrFeat ?? 0) > 0;
   const needsBoon = Boolean(dnd?.pendingEpicBoon);
 
+  const unownedGeneralFeats = GENERAL_FEATS.filter((f) => !dnd?.featIds.includes(f.id));
   const [subclassId, setSubclassId] = useState<string>(cls?.subclasses[0]?.id ?? '');
   const [asiMode, setAsiMode] = useState<'asi' | 'feat'>('asi');
   const [asiPoints, setAsiPoints] = useState<Partial<Record<AttributeId, number>>>({});
-  const [selectedFeatId, setSelectedFeatId] = useState<string>(GENERAL_FEATS[0]?.id ?? 'grappler');
+  const [selectedFeatId, setSelectedFeatId] = useState<string>(
+    unownedGeneralFeats[0]?.id ?? GENERAL_FEATS[0]?.id ?? 'grappler',
+  );
   const [featAbility, setFeatAbility] = useState<AttributeId>('str');
   const [epicBoonId, setEpicBoonId] = useState<string>(EPIC_BOONS[0]?.id ?? 'boon_combat_prowess');
   const [epicBoonAbility, setEpicBoonAbility] = useState<AttributeId>('str');
@@ -57,6 +60,7 @@ export function LevelUpModal({
   const chosenFeat = DND_FEATS[selectedFeatId];
   const featOpts = chosenFeat?.abilityBonusOptions ?? ATTRIBUTE_KEYS;
   const validFeatAbility = featOpts.includes(featAbility) ? featAbility : featOpts[0];
+  const featAlreadyOwned = dnd.featIds.includes(selectedFeatId);
 
   const adjustAsi = (key: AttributeId, delta: number) => {
     const base = campaign.player.attributes[key] ?? 10;
@@ -70,7 +74,7 @@ export function LevelUpModal({
 
   const canSubmit =
     (!needsSubclass || Boolean(subclassId)) &&
-    (!needsAsi || asiMode === 'feat' || spentAsi === 2) &&
+    (!needsAsi || (asiMode === 'asi' ? spentAsi === 2 : !featAlreadyOwned)) &&
     (!needsBoon || Boolean(epicBoonId));
 
   const handleConfirm = () => {
@@ -233,40 +237,70 @@ export function LevelUpModal({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {GENERAL_FEATS.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setSelectedFeatId(f.id)}
-                        className={`rounded-xl border p-2.5 text-left transition ${
-                          selectedFeatId === f.id
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-                        }`}
-                      >
-                        <div className="text-xs font-bold text-[var(--text-primary)]">{f.label}</div>
-                        <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">{f.summary}</p>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
-                    <span className="text-[var(--text-secondary)]">+1 em Atributo (2024):</span>
-                    <div className="flex gap-1">
-                      {featOpts.map((a) => (
+                  <div className="grid max-h-[240px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                    {GENERAL_FEATS.map((f) => {
+                      const alreadyOwned = dnd.featIds.includes(f.id);
+                      return (
                         <button
-                          key={a}
+                          key={f.id}
                           type="button"
-                          onClick={() => setFeatAbility(a)}
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                            validFeatAbility === a
-                              ? 'bg-[var(--accent)] text-black'
-                              : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                          disabled={alreadyOwned}
+                          onClick={() => setSelectedFeatId(f.id)}
+                          className={`rounded-xl border p-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                            selectedFeatId === f.id && !alreadyOwned
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
                           }`}
                         >
-                          {ATTRIBUTE_META[a].short[language]}
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-bold text-[var(--text-primary)]">{f.label}</span>
+                            {alreadyOwned ? (
+                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                                Já possui
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">{f.summary}</p>
                         </button>
-                      ))}
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                    <span className="text-[var(--text-secondary)]">
+                      {selectedFeatId === 'resilient'
+                        ? '+1 Atributo & Proficiência em Salvaguarda:'
+                        : '+1 em Atributo (2024):'}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {featOpts.map((a) => {
+                        const alreadySave =
+                          selectedFeatId === 'resilient' &&
+                          dnd.savingThrowProficiencies.includes(a);
+                        return (
+                          <button
+                            key={a}
+                            type="button"
+                            onClick={() => setFeatAbility(a)}
+                            title={
+                              alreadySave
+                                ? 'Você já possui proficiência nesta salvaguarda'
+                                : selectedFeatId === 'resilient'
+                                  ? 'Nova proficiência em Salvaguarda!'
+                                  : undefined
+                            }
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                              validFeatAbility === a
+                                ? 'bg-[var(--accent)] text-black'
+                                : alreadySave
+                                  ? 'bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                                  : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {ATTRIBUTE_META[a].short[language]}
+                            {selectedFeatId === 'resilient' && !alreadySave ? ' ★' : ''}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

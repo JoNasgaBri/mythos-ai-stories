@@ -1,5 +1,6 @@
 import {
   Activity,
+  Award,
   Camera,
   Check,
   Gift,
@@ -11,8 +12,10 @@ import {
   Ruler,
   Shield,
   Sparkles,
+  Sword,
   ThumbsDown,
   ThumbsUp,
+  TrendingUp,
   User,
   UserMinus,
   UserPlus,
@@ -21,18 +24,26 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  computeNpcCombatProfile,
+  getXpDeltaForRuleset,
+  isDndRuleset,
+} from '../engine/dnd52Rules';
+import {
   ATTRIBUTE_KEYS,
   ATTRIBUTE_META,
   defaultNpcAttributes,
   formatModifier,
   getAttributeModifier,
+  MAX_LEVEL,
   MAX_PARTY_SIZE,
+  NATURAL_ATTRIBUTE_CAP,
   RARITY_META,
   RELATIONSHIP_META,
 } from '../engine/rpgSystem';
 import type {
   AttributeId,
   Campaign,
+  CharacterAttributes,
   InventoryItem,
   LanguageId,
   NpcRecord,
@@ -52,6 +63,11 @@ interface RelationshipsModalProps {
   onGiftItemToNpc: (npcId: string, itemId: string) => void;
   onTalkToNpc: (npc: NpcRecord) => void;
   onSpendQualityTime: (npc: NpcRecord) => void;
+  onSpendCompanionAttributePoint?: (npcId: string, attr: AttributeId) => void;
+  onAwardCompanionXp?: (npcId: string, amount: number) => void;
+  onSyncCompanionLevel?: (npcId: string) => void;
+  onEquipItemToNpc?: (npcId: string, itemId: string) => void;
+  onUnequipItemFromNpc?: (npcId: string, gearItemId: string) => void;
 }
 
 const RELATIONSHIP_ORDER: RelationshipTier[] = [
@@ -78,6 +94,11 @@ export function RelationshipsModal({
   onGiftItemToNpc,
   onTalkToNpc,
   onSpendQualityTime,
+  onSpendCompanionAttributePoint,
+  onAwardCompanionXp,
+  onSyncCompanionLevel,
+  onEquipItemToNpc,
+  onUnequipItemFromNpc,
 }: RelationshipsModalProps) {
   const [viewMode, setViewMode] = useState<'sheets' | 'web'>('sheets');
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -85,6 +106,7 @@ export function RelationshipsModal({
   );
   const [isEditing, setIsEditing] = useState(false);
   const [giftPickerOpen, setGiftPickerOpen] = useState(false);
+  const [equipPickerOpen, setEquipPickerOpen] = useState(false);
 
   // Edit form drafts
   const [draftAge, setDraftAge] = useState('');
@@ -96,6 +118,15 @@ export function RelationshipsModal({
   const [draftAssistAttr, setDraftAssistAttr] = useState<AttributeId>('cha');
   const [draftRelationship, setDraftRelationship] =
     useState<RelationshipTier>('friend');
+  const [draftLevel, setDraftLevel] = useState<number>(1);
+  const [draftAttributes, setDraftAttributes] = useState<CharacterAttributes>({
+    str: 10,
+    dex: 10,
+    con: 10,
+    int: 10,
+    wis: 10,
+    cha: 10,
+  });
   const [draftSkills, setDraftSkills] = useState('');
   const [draftTraits, setDraftTraits] = useState('');
   const [draftLikes, setDraftLikes] = useState('');
@@ -106,6 +137,7 @@ export function RelationshipsModal({
     if (initialNpcId) setSelectedId(initialNpcId);
     setIsEditing(false);
     setGiftPickerOpen(false);
+    setEquipPickerOpen(false);
   }, [open, initialNpcId]);
 
   useEffect(() => {
@@ -135,14 +167,19 @@ export function RelationshipsModal({
     sortedNpcs.find((n) => n.id === selectedId) ?? sortedNpcs[0] ?? null;
 
   const startEdit = (npc: NpcRecord) => {
+    const assist = npc.assistAttribute ?? 'wis';
     setDraftAge(npc.age ? String(npc.age) : '');
     setDraftHeight(npc.height ?? '');
     setDraftRole(npc.role ?? '');
     setDraftMood(npc.currentMood ?? '');
     setDraftAppearance(npc.appearance ?? '');
     setDraftPersonality(npc.personality ?? '');
-    setDraftAssistAttr(npc.assistAttribute ?? 'cha');
+    setDraftAssistAttr(assist);
     setDraftRelationship(npc.relationship ?? 'friend');
+    setDraftLevel(npc.level ?? 1);
+    setDraftAttributes({
+      ...(npc.attributes ?? defaultNpcAttributes(assist)),
+    });
     setDraftSkills((npc.skills ?? []).join(', '));
     setDraftTraits((npc.traits ?? []).join(', '));
     setDraftLikes((npc.likes ?? []).join(', '));
@@ -170,6 +207,8 @@ export function RelationshipsModal({
       personality: draftPersonality.trim() || undefined,
       assistAttribute: draftAssistAttr,
       relationship: draftRelationship,
+      level: Math.max(1, Math.min(MAX_LEVEL, Math.round(draftLevel || 1))),
+      attributes: draftAttributes,
       skills: parseCsv(draftSkills),
       traits: parseCsv(draftTraits),
       likes: parseCsv(draftLikes),
@@ -518,7 +557,6 @@ export function RelationshipsModal({
                 const attrs =
                   selectedNpc.attributes ?? defaultNpcAttributes(assistAttr);
                 const npcVigor = selectedNpc.vigor ?? selectedNpc.maxVigor ?? 100;
-                const npcMaxVigor = selectedNpc.maxVigor ?? 100;
                 const canDate =
                   selectedNpc.status === 'alive' &&
                   (affinity >= 30 ||
@@ -706,9 +744,26 @@ export function RelationshipsModal({
                       {isEditing ? (
                         <div className="mt-4 space-y-3 border-t border-[var(--border-subtle)] pt-4">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                            Personalizar Ficha (salva na memória da IA!)
+                            Personalizar Ficha & Atributos (salva na memória da IA!)
                           </div>
-                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                            <div>
+                              <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
+                                Nível (1–20)
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={MAX_LEVEL}
+                                value={draftLevel}
+                                onChange={(e) =>
+                                  setDraftLevel(
+                                    Math.max(1, Math.min(MAX_LEVEL, Number(e.target.value) || 1)),
+                                  )
+                                }
+                                className="font-mono-tech w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                              />
+                            </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
                                 Idade
@@ -770,6 +825,58 @@ export function RelationshipsModal({
                                   </option>
                                 ))}
                               </select>
+                            </div>
+                          </div>
+
+                          {/* Editable 6-Attribute BG3 Grid */}
+                          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                            <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                              <span>Atributos do Companheiro (6–20) · PV & CA recalculam ao salvar</span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                              {ATTRIBUTE_KEYS.map((k) => {
+                                const val = draftAttributes[k] ?? 10;
+                                const mod = getAttributeModifier(val);
+                                return (
+                                  <div
+                                    key={k}
+                                    className="flex flex-col items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5"
+                                  >
+                                    <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                                      {ATTRIBUTE_META[k].short[language]} ({formatModifier(mod)})
+                                    </span>
+                                    <div className="mt-1 flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDraftAttributes((prev) => ({
+                                            ...prev,
+                                            [k]: Math.max(6, (prev[k] ?? 10) - 1),
+                                          }))
+                                        }
+                                        className="flex h-5 w-5 items-center justify-center rounded bg-[var(--bg-elevated)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                      >
+                                        −
+                                      </button>
+                                      <span className="font-mono-tech w-6 text-center text-xs font-bold text-[var(--text-primary)]">
+                                        {val}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDraftAttributes((prev) => ({
+                                            ...prev,
+                                            [k]: Math.min(NATURAL_ATTRIBUTE_CAP, (prev[k] ?? 10) + 1),
+                                          }))
+                                        }
+                                        className="flex h-5 w-5 items-center justify-center rounded bg-[var(--bg-elevated)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
                           </div>
 
@@ -1010,105 +1117,300 @@ export function RelationshipsModal({
                       </div>
                     ) : null}
 
-                    {/* BG3 Companion Stats: Vigor + 6 Attributes + Skills + Traits */}
-                    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
-                      <div className="mb-3 flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          Status BG3 · Nível {selectedNpc.level ?? 1}
-                        </span>
-                        <span className="font-mono-tech inline-flex items-center gap-1 text-xs text-[var(--success)]">
-                          <Activity className="h-3.5 w-3.5" />
-                          Vigor {npcVigor}/{npcMaxVigor}
-                        </span>
-                      </div>
+                    {/* BG3 Companion Stats, XP Leveling, ASI & Equipment */}
+                    {(() => {
+                      const ruleset = isDndRuleset(campaign) ? 'dnd5e_2024' : 'mythos_legacy';
+                      const combatProf = computeNpcCombatProfile(
+                        selectedNpc,
+                        ruleset,
+                        campaign.difficulty,
+                      );
+                      const npcLevel = combatProf.level;
+                      const npcXp = selectedNpc.xp ?? 0;
+                      const npcNextXp =
+                        selectedNpc.xpToNextLevel ?? getXpDeltaForRuleset(npcLevel, ruleset);
+                      const npcXpPct =
+                        npcLevel >= MAX_LEVEL
+                          ? 100
+                          : Math.max(0, Math.min(100, Math.round((npcXp / Math.max(1, npcNextXp)) * 100)));
+                      const freePts = selectedNpc.attributePoints ?? 0;
+                      const npcGear = selectedNpc.equippedItems ?? [];
+                      const playerEquipable = campaign.player.inventory.filter(
+                        (i) => Boolean(i.equipSlot) && i.storage !== 'vehicle',
+                      );
 
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                        {ATTRIBUTE_KEYS.map((k) => {
-                          const val = attrs[k] ?? 10;
-                          const mod = getAttributeModifier(val);
-                          const isAssist = k === assistAttr;
-                          return (
-                            <div
-                              key={k}
-                              className={`flex flex-col items-center rounded-xl border px-2 py-2 text-center ${
-                                isAssist
-                                  ? 'border-[var(--success)]/60 bg-[var(--success)]/10'
-                                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
-                              }`}
-                            >
-                              <span className="text-[10px] font-bold text-[var(--text-muted)]">
-                                {ATTRIBUTE_META[k].short[language]}
-                              </span>
-                              <span className="font-display text-base font-bold text-[var(--text-primary)]">
-                                {formatModifier(mod)}
-                              </span>
-                              <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
-                                {val}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="mt-3.5 grid gap-3 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-2">
-                        <div>
-                          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                            Habilidades
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {(selectedNpc.skills ?? []).length > 0 ? (
-                              selectedNpc.skills!.map((sk) => (
-                                <span
-                                  key={sk}
-                                  className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
-                                >
-                                  {sk}
+                      return (
+                        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+                          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                              <Sparkles className="h-3.5 w-3.5" />
+                              Status BG3 · Nível {npcLevel}
+                              {npcLevel < MAX_LEVEL ? (
+                                <span className="font-mono-tech rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                                  {npcXp}/{npcNextXp} XP
                                 </span>
-                              ))
-                            ) : (
-                              <span className="text-[11px] text-[var(--text-muted)]">
-                                Clique em <strong>Editar Ficha</strong> ou interaja para revelar habilidades.
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                              ) : (
+                                <span className="rounded bg-[#fbbf24]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#fbbf24]">
+                                  MÁXIMO
+                                </span>
+                              )}
+                            </span>
 
-                        <div>
-                          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                            Traços & Preferências
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {!isEnded && onAwardCompanionXp && npcLevel < MAX_LEVEL ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onAwardCompanionXp(selectedNpc.id, 150)}
+                                  title="Concede +150 XP de treinamento tático ao companheiro"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:brightness-110"
+                                >
+                                  <TrendingUp className="h-3 w-3" />
+                                  <span>+150 XP Treino</span>
+                                </button>
+                              ) : null}
+                              {!isEnded &&
+                              onSyncCompanionLevel &&
+                              npcLevel < campaign.player.level ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSyncCompanionLevel(selectedNpc.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300 transition hover:brightness-110"
+                                >
+                                  <Award className="h-3 w-3" />
+                                  <span>Igualar Nv.{campaign.player.level}</span>
+                                </button>
+                              ) : null}
+                            </div>
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {(selectedNpc.traits ?? []).map((t) => (
-                              <span
-                                key={t}
-                                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                              >
-                                {t}
+
+                          {/* XP Bar */}
+                          <div className="mb-3 h-2 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[var(--accent)] to-[#fbbf24] transition-all duration-500"
+                              style={{ width: `${npcXpPct}%` }}
+                            />
+                          </div>
+
+                          {/* Live Derived Combat Stats */}
+                          <div className="mb-3 flex flex-wrap gap-1.5 text-[11px]">
+                            <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-[var(--success)]/35 bg-[var(--success)]/10 px-2 py-1 font-semibold text-[var(--success)]">
+                              <Activity className="h-3 w-3" />
+                              PV {npcVigor}/{combatProf.maxHp}
+                            </span>
+                            <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 font-semibold text-sky-300">
+                              <Shield className="h-3 w-3" />
+                              CA {combatProf.ac}
+                            </span>
+                            <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2 py-1 font-semibold text-amber-300">
+                              <Sword className="h-3 w-3" />
+                              Acerto +{combatProf.attackBonus} · {combatProf.damageDice}
+                            </span>
+                            <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[var(--text-secondary)]">
+                              Prof. +{combatProf.pb}
+                            </span>
+                          </div>
+
+                          {freePts > 0 && !isEnded ? (
+                            <div className="mb-3 flex items-center justify-between rounded-xl border border-[#fbbf24]/55 bg-[#fbbf24]/15 px-3 py-2 text-xs font-semibold text-[#fbbf24]">
+                              <span>✨ Pontos de Atributo (ASI) disponíveis para evoluir!</span>
+                              <span className="font-mono-tech">+{freePts} pts</span>
+                            </div>
+                          ) : null}
+
+                          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                            {ATTRIBUTE_KEYS.map((k) => {
+                              const effVal = combatProf.effectiveAttrs[k] ?? attrs[k] ?? 10;
+                              const baseVal = attrs[k] ?? 10;
+                              const mod = getAttributeModifier(effVal);
+                              const isAssist = k === assistAttr;
+                              const canSpend =
+                                freePts > 0 &&
+                                baseVal < NATURAL_ATTRIBUTE_CAP &&
+                                !isEnded &&
+                                Boolean(onSpendCompanionAttributePoint);
+                              return (
+                                <div
+                                  key={k}
+                                  className={`flex flex-col items-center rounded-xl border px-2 py-2 text-center ${
+                                    isAssist
+                                      ? 'border-[var(--success)]/60 bg-[var(--success)]/10'
+                                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                                  }`}
+                                >
+                                  <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                                    {ATTRIBUTE_META[k].short[language]}
+                                  </span>
+                                  <span className="font-display text-base font-bold text-[var(--text-primary)]">
+                                    {formatModifier(mod)}
+                                  </span>
+                                  <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
+                                    {effVal}
+                                    {effVal > baseVal ? (
+                                      <span className="ml-0.5 text-[var(--success)]">
+                                        (+{effVal - baseVal})
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                  {canSpend ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onSpendCompanionAttributePoint?.(selectedNpc.id, k)
+                                      }
+                                      className="mt-1 w-full rounded-md bg-[#fbbf24] py-0.5 text-[10px] font-bold text-[#111] hover:brightness-110"
+                                    >
+                                      +1
+                                    </button>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Companion Gear Management */}
+                          <div className="mt-3.5 border-t border-[var(--border-subtle)] pt-3">
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                Equipamento do Companheiro ({npcGear.length})
                               </span>
-                            ))}
-                            {(selectedNpc.likes ?? []).map((l) => (
-                              <span
-                                key={l}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--success)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--success)]"
-                              >
-                                <ThumbsUp className="h-2.5 w-2.5" />
-                                {l}
-                              </span>
-                            ))}
-                            {(selectedNpc.dislikes ?? []).map((d) => (
-                              <span
-                                key={d}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--danger)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--danger)]"
-                              >
-                                <ThumbsDown className="h-2.5 w-2.5" />
-                                {d}
-                              </span>
-                            ))}
+                              {!isEnded && onEquipItemToNpc && playerEquipable.length > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setEquipPickerOpen((v) => !v)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--accent)] hover:border-[var(--accent)]"
+                                >
+                                  <Sword className="h-3 w-3" />
+                                  <span>{equipPickerOpen ? 'Fechar Mochila' : 'Equipar da Mochila'}</span>
+                                </button>
+                              ) : null}
+                            </div>
+
+                            {npcGear.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {npcGear.map((g) => (
+                                  <div
+                                    key={g.id}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--text-primary)]"
+                                  >
+                                    <span
+                                      className="font-semibold"
+                                      style={{ color: RARITY_META[g.rarity ?? 'common'].color }}
+                                    >
+                                      {g.name}
+                                    </span>
+                                    {g.dndStats?.weaponDice ? (
+                                      <span className="font-mono-tech text-[9px] text-amber-300">
+                                        {g.dndStats.weaponDice}
+                                      </span>
+                                    ) : null}
+                                    {g.dndStats?.armorBaseAc ? (
+                                      <span className="font-mono-tech text-[9px] text-sky-300">
+                                        CA {g.dndStats.armorBaseAc}
+                                      </span>
+                                    ) : null}
+                                    {g.dndStats?.acBonus ? (
+                                      <span className="font-mono-tech text-[9px] text-sky-300">
+                                        +{g.dndStats.acBonus} CA
+                                      </span>
+                                    ) : null}
+                                    {!isEnded && onUnequipItemFromNpc ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onUnequipItemFromNpc(selectedNpc.id, g.id)}
+                                        title="Devolver para a mochila"
+                                        className="ml-0.5 text-[var(--text-muted)] hover:text-[var(--danger)]"
+                                      >
+                                        <X className="h-3 w-3" />
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                Usando equipamento padrão de {selectedNpc.role}. Equipe armas, armaduras ou acessórios da sua mochila para turbinar os status na Arena.
+                              </p>
+                            )}
+
+                            {equipPickerOpen && playerEquipable.length > 0 && onEquipItemToNpc ? (
+                              <div className="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[var(--accent)]/35 bg-[var(--bg-surface)] p-2">
+                                {playerEquipable.map((it) => (
+                                  <button
+                                    key={it.id}
+                                    type="button"
+                                    onClick={() => {
+                                      onEquipItemToNpc(selectedNpc.id, it.id);
+                                      setEquipPickerOpen(false);
+                                    }}
+                                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                                  >
+                                    + {it.name}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+
+                          <div className="mt-3.5 grid gap-3 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-2">
+                            <div>
+                              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                Habilidades
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {(selectedNpc.skills ?? []).length > 0 ? (
+                                  selectedNpc.skills!.map((sk) => (
+                                    <span
+                                      key={sk}
+                                      className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                                    >
+                                      {sk}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-[11px] text-[var(--text-muted)]">
+                                    Clique em <strong>Editar Ficha</strong> ou interaja para revelar habilidades.
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                Traços & Preferências
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {(selectedNpc.traits ?? []).map((t) => (
+                                  <span
+                                    key={t}
+                                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                                  >
+                                    {t}
+                                  </span>
+                                ))}
+                                {(selectedNpc.likes ?? []).map((l) => (
+                                  <span
+                                    key={l}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--success)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--success)]"
+                                  >
+                                    <ThumbsUp className="h-2.5 w-2.5" />
+                                    {l}
+                                  </span>
+                                ))}
+                                {(selectedNpc.dislikes ?? []).map((d) => (
+                                  <span
+                                    key={d}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--danger)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--danger)]"
+                                  >
+                                    <ThumbsDown className="h-2.5 w-2.5" />
+                                    {d}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </div>
+                      );
+                    })()}
 
                     {/* Bond Memories Timeline */}
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">

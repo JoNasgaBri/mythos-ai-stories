@@ -11,11 +11,13 @@ import {
   ChevronUp,
   Coins,
   Compass,
+  Crown,
   Eye,
   FilePlus2,
   Flag,
   Flame,
   Footprints,
+  Gem,
   Globe2,
   Hammer,
   Heart,
@@ -26,12 +28,15 @@ import {
   MapPin,
   MessageSquare,
   Navigation,
+  Package,
   Pencil,
   Pin,
   Plus,
+  RotateCcw,
   Scale,
   ScrollText,
   Shield,
+  ShieldCheck,
   Skull,
   Sparkles,
   Sword,
@@ -47,6 +52,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
+import { resolveFactionHierarchy } from '../engine/orgSystem';
 import {
   DND_BACKGROUNDS,
   DND_CLASSES,
@@ -67,6 +73,7 @@ import {
   computeSpeedFeet,
   computeSpellcastingInfo,
   formatSpeedMetric,
+  getEffectiveProficiencyBonus,
   getMaxInspirationForRuleset,
   getThemedClassLabel,
   getThemedSkillLabel,
@@ -85,7 +92,6 @@ import {
   getEffectiveAttributes,
   getEquippedGearBonuses,
   getNextAsiLevel,
-  getProficiencyBonus,
   LOCATION_KIND_META,
   LOCATION_STATUS_META,
   MAX_LEVEL,
@@ -130,6 +136,7 @@ interface ContextHudProps {
   onOpenRelationships?: (npcId?: string) => void;
   onOpenEditProtagonist?: () => void;
   onOpenLevelUpModal?: () => void;
+  onOpenRespec?: () => void;
   onMigrateToDnd52?: () => void;
   onMentionNpc: (npc: NpcRecord) => void;
   onTravelLocation: (loc: LocationRecord) => void;
@@ -146,10 +153,14 @@ interface ContextHudProps {
 
 const CATEGORY_ICON: Record<ItemCategory, typeof Sword> = {
   weapon: Sword,
+  armor: Shield,
+  shield: ShieldCheck,
+  accessory: Gem,
   tool: Wrench,
   relic: Sparkles,
   consumable: Flame,
   clue: Key,
+  material: Package,
   misc: Backpack,
 };
 
@@ -199,6 +210,7 @@ export function ContextHud({
   onOpenRelationships,
   onOpenEditProtagonist,
   onOpenLevelUpModal,
+  onOpenRespec,
   onMigrateToDnd52,
   onMentionNpc,
   onTravelLocation,
@@ -253,10 +265,10 @@ export function ContextHud({
   const paceMeta = STORY_PACE_OPTIONS.find((p) => p.id === world.storyPace);
   const maxInsp = getMaxInspirationForRuleset(campaign.ruleset);
   const acInfo = isDnd ? computeArmorClass(player) : null;
-  const initBonus = isDnd ? computeInitiativeBonus(player) : 0;
+  const initBonus = isDnd ? computeInitiativeBonus(player, campaign.difficulty) : 0;
   const speedFeet = isDnd ? computeSpeedFeet(player) : 30;
-  const passivePerception = isDnd ? computePassiveScore(player, 'perception') : 10;
-  const spellcastingInfo = isDnd ? computeSpellcastingInfo(player) : null;
+  const passivePerception = isDnd ? computePassiveScore(player, 'perception', campaign.difficulty) : 10;
+  const spellcastingInfo = isDnd ? computeSpellcastingInfo(player, campaign.difficulty) : null;
   const hasPendingLevelChoices = Boolean(
     isDnd &&
       dnd &&
@@ -514,7 +526,7 @@ export function ContextHud({
                   </span>
                 </div>
                 <div
-                  title={`Percepção Passiva = 10 + Percepção (${formatModifier(computeSkillModifier(player, 'perception'))})`}
+                  title={`Percepção Passiva = 10 + Percepção (${formatModifier(computeSkillModifier(player, 'perception', campaign.difficulty))})`}
                   className="flex flex-col items-center rounded-xl border border-violet-400/35 bg-violet-500/10 px-1.5 py-1.5 text-center"
                 >
                   <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase text-violet-300">
@@ -533,7 +545,7 @@ export function ContextHud({
               <div className="mb-1 flex items-center justify-between text-[11px]">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent)]">
                   <Award className="h-3.5 w-3.5" />
-                  Nível {player.level}/{MAX_LEVEL} · BP +{getProficiencyBonus(player.level)}
+                  Nível {player.level}/{MAX_LEVEL} · BP +{getEffectiveProficiencyBonus(player.level, campaign.difficulty)}
                 </span>
                 <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
                   {player.level >= MAX_LEVEL
@@ -578,15 +590,28 @@ export function ContextHud({
                 <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   {isDnd ? 'Atributos & Salvaguardas' : `Atributos (BG3 · Teto ${NATURAL_ATTRIBUTE_CAP})`}
                 </h4>
-                {onOpenEditProtagonist && !isEnded ? (
-                  <button
-                    type="button"
-                    onClick={onOpenEditProtagonist}
-                    className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
-                  >
-                    Recalibrar build
-                  </button>
-                ) : null}
+                <div className="flex items-center gap-2">
+                  {isDnd && onOpenRespec && !isEnded ? (
+                    <button
+                      type="button"
+                      onClick={onOpenRespec}
+                      title="Redistribuir build (Point Buy, Subclasse, Talentos e Perícias)"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      Respec
+                    </button>
+                  ) : null}
+                  {onOpenEditProtagonist && !isEnded ? (
+                    <button
+                      type="button"
+                      onClick={onOpenEditProtagonist}
+                      className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                    >
+                      Recalibrar build
+                    </button>
+                  ) : null}
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {ATTRIBUTE_KEYS.map((key) => {
@@ -597,7 +622,7 @@ export function ContextHud({
                   const gearAdd = gearBonuses[key] ?? 0;
                   const tier = getAttributeTierMeta(effScore);
                   const saveProf = Boolean(isDnd && dnd?.savingThrowProficiencies.includes(key));
-                  const saveMod = isDnd ? computeSavingThrowModifier(player, key) : mod;
+                  const saveMod = isDnd ? computeSavingThrowModifier(player, key, campaign.difficulty) : mod;
                   const canSpend =
                     player.attributePoints > 0 &&
                     baseScore < NATURAL_ATTRIBUTE_CAP &&
@@ -1038,7 +1063,7 @@ export function ContextHud({
                   <div className="flex flex-wrap gap-1.5">
                     {dnd.skillProficiencies.map((skillId) => {
                       const isExp = dnd.skillExpertise.includes(skillId);
-                      const mod = computeSkillModifier(player, skillId);
+                      const mod = computeSkillModifier(player, skillId, campaign.difficulty);
                       return (
                         <span
                           key={skillId}
@@ -1068,7 +1093,7 @@ export function ContextHud({
                       const sk = DND_SKILLS[skillId];
                       const isExp = dnd.skillExpertise.includes(skillId);
                       const isProf = isExp || dnd.skillProficiencies.includes(skillId);
-                      const mod = computeSkillModifier(player, skillId);
+                      const mod = computeSkillModifier(player, skillId, campaign.difficulty);
                       return (
                         <div
                           key={skillId}
@@ -1649,6 +1674,8 @@ export function ContextHud({
                     ) : (
                       codex.factions.map((fac) => {
                         const meta = FACTION_META[fac.standing] ?? FACTION_META.neutral;
+                        const h = resolveFactionHierarchy(fac, world.primaryTheme);
+                        const myRank = h.playerRankIndex >= 0 ? h.ranks[h.playerRankIndex] : null;
                         return (
                           <div
                             key={fac.id}
@@ -1670,8 +1697,15 @@ export function ContextHud({
                                 {fac.description}
                               </p>
                             ) : null}
-                            <div className="mt-1.5 text-[10px] text-[var(--accent)]">
-                              Influência: {fac.influence}
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[var(--accent)]">
+                              <span>Influência: {fac.influence}</span>
+                              <span>· Líder: {h.leaderTitle}</span>
+                              {myRank ? (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-semibold text-[var(--accent)]">
+                                  <Crown className="h-2.5 w-2.5" />
+                                  Patente: {myRank}
+                                </span>
+                              ) : null}
                             </div>
                           </div>
                         );

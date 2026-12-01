@@ -2,11 +2,15 @@ import type {
   AttributeId,
   BaseSupplies,
   Campaign,
+  FactionHierarchyStyle,
+  FactionRecord,
   FactionTreaty,
   NpcRecord,
   OrganizationArchetype,
   OrganizationState,
   OrgDivisionId,
+  OrgHierarchyConfig,
+  OrgHierarchyStructure,
   OrgOperation,
   OrgOperationDifficulty,
   OrgOperationKind,
@@ -171,13 +175,368 @@ export const ORG_DIVISION_META: Record<
   },
 };
 
+export const ORG_RANK_ORDER: OrgRank[] = [
+  'leader',
+  'commander',
+  'lieutenant',
+  'specialist',
+  'member',
+  'recruit',
+  'hired_merc',
+];
+
+export const ORG_RANK_META: Record<
+  OrgRank,
+  {
+    tier: number;
+    defaultLabel: string;
+    color: string;
+    opBonus: number;
+    divisionMult: number;
+    wageMult: number;
+    description: string;
+  }
+> = {
+  leader: {
+    tier: 6,
+    defaultLabel: 'Líder Supremo',
+    color: '#fbbf24',
+    opBonus: 3,
+    divisionMult: 1.4,
+    wageMult: 1.0,
+    description: 'Comando máximo e palavra final sobre doutrinas e tratados.',
+  },
+  commander: {
+    tier: 5,
+    defaultLabel: 'Comandante / Imediato',
+    color: '#f59e0b',
+    opBonus: 3,
+    divisionMult: 1.35,
+    wageMult: 1.4,
+    description: 'Segundo em comando: +3 em Operações e +35% poder de divisão.',
+  },
+  lieutenant: {
+    tier: 4,
+    defaultLabel: 'Capitão / Tenente',
+    color: '#c084fc',
+    opBonus: 2,
+    divisionMult: 1.25,
+    wageMult: 1.25,
+    description: 'Oficial de campo: +2 em Operações e +25% poder de divisão.',
+  },
+  specialist: {
+    tier: 3,
+    defaultLabel: 'Especialista',
+    color: '#38bdf8',
+    opBonus: 1,
+    divisionMult: 1.15,
+    wageMult: 1.1,
+    description: 'Operador sênior: +1 em Operações e +15% eficiência técnica.',
+  },
+  member: {
+    tier: 2,
+    defaultLabel: 'Membro Efetivo',
+    color: '#4ade80',
+    opBonus: 0,
+    divisionMult: 1.0,
+    wageMult: 1.0,
+    description: 'Integrante padrão da organização com voz ativa.',
+  },
+  recruit: {
+    tier: 1,
+    defaultLabel: 'Recruta / Iniciado',
+    color: '#94a3b8',
+    opBonus: 0,
+    divisionMult: 0.85,
+    wageMult: 0.75,
+    description: 'Em período probatório: salário reduzido enquanto ganha experiência.',
+  },
+  hired_merc: {
+    tier: 0,
+    defaultLabel: 'Mercenário Contratado',
+    color: '#fb923c',
+    opBonus: 1,
+    divisionMult: 1.0,
+    wageMult: 1.25,
+    description: 'Contrato pago: +1 em Operações, exige soldo pontual.',
+  },
+};
+
 export const ORG_RANK_LABELS: Record<OrgRank, string> = {
   leader: 'Líder',
+  commander: 'Comandante',
   lieutenant: 'Tenente',
   specialist: 'Especialista',
   member: 'Membro',
+  recruit: 'Recruta',
   hired_merc: 'Mercenário',
 };
+
+export const ORG_HIERARCHY_STRUCTURE_META: Record<
+  OrgHierarchyStructure,
+  {
+    label: string;
+    short: string;
+    bonusSummary: string;
+    color: string;
+  }
+> = {
+  pyramidal: {
+    label: 'Pirâmide Militar (Cadeia Rígida)',
+    short: 'Pirâmide Militar',
+    bonusSummary: '+2 em Raids/Contratos/Escoltas · +6 Defesa da Base',
+    color: '#f87171',
+  },
+  council: {
+    label: 'Conselho Colegiado',
+    short: 'Conselho',
+    bonusSummary: '+5 Moral na química interna · −10% salários diários',
+    color: '#4ade80',
+  },
+  cells: {
+    label: 'Células Compartimentadas',
+    short: 'Células Secretas',
+    bonusSummary: '−3 Heat extra/dia · +2 em Reconhecimento e Infiltração',
+    color: '#38bdf8',
+  },
+  meritocracy: {
+    label: 'Meritocracia Tática',
+    short: 'Meritocracia',
+    bonusSummary: '+25% XP de Operações · +1 bônus tático geral em missões',
+    color: '#c084fc',
+  },
+  feudal: {
+    label: 'Corte & Senhorio Territorial',
+    short: 'Corte / Feudo',
+    bonusSummary: '+20% produção dos Postos Avançados · +10 Defesa',
+    color: '#fbbf24',
+  },
+};
+
+export function getDefaultRankTitlesForArchetype(
+  archetype: OrganizationArchetype,
+): Record<OrgRank, string> {
+  switch (archetype) {
+    case 'guild':
+      return {
+        leader: 'Grão-Mestre',
+        commander: 'Alto Oficial',
+        lieutenant: 'Veterano de Patente',
+        specialist: 'Artífice Sênior',
+        member: 'Aventureiro',
+        recruit: 'Iniciado',
+        hired_merc: 'Lâmina Alugada',
+      };
+    case 'syndicate':
+      return {
+        leader: 'Arquitetor / Chefe',
+        commander: 'Subchefe',
+        lieutenant: 'Capo de Setor',
+        specialist: 'Operador Sombra',
+        member: 'Associado',
+        recruit: 'Informante',
+        hired_merc: 'Freelancer',
+      };
+    case 'militia':
+      return {
+        leader: 'Comandante-Geral',
+        commander: 'Coronel',
+        lieutenant: 'Capitão',
+        specialist: 'Sargento Tático',
+        member: 'Soldado',
+        recruit: 'Recruta',
+        hired_merc: 'Contratado',
+      };
+    case 'community':
+      return {
+        leader: 'Coordenador',
+        commander: 'Conselheiro-Chefe',
+        lieutenant: 'Líder de Turno',
+        specialist: 'Especialista',
+        member: 'Residente',
+        recruit: 'Recém-Chegado',
+        hired_merc: 'Guarda Pago',
+      };
+    case 'caravan':
+      return {
+        leader: 'Mestre da Caravana',
+        commander: 'Imediato de Rota',
+        lieutenant: 'Chefe de Escolta',
+        specialist: 'Navegador / Mecânico',
+        member: 'Caravaneiro',
+        recruit: 'Auxiliar',
+        hired_merc: 'Batedor Pago',
+      };
+    default:
+      return {
+        leader: 'Comandante Supremo',
+        commander: 'Imediato',
+        lieutenant: 'Tenente',
+        specialist: 'Especialista',
+        member: 'Operador',
+        recruit: 'Recruta',
+        hired_merc: 'Mercenário',
+      };
+  }
+}
+
+export function getEffectiveRankTitle(
+  org: OrganizationState | undefined,
+  rank: OrgRank = 'member',
+  customOverride?: string,
+): string {
+  if (customOverride?.trim()) return customOverride.trim();
+  const custom = org?.hierarchy?.rankTitles?.[rank]?.trim();
+  if (custom) return custom;
+  if (org?.archetype) {
+    return getDefaultRankTitlesForArchetype(org.archetype)[rank] ?? ORG_RANK_LABELS[rank];
+  }
+  return ORG_RANK_LABELS[rank];
+}
+
+const PROMOTABLE_LADDER: OrgRank[] = [
+  'recruit',
+  'member',
+  'specialist',
+  'lieutenant',
+  'commander',
+];
+
+export function promoteOrgRank(current: OrgRank = 'member'): OrgRank | null {
+  if (current === 'hired_merc') return 'member';
+  const idx = PROMOTABLE_LADDER.indexOf(current);
+  if (idx < 0 || idx >= PROMOTABLE_LADDER.length - 1) return null;
+  return PROMOTABLE_LADDER[idx + 1];
+}
+
+export function demoteOrgRank(current: OrgRank = 'member'): OrgRank | null {
+  if (current === 'leader') return null;
+  if (current === 'hired_merc') return 'recruit';
+  const idx = PROMOTABLE_LADDER.indexOf(current);
+  if (idx <= 0) return null;
+  return PROMOTABLE_LADDER[idx - 1];
+}
+
+export function computeOrgOperationXp(
+  difficulty: OrgOperationDifficulty,
+  grade: OrgOperationOutcomeGrade,
+  structure?: OrgHierarchyStructure,
+): number {
+  const baseByDiff: Record<OrgOperationDifficulty, number> = {
+    low: 120,
+    medium: 220,
+    high: 380,
+    extreme: 600,
+  };
+  const gradeMult: Record<OrgOperationOutcomeGrade, number> = {
+    critical: 1.5,
+    success: 1.0,
+    partial: 0.6,
+    disaster: 0.25,
+  };
+  const structMult = structure === 'meritocracy' ? 1.25 : 1.0;
+  return Math.max(25, Math.round(baseByDiff[difficulty] * gradeMult[grade] * structMult));
+}
+
+export const FACTION_HIERARCHY_STYLE_META: Record<
+  FactionHierarchyStyle,
+  {
+    label: string;
+    defaultLeaderTitle: string;
+    defaultRanks: string[];
+    color: string;
+  }
+> = {
+  monarchy: {
+    label: 'Monarquia / Nobreza',
+    defaultLeaderTitle: 'Monarca / Soberano',
+    defaultRanks: ['Súdito', 'Escudeiro', 'Cavaleiro', 'Barão / Dama', 'Regente', 'Monarca'],
+    color: '#fbbf24',
+  },
+  council: {
+    label: 'Conselho / República',
+    defaultLeaderTitle: 'Arconte / Chanceler',
+    defaultRanks: ['Postulante', 'Associado', 'Emissário', 'Magistrado', 'Conselheiro', 'Arconte'],
+    color: '#4ade80',
+  },
+  military: {
+    label: 'Ordem Militar',
+    defaultLeaderTitle: 'General / Marechal',
+    defaultRanks: ['Recruta', 'Soldado', 'Sargento', 'Capitão', 'Coronel', 'General'],
+    color: '#f87171',
+  },
+  syndicate: {
+    label: 'Sindicato / Submundo',
+    defaultLeaderTitle: 'Chefão / Arquitetor',
+    defaultRanks: ['Olheiro', 'Executor', 'Operador', 'Capo', 'Subchefe', 'Chefão'],
+    color: '#c084fc',
+  },
+  guild: {
+    label: 'Guilda / Irmandade',
+    defaultLeaderTitle: 'Grão-Mestre',
+    defaultRanks: ['Aprendiz', 'Artífice', 'Oficial', 'Mestre', 'Grão-Mestre'],
+    color: '#38bdf8',
+  },
+  cult: {
+    label: 'Ordem Religiosa / Culto',
+    defaultLeaderTitle: 'Sumo-Sacerdote',
+    defaultRanks: ['Neófito', 'Acólito', 'Zelote', 'Sacerdote', 'Sumo-Sacerdote'],
+    color: '#f472b6',
+  },
+  corporate: {
+    label: 'Megacorporação / Consórcio',
+    defaultLeaderTitle: 'Diretor Executivo (CEO)',
+    defaultRanks: ['Contratado', 'Analista', 'Coordenador', 'Gerente', 'Diretor', 'CEO'],
+    color: '#22d3ee',
+  },
+};
+
+export function resolveFactionHierarchy(
+  fac: FactionRecord,
+  theme: WorldThemeId = 'fantasy',
+): {
+  style: FactionHierarchyStyle;
+  leaderTitle: string;
+  leaderName: string;
+  ranks: string[];
+  playerRankIndex: number;
+} {
+  let style: FactionHierarchyStyle | undefined = fac.hierarchyStyle;
+  if (!style) {
+    const txt = `${fac.name} ${fac.description} ${fac.influence}`.toLowerCase();
+    if (/(corp|mega|industria|nexus|bio|holding|banco|tech)/.test(txt)) style = 'corporate';
+    else if (/(culto|igreja|templo|ordem|seita|sacerd|fe)/.test(txt)) style = 'cult';
+    else if (/(sindicat|cartel|m[aá]fia|gangue|clandest|sombra|contraband)/.test(txt)) style = 'syndicate';
+    else if (/(exercit|legiao|guarda|militar|regimento|batalh|for[cç]a)/.test(txt)) style = 'military';
+    else if (/(coroa|reino|ducado|nobreza|imperial|dinastia|casa)/.test(txt)) style = 'monarchy';
+    else if (/(guilda|mercador|artes|oficina|explorador)/.test(txt)) style = 'guild';
+    else {
+      style =
+        theme === 'cyberpunk'
+          ? 'corporate'
+          : theme === 'mystery'
+            ? 'council'
+            : theme === 'zombies' || theme === 'apocalyptic'
+              ? 'military'
+              : 'guild';
+    }
+  }
+  const meta = FACTION_HIERARCHY_STYLE_META[style];
+  const ranks = fac.ranks && fac.ranks.length > 0 ? fac.ranks : [...meta.defaultRanks];
+  const playerRankIndex =
+    typeof fac.playerRankIndex === 'number'
+      ? Math.max(-1, Math.min(ranks.length - 1, fac.playerRankIndex))
+      : fac.standing === 'allied'
+        ? 1
+        : -1;
+  return {
+    style,
+    leaderTitle: fac.leaderTitle?.trim() || meta.defaultLeaderTitle,
+    leaderName: fac.leaderName?.trim() || 'Liderança Central (Não revelada)',
+    ranks,
+    playerRankIndex,
+  };
+}
 
 export const ORG_POLICY_META = {
   rations: {
@@ -378,12 +737,32 @@ export interface DivisionSummary {
   healingRateHoursPerDay: number;
 }
 
+export function resolveOrgHierarchy(org: OrganizationState): OrgHierarchyConfig {
+  const defaultStructure: OrgHierarchyStructure =
+    org.archetype === 'militia' || org.archetype === 'mercenary'
+      ? 'pyramidal'
+      : org.archetype === 'community'
+        ? 'council'
+        : org.archetype === 'syndicate'
+          ? 'cells'
+          : org.archetype === 'guild'
+            ? 'meritocracy'
+            : 'feudal';
+  return {
+    structure: org.hierarchy?.structure ?? defaultStructure,
+    rankTitles: org.hierarchy?.rankTitles ?? {},
+    divisionLeaders: org.hierarchy?.divisionLeaders ?? {},
+    allowAutoPromotion: org.hierarchy?.allowAutoPromotion ?? false,
+  };
+}
+
 export function computeDivisionSummary(
   org: OrganizationState,
   npcs: NpcRecord[],
   factions: Campaign['codex']['factions'] = [],
 ): DivisionSummary {
   const members = getOrgMembers(npcs);
+  const hierarchy = resolveOrgHierarchy(org);
   const byDivision: DivisionSummary['byDivision'] = {
     security: { members: [], power: 0, level: 0 },
     intel: { members: [], power: 0, level: 0 },
@@ -406,7 +785,11 @@ export function computeDivisionSummary(
       Math.max(0, getAttributeModifier(attrs[meta.secondaryAttr]));
     const levelFactor = Math.max(1, Math.floor((m.level ?? 1) / 3) + 1);
     const activityMult = duty === 'on_mission' ? 0.5 : 1;
-    byDivision[div].power += Math.round((attrScore + levelFactor) * activityMult);
+    const rankMult = ORG_RANK_META[m.orgRank ?? 'member']?.divisionMult ?? 1;
+    const leaderMult = hierarchy.divisionLeaders?.[div] === m.id ? 1.35 : 1;
+    byDivision[div].power += Math.round(
+      (attrScore + levelFactor) * activityMult * rankMult * leaderMult,
+    );
   }
 
   for (const key of Object.keys(byDivision) as OrgDivisionId[]) {
@@ -421,9 +804,16 @@ export function computeDivisionSummary(
     (sum, o) => sum + (o.defenseBonus + o.garrisonNpcIds.length * 4) * militiaMult,
     0,
   );
+  const hierarchyDefenseBonus =
+    hierarchy.structure === 'pyramidal'
+      ? 6
+      : hierarchy.structure === 'feudal'
+        ? 10
+        : 0;
   const defenseBonus =
     byDivision.security.power * 2 +
     (org.archetype === 'militia' ? 12 : 0) +
+    hierarchyDefenseBonus +
     outpostDefense;
 
   const dailyYieldSupplies: Partial<BaseSupplies> = {
@@ -434,7 +824,8 @@ export function computeDivisionSummary(
     ammo: 0,
   };
   let dailyYieldCurrency = 0;
-  let dailyHeatCooling = 3 + byDivision.intel.level * 2;
+  let dailyHeatCooling =
+    3 + byDivision.intel.level * 2 + (hierarchy.structure === 'cells' ? 3 : 0);
 
   if (byDivision.logistics.level > 0) {
     dailyYieldSupplies.materials =
@@ -456,10 +847,14 @@ export function computeDivisionSummary(
     dailyYieldCurrency += byDivision.diplomacy.level * 95;
   }
 
-  // Outposts passive yields
+  // Outposts passive yields (Feudal hierarchy boosts outpost yields +20%)
+  const feudalOutpostMult = hierarchy.structure === 'feudal' ? 1.2 : 1;
   for (const op of org.outposts) {
     const garrisonBoost = 1 + op.garrisonNpcIds.length * 0.4;
-    const yieldVal = Math.max(1, Math.round(op.dailyYield * garrisonBoost));
+    const yieldVal = Math.max(
+      1,
+      Math.round(op.dailyYield * garrisonBoost * feudalOutpostMult),
+    );
     if (op.specialty === 'income') {
       dailyYieldCurrency += yieldVal;
     } else if (op.specialty === 'intel') {
@@ -481,7 +876,7 @@ export function computeDivisionSummary(
     dailyHeatCooling += 2;
   }
 
-  // Daily food consumption & wages
+  // Daily food consumption & wages (Council hierarchy lowers wage overhead -10%)
   const activeMouths = Math.max(1, members.filter((m) => getMemberDuty(m) !== 'captured').length);
   const rationMult =
     org.policies.rations === 'generous'
@@ -494,10 +889,12 @@ export function computeDivisionSummary(
     1,
     Math.round(activeMouths * 0.6 * rationMult * communityMult),
   );
-  const dailyWagesTotal = members.reduce(
+  const rawWages = members.reduce(
     (sum, m) => sum + (getMemberDuty(m) === 'captured' ? 0 : Math.max(0, m.dailyWage ?? 0)),
     0,
   );
+  const dailyWagesTotal =
+    hierarchy.structure === 'council' ? Math.round(rawWages * 0.9) : rawWages;
 
   const healingRateHoursPerDay =
     12 +
@@ -527,6 +924,7 @@ export function evaluateRosterChemistry(
   npcs: NpcRecord[],
 ): RosterChemistryReport {
   const members = getOrgMembers(npcs);
+  const hierarchy = resolveOrgHierarchy(org);
   const synergies: string[] = [];
   const tensions: string[] = [];
   let moraleModifier = 0;
@@ -547,6 +945,18 @@ export function evaluateRosterChemistry(
       `Núcleo Leal (${hasPartnerOrClose.map((m) => m.name).slice(0, 3).join(', ')}): eleva coesão da equipe (+4 Moral).`,
     );
     moraleModifier += 4;
+  }
+
+  if (hierarchy.structure === 'council') {
+    synergies.push('Conselho Colegiado: decisões partilhadas elevam coesão (+5 Moral).');
+    moraleModifier += 5;
+  }
+
+  const hasCommander = members.some((m) => m.orgRank === 'commander');
+  const divLeaderCount = Object.values(hierarchy.divisionLeaders ?? {}).filter(Boolean).length;
+  if (hasCommander || divLeaderCount >= 2) {
+    synergies.push('Cadeia de Comando Clara: oficiais e chefes de divisão organizam a rotina (+3 Moral).');
+    moraleModifier += 3;
   }
 
   const coveredDivs = new Set(
@@ -625,6 +1035,7 @@ export function estimateOperationSuccess(
   factions: Campaign['codex']['factions'] = [],
 ): OperationEstimate {
   const dc = OP_DIFFICULTY_DC[op.difficulty] ?? 13;
+  const hierarchy = resolveOrgHierarchy(org);
   const notes: string[] = [];
 
   if (squadNpcs.length === 0) {
@@ -644,6 +1055,7 @@ export function estimateOperationSuccess(
     op.recommendedAttributes.length > 0 ? op.recommendedAttributes : ['wis', 'dex'];
 
   let totalAttrScore = 0;
+  let highestRankBonus = 0;
   for (const m of squadNpcs) {
     const attrs = m.attributes ?? { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
     const bestMod = Math.max(
@@ -651,11 +1063,31 @@ export function estimateOperationSuccess(
     );
     const levelBonus = Math.floor((m.level ?? 1) / 4);
     totalAttrScore += Math.max(0, bestMod + 1) + levelBonus;
+    const rankBonus = ORG_RANK_META[m.orgRank ?? 'member']?.opBonus ?? 0;
+    if (rankBonus > highestRankBonus) highestRankBonus = rankBonus;
   }
 
   // Teamwork bonus for 2-3 operatives
   const teamworkBonus = squadNpcs.length >= 3 ? 3 : squadNpcs.length === 2 ? 2 : 0;
-  let squadBonus = totalAttrScore + teamworkBonus;
+  let squadBonus = totalAttrScore + teamworkBonus + highestRankBonus;
+  if (highestRankBonus > 0) {
+    notes.push(`+${highestRankBonus} Liderança de Patente no esquadrão`);
+  }
+
+  // Hierarchy structure bonus
+  if (
+    hierarchy.structure === 'pyramidal' &&
+    (op.kind === 'raid' || op.kind === 'escort' || op.kind === 'contract')
+  ) {
+    squadBonus += 2;
+    notes.push('+2 Hierarquia Piramidal');
+  } else if (hierarchy.structure === 'cells' && op.kind === 'recon') {
+    squadBonus += 2;
+    notes.push('+2 Células Clandestinas');
+  } else if (hierarchy.structure === 'meritocracy') {
+    squadBonus += 1;
+    notes.push('+1 Meritocracia Tática');
+  }
 
   // Archetype synergy
   if (

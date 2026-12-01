@@ -31,12 +31,13 @@ import {
   applyDndTempHpGain,
   computeArmorClass,
   computeInitiativeBonus,
-  computeNpcArmorClass,
-  computeNpcMaxHpForRuleset,
+  computeNpcCombatProfile,
   computeSpeedFeet,
   computeSpellcastingInfo,
   getAverageDiceRoll,
   getCrXpValue,
+  getDifficultyBalance,
+  getEffectiveProficiencyBonus,
   getThemedSpellLabel,
   rollDiceFormula,
   scaleCantripDice,
@@ -44,7 +45,6 @@ import {
 import {
   getAttributeModifier,
   getEffectiveAttributes,
-  getProficiencyBonus,
 } from './rpgSystem';
 
 function clamp(n: number, min: number, max: number): number {
@@ -65,18 +65,34 @@ function makeLog(
 }
 
 function difficultyModifiers(diff: DifficultyId) {
-  switch (diff) {
-    case 'easy':
-      return { hpMult: 0.8, atkMod: -1, dmgMod: -1, acMod: -1, allowCrits: false };
-    case 'normal':
-      return { hpMult: 1.0, atkMod: 0, dmgMod: 0, acMod: 0, allowCrits: true };
-    case 'hard':
-      return { hpMult: 1.15, atkMod: 1, dmgMod: 0, acMod: 0, allowCrits: true };
-    case 'insane':
-      return { hpMult: 1.25, atkMod: 1, dmgMod: 1, acMod: 1, allowCrits: true };
-    case 'good-luck':
-      return { hpMult: 1.4, atkMod: 2, dmgMod: 1, acMod: 1, allowCrits: true };
+  const b = getDifficultyBalance(diff);
+  return {
+    hpMult: b.enemyHpMult,
+    atkMod: b.enemyAtkMod,
+    dmgMod: b.enemyDmgMod,
+    acMod: b.enemyAcMod,
+    allowCrits: b.allowEnemyCrits,
+    bossLegendaryEveryNRounds: b.bossLegendaryEveryNRounds,
+  };
+}
+
+function rollDiceFormulaAdept(formula: string, crit: boolean, hasElementalAdept: boolean) {
+  const m = formula.trim().toLowerCase().match(/^(\d+)d(\d+)([+-]\d+)?$/);
+  if (!m || !hasElementalAdept) {
+    return rollDiceFormula(formula, crit);
   }
+  const diceCount = Math.max(1, Number.parseInt(m[1], 10)) * (crit ? 2 : 1);
+  const sides = Math.max(2, Number.parseInt(m[2], 10));
+  const flat = m[3] ? Number.parseInt(m[3], 10) : 0;
+  let sum = 0;
+  for (let i = 0; i < diceCount; i++) {
+    const r = Math.floor(Math.random() * sides) + 1;
+    sum += r === 1 ? 2 : r;
+  }
+  return {
+    total: Math.max(1, sum + flat),
+    formula: `${diceCount}d${sides}${flat > 0 ? `+${flat}` : flat < 0 ? `${flat}` : ''}`,
+  };
 }
 
 export function getEquippedWeaponDndProfile(campaign: Campaign): {
@@ -127,14 +143,15 @@ export function getEquippedWeaponDndProfile(campaign: Campaign): {
       : 'str';
 
   const abilityMod = attribute === 'dex' ? dexMod : strMod;
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, campaign.difficulty);
 
-  // Fighting styles
+  // Fighting styles & combat feats
   const hasArchery =
     dnd?.fightingStyleId === 'style_archery' || dnd?.featIds.includes('style_archery');
   const hasDueling =
     dnd?.fightingStyleId === 'style_dueling' || dnd?.featIds.includes('style_dueling');
   const hasSharpshooter = dnd?.featIds.includes('sharpshooter_eye');
+  const hasGwm = dnd?.featIds.includes('great_weapon_master');
 
   const attackBonus =
     abilityMod +
@@ -147,7 +164,8 @@ export function getEquippedWeaponDndProfile(campaign: Campaign): {
     abilityMod +
     (stats.damageBonus ?? 0) +
     (!isRanged && !isTwoHanded && !hasOffhandLight && hasDueling ? 2 : 0) +
-    (isRanged && hasSharpshooter ? 2 : 0);
+    (isRanged && hasSharpshooter ? 2 : 0) +
+    (!isRanged && isTwoHanded && hasGwm ? pb : 0);
 
   // Weapon Mastery ONLY active if class grants weaponMasteryCount > 0 and mastery is in player's list (or weapon's default)
   const rawMastery = stats.mastery;
@@ -328,17 +346,16 @@ export function hydrateDnd52ClashState(
     )
     .slice(0, 3)
     .map((n) => {
-      const allyLv = n.level ?? player.level ?? 1;
+      const prof = computeNpcCombatProfile(n, 'dnd5e_2024', campaign.difficulty);
+      const allyLv = prof.level;
       const maxHp =
         typeof n.maxVigor === 'number' && n.maxVigor >= 4
           ? n.maxVigor
-          : computeNpcMaxHpForRuleset('dnd5e_2024', { level: allyLv, attributes: n.attributes, role: n.role });
-      const allyPb = getProficiencyBonus(allyLv);
-      const bestMod = Math.max(
-        getAttributeModifier(n.attributes?.str ?? 12),
-        getAttributeModifier(n.attributes?.dex ?? 12),
-      );
-      const initRoll = Math.floor(Math.random() * 20) + 1 + getAttributeModifier(n.attributes?.dex ?? 12);
+          : prof.maxHp;
+      const initRoll =
+        Math.floor(Math.random() * 20) +
+        1 +
+        getAttributeModifier(prof.effectiveAttrs.dex ?? 12);
       return {
         npcId: n.id,
         name: n.name,
@@ -347,9 +364,9 @@ export function hydrateDnd52ClashState(
         level: allyLv,
         vigor: clamp(n.vigor ?? maxHp, 1, maxHp),
         maxVigor: maxHp,
-        ac: computeNpcArmorClass(n),
-        attackBonus: bestMod + allyPb,
-        damageDice: allyLv >= 5 ? '2d6+3' : '1d8+2',
+        ac: prof.ac,
+        attackBonus: prof.attackBonus,
+        damageDice: prof.damageDice,
         conditions: [],
         initiative: initRoll,
         downed: false,
@@ -461,7 +478,7 @@ export function hydrateDnd52ClashState(
   });
 
   // Hero Initiative (d20 + DEX + Alert PB + Bard Jack of All Trades - Exhaustion)
-  const heroInitBonus = computeInitiativeBonus(player);
+  const heroInitBonus = computeInitiativeBonus(player, campaign.difficulty);
   const heroInitRoll = Math.floor(Math.random() * 20) + 1 + heroInitBonus;
 
   const turnOrder = [
@@ -563,26 +580,30 @@ export function executeDnd52FreeMove(
 
   // Opportunity Attack if retreating from close melee while a healthy Vanguard enemy is standing!
   if (prevZone === 'close' && targetZone !== 'close') {
-    const oppEnemy = nextClash.enemies.find(
-      (e) =>
-        e.hp > 0 &&
-        e.zone === 'close' &&
-        !(e.conditions ?? []).some((c) => DND_CONDITIONS[c]?.incapacitated),
-    );
-    if (oppEnemy) {
-      const ac = computeArmorClass(nextPlayer, nextClash.shieldSpellBonusAc ?? 0).ac;
-      const roll = Math.floor(Math.random() * 20) + 1;
-      const total = roll + (oppEnemy.attackBonus ?? 3);
-      if (roll !== 1 && (roll === 20 || total >= ac)) {
-        const dmg = rollDiceFormula(oppEnemy.damageDice ?? '1d6+1').total;
-        const applied = applyDndDamageWithTempHp(nextPlayer.vigor, nextPlayer.dnd?.tempHp ?? 0, dmg);
-        nextPlayer.vigor = applied.nextHp;
-        if (nextPlayer.dnd) nextPlayer.dnd.tempHp = applied.nextTempHp;
-        caption = `Recuou para ${zoneLabel}, mas ${oppEnemy.name} acertou Ataque de Oportunidade (${total} vs CA ${ac}): −${dmg} PV!`;
-        floatingText = `OPORT. −${dmg}`;
-        floatingColor = '#f87171';
-      } else {
-        caption = `Recuou para ${zoneLabel} — Ataque de Oportunidade de ${oppEnemy.name} errou (${total} vs CA ${ac})!`;
+    if (dnd?.featIds.includes('mobile_striker')) {
+      caption = `${campaign.player.name} recuou para ${zoneLabel} (Veloz: sem Ataque de Oportunidade!).`;
+    } else {
+      const oppEnemy = nextClash.enemies.find(
+        (e) =>
+          e.hp > 0 &&
+          e.zone === 'close' &&
+          !(e.conditions ?? []).some((c) => DND_CONDITIONS[c]?.incapacitated),
+      );
+      if (oppEnemy) {
+        const ac = computeArmorClass(nextPlayer, nextClash.shieldSpellBonusAc ?? 0).ac;
+        const roll = Math.floor(Math.random() * 20) + 1;
+        const total = roll + (oppEnemy.attackBonus ?? 3);
+        if (roll !== 1 && (roll === 20 || total >= ac)) {
+          const dmg = rollDiceFormula(oppEnemy.damageDice ?? '1d6+1').total;
+          const applied = applyDndDamageWithTempHp(nextPlayer.vigor, nextPlayer.dnd?.tempHp ?? 0, dmg);
+          nextPlayer.vigor = applied.nextHp;
+          if (nextPlayer.dnd) nextPlayer.dnd.tempHp = applied.nextTempHp;
+          caption = `Recuou para ${zoneLabel}, mas ${oppEnemy.name} acertou Ataque de Oportunidade (${total} vs CA ${ac}): −${dmg} PV!`;
+          floatingText = `OPORT. −${dmg}`;
+          floatingColor = '#f87171';
+        } else {
+          caption = `Recuou para ${zoneLabel} — Ataque de Oportunidade de ${oppEnemy.name} errou (${total} vs CA ${ac})!`;
+        }
       }
     }
   }
@@ -634,7 +655,7 @@ export function executeDnd52BonusAction(
   const nextClash = structuredClone(clash);
   const nextPlayer = structuredClone(player);
   const nextDnd = nextPlayer.dnd!;
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, campaign.difficulty);
 
   if (action.kind === 'potion') {
     const dice = action.item.dndStats?.healDice ?? '2d4+2';
@@ -710,7 +731,7 @@ export function executeDnd52BonusAction(
     nextClash.spellSlotUsedThisTurn = true;
   }
   const activeDnd = nextPlayer.dnd!;
-  const sc = computeSpellcastingInfo(nextPlayer);
+  const sc = computeSpellcastingInfo(nextPlayer, campaign.difficulty);
   const spellMod = sc?.spellMod ?? 2;
   const spellLabel = getThemedSpellLabel(spell.id, campaign.world.primaryTheme);
 
@@ -814,7 +835,7 @@ export function resolveDnd52ClashRound(params: {
   const kind = clashAction?.kind ?? 'primary';
   const isSolo = nextClash.allies.filter((a) => !a.downed).length === 0;
   const cls = DND_CLASSES[dnd.classId];
-  const pb = getProficiencyBonus(nextPlayer.level);
+  const pb = getEffectiveProficiencyBonus(nextPlayer.level, campaign.difficulty);
   const weapon = getEquippedWeaponDndProfile(campaign);
 
   // =========================================================================
@@ -879,7 +900,7 @@ export function resolveDnd52ClashRound(params: {
     );
   } else if (kind === 'spell' && clashAction?.spellId && DND_SPELLS[clashAction.spellId]) {
     const spell = DND_SPELLS[clashAction.spellId];
-    const sc = computeSpellcastingInfo(nextPlayer);
+    const sc = computeSpellcastingInfo(nextPlayer, campaign.difficulty);
     const spellMod = sc?.spellMod ?? 2;
     const spellDc = sc?.saveDc ?? (8 + pb + 2);
     const spellAtk = sc?.attackBonus ?? (pb + 2);
@@ -920,7 +941,8 @@ export function resolveDnd52ClashRound(params: {
         logs.push(makeLog(round, `${spellName} ativa no esquadrão${spell.concentration ? ' (Concentração)' : ''}!`, 'hero'));
       } else if (spell.kind === 'auto_damage' && target) {
         // Magic Missile (guaranteed hit, ignores AC!)
-        const rolled = rollDiceFormula(spell.damageDice ?? '3d4+3');
+        const hasAdept = curDnd.featIds.includes('elemental_adept');
+        const rolled = rollDiceFormulaAdept(spell.damageDice ?? '3d4+3', false, hasAdept);
         target.hp = Math.max(0, target.hp - rolled.total);
         if (target.channeling && target.hp > 0) {
           const cSave = Math.floor(Math.random() * 20) + 1 + (target.saveMods?.con ?? 0);
@@ -932,11 +954,27 @@ export function resolveDnd52ClashRound(params: {
         logs.push(makeLog(round, `✨ ${spellName} acertou ${target.name} automaticamente (${spell.damageDice}): −${rolled.total} PV!`, 'hero'));
       } else if (spell.kind === 'attack' && target) {
         const diceRaw = spell.level === 0 ? scaleCantripDice(spell.damageDice ?? '1d10', nextPlayer.level) : (spell.damageDice ?? '3d8');
-        const r = Math.floor(Math.random() * 20) + 1;
-        const total = r + spellAtk;
+        let r = Math.floor(Math.random() * 20) + 1;
+        let total = r + spellAtk;
         const targetAc = target.ac ?? 13;
-        const crit = r === 20;
-        const hit = r !== 1 && (crit || total >= targetAc);
+        let crit = r === 20;
+        let hit = r !== 1 && (crit || total >= targetAc);
+        if (!hit && curDnd.featIds.includes('lucky_star')) {
+          const luckRes = curDnd.classResources.find((res) => res.id === 'luck_points');
+          if (luckRes && luckRes.current > 0) {
+            luckRes.current -= 1;
+            const rRetry = Math.floor(Math.random() * 20) + 1;
+            if (rRetry > r) {
+              logs.push(makeLog(round, `🍀 PONTO DE SORTE! Rerrolou ${spellName} (${r} → ${rRetry}).`, 'combo'));
+              r = rRetry;
+              total = r + spellAtk;
+              crit = r === 20;
+              hit = r !== 1 && (crit || total >= targetAc);
+            } else {
+              logs.push(makeLog(round, `🍀 PONTO DE SORTE gasto em ${spellName} (${r} → ${rRetry}).`, 'hero'));
+            }
+          }
+        }
         headlineRoll = {
           roll: r,
           rollMode: 'normal',
@@ -951,7 +989,8 @@ export function resolveDnd52ClashRound(params: {
           outcome: r === 1 ? 'critical_failure' : crit ? 'critical_success' : hit ? 'success' : 'failure',
         };
         if (hit) {
-          const rolled = rollDiceFormula(diceRaw, crit);
+          const hasAdept = curDnd.featIds.includes('elemental_adept');
+          const rolled = rollDiceFormulaAdept(diceRaw, crit, hasAdept);
           const evokerBonus = curDnd.subclassId === 'evoker' ? Math.max(0, spellMod) : 0;
           const dmg = rolled.total + evokerBonus;
           headlineRoll.damageFormula = rolled.formula;
@@ -973,12 +1012,13 @@ export function resolveDnd52ClashRound(params: {
       } else if ((spell.kind === 'save_damage' || spell.kind === 'control') && target) {
         const targets = spell.isAoE ? nextClash.enemies.filter((e) => e.hp > 0) : [target];
         const saveAttr = spell.saveAbility ?? 'dex';
+        const hasAdept = curDnd.featIds.includes('elemental_adept');
         const diceRaw = spell.damageDice
           ? spell.level === 0
             ? scaleCantripDice(spell.damageDice, nextPlayer.level)
             : spell.damageDice
           : undefined;
-        const rolled = diceRaw ? rollDiceFormula(diceRaw) : null;
+        const rolled = diceRaw ? rollDiceFormulaAdept(diceRaw, false, hasAdept) : null;
         const summaryParts: string[] = [];
 
         for (const foe of targets) {
@@ -1043,39 +1083,48 @@ export function resolveDnd52ClashRound(params: {
     logs.push(makeLog(round, `⚡ GOLPE DECISIVO (Limit Break) em ${target.name}: −${dmg} PV e ATORDOADO!`, 'combo'));
   } else if (target) {
     // =======================================================================
-    // STANDARD D&D 5.2 WEAPON ATTACK (+ Extra Attack, Nick, 8 Masteries, Sneak Attack!)
+    // STANDARD D&D 5.2 WEAPON ATTACK (+ Extra Attack, Nick, 8 Masteries, Feats, Sneak Attack!)
     // =======================================================================
     const isShoveOrTopple = kind === 'break_posture';
     const numMainAttacks = cls.extraAttackLevel && nextPlayer.level >= cls.extraAttackLevel ? 2 : 1;
     const hasNickExtra = weapon.mastery === 'nick' && weapon.isLight && weapon.hasOffhandLight;
-    const totalAttacks = numMainAttacks + (hasNickExtra ? 1 : 0);
+    const baseTotalAttacks = numMainAttacks + (hasNickExtra ? 1 : 0);
+    let maxAttacksAllowed = baseTotalAttacks;
     let sneakAttackUsed = false;
     let savageAttackerUsed = false;
     let cleaveUsed = false;
+    let gwmBonusUsed = false;
+    let luckUsedThisTurn = false;
     const blessBonus = dnd.concentrationSpellId === 'bless' ? rollDiceFormula('1d4').total : 0;
     const hunterHexActive = dnd.concentrationSpellId === 'hunters_mark' || dnd.concentrationSpellId === 'hex';
+    const hasSharpshooter = dnd.featIds.includes('sharpshooter_eye');
+    const hasGrappler = dnd.featIds.includes('grappler');
+    const hasGwm = dnd.featIds.includes('great_weapon_master');
+    const hasLucky = dnd.featIds.includes('lucky_star');
 
-    for (let atkIdx = 0; atkIdx < totalAttacks; atkIdx++) {
+    for (let atkIdx = 0; atkIdx < maxAttacksAllowed; atkIdx++) {
       const currentTarget =
         target.hp > 0 ? target : nextClash.enemies.find((e) => e.hp > 0);
       if (!currentTarget) break;
 
-      const isNickOffhand = hasNickExtra && atkIdx === totalAttacks - 1;
+      const isNickOffhand = hasNickExtra && atkIdx === baseTotalAttacks - 1;
+      const isGwmBonusHit = gwmBonusUsed && atkIdx === maxAttacksAllowed - 1 && maxAttacksAllowed > baseTotalAttacks;
       const targetAc = currentTarget.ac ?? 13;
       const targetConds = currentTarget.conditions ?? [];
       const playerConds = dnd.conditions ?? [];
 
-      // Advantage / Disadvantage with official 5e mutual cancellation
+      // Advantage / Disadvantage with official 5e mutual cancellation + Grappler & Sharpshooter!
       let hasAdv =
         (currentTarget.vexedUntilRound ?? 0) >= round ||
         targetConds.some((c) => DND_CONDITIONS[c]?.attacksAgainstAdvantage) ||
         (targetConds.includes('prone') && !weapon.isRanged) ||
+        (hasGrappler && (targetConds.includes('grappled') || targetConds.includes('prone') || targetConds.includes('restrained'))) ||
         playerConds.includes('invisible') ||
         (dnd.subclassId === 'night_blade' && round === 1);
       let hasDisadv =
         playerConds.some((c) => DND_CONDITIONS[c]?.attackDisadvantage) ||
-        (targetConds.includes('prone') && weapon.isRanged) ||
-        (weapon.isRanged && nextClash.playerZone === 'close');
+        (targetConds.includes('prone') && weapon.isRanged && !hasSharpshooter) ||
+        (weapon.isRanged && nextClash.playerZone === 'close' && !hasSharpshooter);
 
       const rollMode = hasAdv && hasDisadv ? 'normal' : hasAdv ? 'advantage' : hasDisadv ? 'disadvantage' : 'normal';
       const rollOne = () => {
@@ -1085,13 +1134,31 @@ export function resolveDnd52ClashRound(params: {
       };
       const r1 = rollOne();
       const r2 = rollMode !== 'normal' ? rollOne() : undefined;
-      const d20 = r2 !== undefined ? (rollMode === 'advantage' ? Math.max(r1, r2) : Math.min(r1, r2)) : r1;
-      const totalAtk = d20 + weapon.attackBonus + blessBonus;
+      let d20 = r2 !== undefined ? (rollMode === 'advantage' ? Math.max(r1, r2) : Math.min(r1, r2)) : r1;
+      let totalAtk = d20 + weapon.attackBonus + blessBonus;
 
       const critThreshold = dnd.classId === 'fighter' && dnd.subclassId === 'champion' ? 19 : 20;
       const paralyzedMeleeCrit = !weapon.isRanged && (targetConds.includes('paralyzed') || targetConds.includes('unconscious'));
-      const isCrit = (d20 >= critThreshold || (paralyzedMeleeCrit && totalAtk >= targetAc)) && d20 !== 1;
-      const isHit = d20 !== 1 && (isCrit || totalAtk >= targetAc);
+      let isCrit = (d20 >= critThreshold || (paralyzedMeleeCrit && totalAtk >= targetAc)) && d20 !== 1;
+      let isHit = d20 !== 1 && (isCrit || totalAtk >= targetAc);
+
+      if (!isHit && hasLucky && !luckUsedThisTurn) {
+        const luckRes = nextPlayer.dnd!.classResources.find((res) => res.id === 'luck_points');
+        if (luckRes && luckRes.current > 0) {
+          luckRes.current -= 1;
+          luckUsedThisTurn = true;
+          const luckRoll = rollOne();
+          if (luckRoll > d20) {
+            logs.push(makeLog(round, `🍀 PONTO DE SORTE! Rerrolou ataque (${d20} → ${luckRoll}).`, 'combo'));
+            d20 = luckRoll;
+            totalAtk = d20 + weapon.attackBonus + blessBonus;
+            isCrit = (d20 >= critThreshold || (paralyzedMeleeCrit && totalAtk >= targetAc)) && d20 !== 1;
+            isHit = d20 !== 1 && (isCrit || totalAtk >= targetAc);
+          } else {
+            logs.push(makeLog(round, `🍀 PONTO DE SORTE gasto (${d20} → ${luckRoll}).`, 'hero'));
+          }
+        }
+      }
 
       const thisRoll: DiceRollResult = {
         roll: d20,
@@ -1187,6 +1254,20 @@ export function resolveDnd52ClashRound(params: {
           }
         }
 
+        // Great Weapon Master: immediate bonus follow-up attack on Kill or Crit (1/turn)!
+        if (
+          hasGwm &&
+          weapon.isTwoHanded &&
+          !weapon.isRanged &&
+          !gwmBonusUsed &&
+          (isCrit || currentTarget.hp === 0) &&
+          nextClash.enemies.some((e) => e.hp > 0)
+        ) {
+          gwmBonusUsed = true;
+          maxAttacksAllowed += 1;
+          masteryNotes.push('⚔️ Ataque Bônus (Armas Pesadas)!');
+        }
+
         // Boss Channeling / Concentration save on taking damage!
         if (currentTarget.channeling && currentTarget.hp > 0) {
           const cDc = Math.max(10, Math.floor(totalDmg / 2));
@@ -1201,7 +1282,7 @@ export function resolveDnd52ClashRound(params: {
         logs.push(
           makeLog(
             round,
-            `${isCrit ? '⚡ CRÍTICO! ' : ''}${weapon.name}${isNickOffhand ? ' (Ágil)' : ''} em ${currentTarget.name} (${totalAtk} vs CA ${targetAc} · ${thisRoll.damageFormula}): −${totalDmg} PV${sneakAttackUsed && atkIdx === 0 ? ' [Furtivo!]' : ''}${extraTag}.`,
+            `${isCrit ? '⚡ CRÍTICO! ' : ''}${weapon.name}${isGwmBonusHit ? ' (Bônus GWM)' : isNickOffhand ? ' (Ágil)' : ''} em ${currentTarget.name} (${totalAtk} vs CA ${targetAc} · ${thisRoll.damageFormula}): −${totalDmg} PV${sneakAttackUsed && atkIdx === 0 ? ' [Furtivo!]' : ''}${extraTag}.`,
             'hero',
           ),
         );
@@ -1333,6 +1414,7 @@ export function resolveDnd52ClashRound(params: {
       const saveRoll = resolveDndSavingThrow(nextPlayer, saveAbility, saveDc, intent.label, {
         rollMode: nextClash.dodgeActive && saveAbility === 'dex' ? 'advantage' : 'normal',
         advantageSource: nextClash.dodgeActive && saveAbility === 'dex' ? 'Esquivar' : undefined,
+        difficulty: campaign.difficulty,
       });
       const finalHeroDmg = saveRoll.outcome === 'success' ? Math.max(1, Math.floor(rawDmg / 2)) : rawDmg;
       const applied = applyDndDamageWithTempHp(nextPlayer.vigor, curDnd.tempHp, finalHeroDmg);
@@ -1349,7 +1431,7 @@ export function resolveDnd52ClashRound(params: {
       continue;
     }
 
-    // Ally targeted
+    // Ally targeted (+ Sentinel Guard Counter-Strike Reaction!)
     if (intent.target === 'ally' && intent.targetAllyId) {
       const ally = nextClash.allies.find((a) => a.npcId === intent.targetAllyId && !a.downed);
       if (ally) {
@@ -1361,6 +1443,18 @@ export function resolveDnd52ClashRound(params: {
           ally.vigor = Math.max(0, ally.vigor - dmg);
           if (ally.vigor === 0) ally.downed = true;
           logs.push(makeLog(round, `${enemy.name} acertou ${ally.name} (${atkTotal} vs CA ${allyAc}): −${dmg} PV${ally.downed ? ' (CAÍDO!)' : ''}.`, 'enemy'));
+          if (
+            !nextClash.reactionUsed &&
+            nextPlayer.vigor > 0 &&
+            enemy.hp > 0 &&
+            curDnd.featIds.includes('sentinel_guard')
+          ) {
+            nextClash.reactionUsed = true;
+            const sDmg = Math.max(1, rollDiceFormula(weapon.dice).total + weapon.damageBonus);
+            enemy.hp = Math.max(0, enemy.hp - sDmg);
+            enemy.slowedUntilRound = round + 1;
+            logs.push(makeLog(round, `⚔️ REAÇÃO SENTINELA: puniu ${enemy.name} por atacar ${ally.name} (−${sDmg} PV · Travado)!`, 'combo'));
+          }
         } else {
           logs.push(makeLog(round, `${enemy.name} errou ${ally.name} (${atkTotal} vs CA ${allyAc})!`, 'enemy'));
         }
@@ -1420,6 +1514,29 @@ export function resolveDnd52ClashRound(params: {
       }
     }
 
+    // Defensive Duelist Reaction (+PB AC against 1 melee hit if wielding 1-hand non-ranged weapon)
+    if (
+      !isEnemyCrit &&
+      d20 !== 1 &&
+      atkTotal >= effectiveAc &&
+      atkTotal < effectiveAc + pb &&
+      !nextClash.reactionUsed &&
+      curDnd.featIds.includes('defensive_duelist') &&
+      !weapon.isRanged &&
+      !weapon.isTwoHanded
+    ) {
+      nextClash.reactionUsed = true;
+      effectiveAc += pb;
+      logs.push(
+        makeLog(
+          round,
+          `🛡️ REAÇÃO: Duelista Defensivo (+${pb} CA → CA ${effectiveAc}) aparou ${enemy.name} (${atkTotal})!`,
+          'combo',
+        ),
+      );
+      continue;
+    }
+
     const enemyHit = d20 !== 1 && (isEnemyCrit || atkTotal >= effectiveAc);
     if (!enemyHit) {
       logs.push(
@@ -1439,10 +1556,8 @@ export function resolveDnd52ClashRound(params: {
     );
     // Barbarian Rage physical resistance (50%)
     const dmgType = intent.damageType ?? enemy.damageType ?? 'slashing';
-    if (
-      nextClash.rageActive &&
-      (dmgType === 'slashing' || dmgType === 'piercing' || dmgType === 'bludgeoning')
-    ) {
+    const isPhysical = dmgType === 'slashing' || dmgType === 'piercing' || dmgType === 'bludgeoning';
+    if (nextClash.rageActive && isPhysical) {
       dmg = Math.max(1, Math.floor(dmg / 2));
     }
     // Smart Rogue Uncanny Dodge Reaction (halves damage 1/round)
@@ -1456,6 +1571,11 @@ export function resolveDnd52ClashRound(params: {
       nextClash.reactionUsed = true;
       dmg = Math.max(1, Math.floor(dmg / 2));
       reactionNote = ' [Esquiva Sobrenatural ½]';
+    }
+    // Heavy Armor Master: reduce physical damage by PB while wearing Heavy Armor
+    if (isPhysical && curDnd.featIds.includes('heavy_armor_master') && baseAcInfo.armorCategory === 'heavy') {
+      dmg = Math.max(1, dmg - pb);
+      reactionNote += ` [Armadura Maestra −${pb}]`;
     }
 
     const applied = applyDndDamageWithTempHp(nextPlayer.vigor, nextPlayer.dnd!.tempHp, dmg);
@@ -1486,6 +1606,7 @@ export function resolveDnd52ClashRound(params: {
       const concDc = Math.max(10, Math.floor(applied.hpLost / 2));
       const cRoll = resolveDndSavingThrow(nextPlayer, 'con', concDc, 'Concentração', {
         rollMode: nextPlayer.dnd!.featIds.includes('war_focus') ? 'advantage' : 'normal',
+        difficulty: campaign.difficulty,
       });
       if (cRoll.outcome !== 'success') {
         const lostSpell = getThemedSpellLabel(nextPlayer.dnd!.concentrationSpellId, theme);
@@ -1503,6 +1624,49 @@ export function resolveDnd52ClashRound(params: {
         'enemy',
       ),
     );
+  }
+
+  // BG3 Honour Mode: Boss Legendary Action every N rounds on Insano / Boa Sorte!
+  if (
+    dm.bossLegendaryEveryNRounds > 0 &&
+    round % dm.bossLegendaryEveryNRounds === 0 &&
+    nextPlayer.vigor > 0
+  ) {
+    const legBoss = nextClash.enemies.find(
+      (e) =>
+        e.hp > 0 &&
+        e.isBoss &&
+        !(e.conditions ?? []).some((c) => DND_CONDITIONS[c]?.incapacitated),
+    );
+    if (legBoss) {
+      const legDc = clamp(12 + Math.floor(nextPlayer.level / 3), 12, 18);
+      const legRoll = resolveDndSavingThrow(nextPlayer, 'dex', legDc, 'Ação Lendária', {
+        rollMode: nextClash.dodgeActive ? 'advantage' : 'normal',
+        advantageSource: nextClash.dodgeActive ? 'Esquivar' : undefined,
+        difficulty: campaign.difficulty,
+      });
+      const rawLegDmg = Math.max(
+        2,
+        rollDiceFormula('1d6').total + Math.max(1, Math.floor(nextPlayer.level / 2)) + dm.dmgMod,
+      );
+      const legDmg =
+        legRoll.outcome === 'success' ? Math.max(1, Math.floor(rawLegDmg / 2)) : rawLegDmg;
+      const appliedLeg = applyDndDamageWithTempHp(
+        nextPlayer.vigor,
+        nextPlayer.dnd!.tempHp,
+        legDmg,
+      );
+      nextPlayer.vigor = appliedLeg.nextHp;
+      nextPlayer.dnd!.tempHp = appliedLeg.nextTempHp;
+      if (appliedLeg.hpLost > 0) playerTensionDelta += 4;
+      logs.push(
+        makeLog(
+          round,
+          `👑 AÇÃO LENDÁRIA (${legBoss.name}): Investida Implacável! Salvaguarda DES (${legRoll.total} vs CD ${legDc}): ${legRoll.outcome === 'success' ? 'Passou (½)' : 'Falhou'} −${legDmg} PV.`,
+          'combo',
+        ),
+      );
+    }
   }
 
   // Cap tension below 95 during active clashes

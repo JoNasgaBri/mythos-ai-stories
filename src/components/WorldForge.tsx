@@ -396,7 +396,7 @@ export function WorldForge({
     inventory: previewGear,
     dnd: previewDnd,
   } as PlayerState;
-  const previewMaxHp = computeMaxHpForRuleset('dnd5e_2024', previewPlayerStub);
+  const previewMaxHp = computeMaxHpForRuleset('dnd5e_2024', previewPlayerStub, difficulty);
   const previewAc = computeArmorClass(previewPlayerStub).ac;
   const previewSpriteId: HeroSpriteId =
     forgeMode === 'quick'
@@ -803,12 +803,16 @@ export function WorldForge({
       }
     }
 
-    const finalMaxHp = computeMaxHpForRuleset('dnd5e_2024', {
-      level: 1,
-      attributes: finalAttributes,
-      inventory: finalInventory,
-      dnd: finalDnd,
-    });
+    const finalMaxHp = computeMaxHpForRuleset(
+      'dnd5e_2024',
+      {
+        level: 1,
+        attributes: finalAttributes,
+        inventory: finalInventory,
+        dnd: finalDnd,
+      },
+      difficulty,
+    );
     const finalSkillLabels = finalDnd.skillProficiencies.map((skId) =>
       getThemedSkillLabel(skId, primaryTheme, useClassicDnd),
     );

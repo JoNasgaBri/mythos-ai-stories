@@ -15,6 +15,7 @@ import { ProtagonistEditModal } from './components/ProtagonistEditModal';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { QrSyncModal } from './components/QrSyncModal';
 import { RelationshipsModal } from './components/RelationshipsModal';
+import { RespecModal, type RespecPayload } from './components/RespecModal';
 import { RestCampModal, type RestChoicePayload } from './components/RestCampModal';
 import { SanctuaryHome } from './components/SanctuaryHome';
 import { SaveSlotsDrawer } from './components/SaveSlotsDrawer';
@@ -55,16 +56,26 @@ import {
 } from './engine/eventDirector';
 import {
   advanceOrgOperations,
+  computeOrgOperationXp,
   computeOrgTierFromRenown,
   createStarterOperationsForCampaign,
   createStarterRecruitsForCampaign,
+  demoteOrgRank,
   estimateOperationSuccess,
+  FACTION_HIERARCHY_STYLE_META,
   FACTION_TREATY_META,
+  getEffectiveRankTitle,
   ORG_DIVISION_META,
   ORG_OUTPOST_SPECIALTY_META,
+  ORG_RANK_META,
   processDailyOrgUpkeep,
+  promoteOrgRank,
   resolveOperationDeterministically,
 } from './engine/orgSystem';
+import {
+  computeSellPrice,
+  enrichItemDefaults,
+} from './engine/itemSystem';
 import { DND_CLASSES, DND_FEATS } from './data/dnd52Catalog';
 import {
   detectOpposedNpc,
@@ -85,13 +96,18 @@ import {
   applyDnd2024LongRest,
   applyDnd2024ShortRest,
   applyDndDamageWithTempHp,
+  applyDndTempHpGain,
+  awardCompanionsXp,
   buildDnd5eSheetFromConfig,
+  computeClassResourcesForLevel,
   computeMaxHpForRuleset,
   computeNpcArmorClass,
   computeNpcMaxHpForRuleset,
+  getDifficultyBalance,
   getXpDeltaForRuleset,
   hydrateDnd5eSheetFromLegacy,
   isDndRuleset,
+  recalculateNpcDerivedStats,
   rollDiceFormula,
 } from './engine/dnd52Rules';
 import {
@@ -188,6 +204,7 @@ import type {
   OrganizationArchetype,
   OrganizationState,
   OrgDivisionId,
+  OrgHierarchyConfig,
   OrgOperation,
   OrgOutpostSpecialty,
   OrgPolicies,
@@ -321,6 +338,7 @@ export function App() {
   const [isGeneratingBossArt, setIsGeneratingBossArt] = useState(false);
   const [isFinishingClash, setIsFinishingClash] = useState(false);
   const [levelUpModalOpen, setLevelUpModalOpen] = useState(false);
+  const [respecModalOpen, setRespecModalOpen] = useState(false);
   const [lastArenaTurnSnapshot, setLastArenaTurnSnapshot] = useState<{
     campSnapshot: Campaign;
     payload: ClashActionPayload;
@@ -1665,11 +1683,15 @@ export function App() {
         optimisticCampaign.player,
         mergedChanges,
         nextTurn,
-        { hasTrainingStation, ruleset: optimisticCampaign.ruleset },
+        {
+          hasTrainingStation,
+          ruleset: optimisticCampaign.ruleset,
+          difficulty: optimisticCampaign.difficulty,
+        },
       );
       const resolvedLocation =
         response.location || optimisticCampaign.currentLocation;
-      const { nextCodex, deltas: codexDeltas } = applyCodexChanges(
+      const { nextCodex: rawNextCodex, deltas: codexDeltas } = applyCodexChanges(
         optimisticCampaign.codex,
         resolvedLocation,
         nextTurn,
@@ -1677,7 +1699,31 @@ export function App() {
         optimisticCampaign.ruleset,
       );
 
-      const extraDeltas: StateDelta[] = [];
+      // Share earned turn/clash XP with active party companions (BG3/D&D 5.2 party leveling)
+      const companionXpRes =
+        typeof mergedChanges.xpGain === 'number' && mergedChanges.xpGain > 0
+          ? awardCompanionsXp(rawNextCodex.npcs, mergedChanges.xpGain, {
+              ruleset: optimisticCampaign.ruleset,
+              difficulty: optimisticCampaign.difficulty,
+              onlyInParty: true,
+            })
+          : null;
+      const nextCodex = companionXpRes
+        ? { ...rawNextCodex, npcs: companionXpRes.nextNpcs }
+        : rawNextCodex;
+
+      const extraDeltas: StateDelta[] = [
+        ...(companionXpRes?.deltas ?? []),
+      ];
+
+      if (companionXpRes) {
+        for (const u of companionXpRes.leveledUp) {
+          pushToast(
+            'level',
+            `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts de Atributo` : ''})`,
+          );
+        }
+      }
 
       // Advance Living World Clock respecting the player's chosen advanceMode
       let nextClock =
@@ -2960,6 +3006,14 @@ export function App() {
           (nextPlayer.attributes[payload.featAbility] ?? 10) + 1,
         );
       }
+      if (
+        payload.featId === 'resilient' &&
+        payload.featAbility &&
+        !dnd.savingThrowProficiencies.includes(payload.featAbility)
+      ) {
+        dnd.savingThrowProficiencies.push(payload.featAbility);
+        notes.push(`Salvaguarda ${ATTRIBUTE_META[payload.featAbility].short[settings.language]}`);
+      }
       dnd.pendingAsiOrFeat = Math.max(0, (dnd.pendingAsiOrFeat ?? 0) - 1);
       const fMeta = DND_FEATS[payload.featId];
       if (fMeta) notes.push(`Talento: ${fMeta.label}`);
@@ -2980,8 +3034,16 @@ export function App() {
       if (bMeta) notes.push(`Dádiva Épica: ${bMeta.label}`);
     }
 
+    dnd.classResources = computeClassResourcesForLevel(
+      dnd.classId,
+      nextPlayer.level,
+      getEffectiveAttributes(nextPlayer),
+      dnd.classResources,
+      dnd.featIds,
+    );
+
     const oldMax = nextPlayer.maxVigor;
-    const newMax = computeMaxHpForRuleset(camp.ruleset, nextPlayer);
+    const newMax = computeMaxHpForRuleset(camp.ruleset, nextPlayer, camp.difficulty);
     const hpGain = Math.max(0, newMax - oldMax);
     nextPlayer.maxVigor = newMax;
     nextPlayer.vigor = Math.min(newMax, nextPlayer.vigor + hpGain);
@@ -2993,6 +3055,49 @@ export function App() {
     });
     setLevelUpModalOpen(false);
     pushToast('level', `Evolução D&D 5.2 aplicada! ${notes.join(' · ')}`);
+  };
+
+  const handleConfirmRespec = (payload: RespecPayload) => {
+    const camp = activeCampaignRef.current;
+    if (!camp?.player.dnd) return;
+
+    const nextPlayer: PlayerState = structuredClone(camp.player);
+    const dnd = nextPlayer.dnd!;
+    nextPlayer.attributes = { ...payload.attributes };
+    if (payload.subclassId) dnd.subclassId = payload.subclassId;
+    dnd.featIds = [...payload.featIds];
+    dnd.skillProficiencies = [...payload.skillProficiencies];
+    dnd.savingThrowProficiencies = [...payload.savingThrowProficiencies];
+    dnd.classResources = computeClassResourcesForLevel(
+      dnd.classId,
+      nextPlayer.level,
+      getEffectiveAttributes(nextPlayer),
+      dnd.classResources,
+      dnd.featIds,
+    );
+
+    const oldMax = Math.max(1, nextPlayer.maxVigor);
+    const pct = Math.max(0, Math.min(1, nextPlayer.vigor / oldMax));
+    const newMax = computeMaxHpForRuleset(camp.ruleset, nextPlayer, camp.difficulty);
+    nextPlayer.maxVigor = newMax;
+    nextPlayer.vigor = nextPlayer.vigor <= 0 ? 0 : Math.max(1, Math.min(newMax, Math.round(newMax * pct)));
+
+    const sysEntry: StoryEntry = {
+      id: `entry_respec_${Date.now()}`,
+      role: 'system',
+      turn: camp.turnCount,
+      text: `Respec concluído para ${nextPlayer.name}: build redistribuída (${newMax} PV máx · ${dnd.featIds.length} talento(s)).`,
+      timestamp: Date.now(),
+    };
+
+    persistActiveCampaign({
+      ...camp,
+      interactionId: undefined,
+      player: nextPlayer,
+      entries: [...camp.entries, sysEntry],
+    });
+    setRespecModalOpen(false);
+    pushToast('level', 'Respec aplicado! Atributos, perícias e talentos atualizados.');
   };
 
   const handleMigrateCampaignToDnd52 = async () => {
@@ -3357,10 +3462,14 @@ export function App() {
       return item;
     });
 
-    const nextMaxVigor = computeMaxHpForRuleset(camp.ruleset, {
-      ...camp.player,
-      inventory: nextInventory,
-    });
+    const nextMaxVigor = computeMaxHpForRuleset(
+      camp.ruleset,
+      {
+        ...camp.player,
+        inventory: nextInventory,
+      },
+      camp.difficulty,
+    );
 
     persistActiveCampaign({
       ...camp,
@@ -3375,6 +3484,144 @@ export function App() {
       'item_add',
       equipping ? `Equipado: ${target.name}` : `Desequipado: ${target.name}`,
     );
+  };
+
+  const handleUpsertInventoryItem = (draft: InventoryItem) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const enriched = enrichItemDefaults(draft, camp.world.primaryTheme);
+    const exists = camp.player.inventory.some((i) => i.id === enriched.id);
+    const nextInventory = exists
+      ? camp.player.inventory.map((i) => (i.id === enriched.id ? enriched : i))
+      : [enriched, ...camp.player.inventory];
+    const nextMaxVigor = computeMaxHpForRuleset(
+      camp.ruleset,
+      { ...camp.player, inventory: nextInventory },
+      camp.difficulty,
+    );
+    persistActiveCampaign({
+      ...camp,
+      player: {
+        ...camp.player,
+        inventory: nextInventory,
+        maxVigor: nextMaxVigor,
+        vigor: Math.min(nextMaxVigor, camp.player.vigor),
+      },
+    });
+    pushToast('item_add', exists ? `Atualizado: ${enriched.name}` : `Forjado/Adicionado: ${enriched.name}`);
+  };
+
+  const handleSellInventoryItem = (itemId: string, qty = 1) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.player.inventory.find((i) => i.id === itemId);
+    if (!target) return;
+    const count = Math.max(1, Math.min(target.quantity, qty));
+    const goldEarned = computeSellPrice(target) * count;
+    const nextInventory = camp.player.inventory
+      .map((i) =>
+        i.id === itemId
+          ? { ...i, quantity: i.quantity - count, equipped: i.quantity - count > 0 ? i.equipped : false }
+          : i,
+      )
+      .filter((i) => i.quantity > 0);
+    const nextMaxVigor = computeMaxHpForRuleset(
+      camp.ruleset,
+      { ...camp.player, inventory: nextInventory },
+      camp.difficulty,
+    );
+    const currencyLabel = camp.player.currency?.label ?? 'Ouro';
+    persistActiveCampaign({
+      ...camp,
+      player: {
+        ...camp.player,
+        inventory: nextInventory,
+        maxVigor: nextMaxVigor,
+        vigor: Math.min(nextMaxVigor, camp.player.vigor),
+        currency: {
+          label: currencyLabel,
+          amount: (camp.player.currency?.amount ?? 0) + goldEarned,
+        },
+      },
+    });
+    pushToast('currency', `Vendido ${target.name}${count > 1 ? ` (x${count})` : ''} por +${goldEarned} ${currencyLabel}`);
+  };
+
+  const handleDropInventoryItem = (itemId: string, all = false) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.player.inventory.find((i) => i.id === itemId);
+    if (!target) return;
+    const nextInventory = camp.player.inventory
+      .map((i) => {
+        if (i.id !== itemId) return i;
+        if (all || i.quantity <= 1) return { ...i, quantity: 0 };
+        return { ...i, quantity: i.quantity - 1 };
+      })
+      .filter((i) => i.quantity > 0);
+    const nextMaxVigor = computeMaxHpForRuleset(
+      camp.ruleset,
+      { ...camp.player, inventory: nextInventory },
+      camp.difficulty,
+    );
+    persistActiveCampaign({
+      ...camp,
+      player: {
+        ...camp.player,
+        inventory: nextInventory,
+        maxVigor: nextMaxVigor,
+        vigor: Math.min(nextMaxVigor, camp.player.vigor),
+      },
+    });
+    pushToast('item_remove', `Descartado: ${target.name}`);
+  };
+
+  const handleSplitInventoryItem = (itemId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.player.inventory.find((i) => i.id === itemId);
+    if (!target || target.quantity <= 1) return;
+    const half = Math.floor(target.quantity / 2);
+    const rem = target.quantity - half;
+    const splitCopy: InventoryItem = {
+      ...target,
+      id: `${target.id}_split_${Date.now().toString(36)}`,
+      quantity: half,
+      equipped: false,
+    };
+    const idx = camp.player.inventory.findIndex((i) => i.id === itemId);
+    const nextInventory = [...camp.player.inventory];
+    nextInventory[idx] = { ...target, quantity: rem };
+    nextInventory.splice(idx + 1, 0, splitCopy);
+    persistActiveCampaign({
+      ...camp,
+      player: { ...camp.player, inventory: nextInventory },
+    });
+    pushToast('info', `Pilha dividida: ${target.name} (${rem} + ${half})`);
+  };
+
+  const handleUseItemCharge = (itemId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.player.inventory.find((i) => i.id === itemId);
+    if (!target || typeof target.charges !== 'number' || target.charges <= 0) return;
+    const nextCharges = target.charges - 1;
+    const nextInventory = camp.player.inventory.map((i) =>
+      i.id === itemId ? { ...i, charges: nextCharges } : i,
+    );
+    const sysEntry: StoryEntry = {
+      id: `entry_charge_${Date.now()}`,
+      role: 'system',
+      turn: camp.turnCount,
+      text: `⚡ Você ativou 1 carga de ${target.name}${target.dndStats?.spellGranted ? ` (${target.dndStats.spellGranted})` : ''}. Restantes: ${nextCharges}/${target.maxCharges ?? target.charges}.`,
+      timestamp: Date.now(),
+    };
+    persistActiveCampaign({
+      ...camp,
+      player: { ...camp.player, inventory: nextInventory },
+      entries: [...camp.entries, sysEntry],
+    });
+    pushToast('info', `${target.name}: ${nextCharges} carga(s) restante(s)`);
   };
 
   const handleTogglePartyMember = (npcId: string) => {
@@ -3466,24 +3713,24 @@ export function App() {
             ...patch.attributes,
           }
         : n.attributes ?? defaultNpcAttributes(n.assistAttribute ?? 'wis');
-      const nextLevel = patch.level ?? n.level ?? camp.player.level;
-      const nextDraftNpc = { ...n, ...patch, level: nextLevel, attributes: mergedAttrs };
-      const nextMaxVigor = computeNpcMaxHpForRuleset(camp.ruleset, nextDraftNpc);
-      const currentVigor = n.vigor ?? nextMaxVigor;
-      const nextVigor =
-        currentVigor <= 0
-          ? 0
-          : Math.min(
-              nextMaxVigor,
-              currentVigor + Math.max(0, nextMaxVigor - (n.maxVigor ?? nextMaxVigor)),
-            );
+      const nextLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(patch.level ?? n.level ?? 1)));
+      const nextDraftNpc: NpcRecord = {
+        ...n,
+        ...patch,
+        level: nextLevel,
+        attributes: mergedAttrs,
+      };
+      const recalculated = recalculateNpcDerivedStats(
+        nextDraftNpc,
+        camp.ruleset,
+        camp.difficulty,
+      );
       return {
-        ...nextDraftNpc,
-        maxVigor: nextMaxVigor,
-        vigor: nextVigor,
-        armorClass: isDndRuleset(camp)
-          ? patch.armorClass ?? computeNpcArmorClass(nextDraftNpc)
-          : patch.armorClass ?? n.armorClass,
+        ...recalculated,
+        armorClass:
+          typeof patch.armorClass === 'number'
+            ? patch.armorClass
+            : recalculated.armorClass,
       };
     });
 
@@ -3495,7 +3742,205 @@ export function App() {
         npcs: nextNpcs,
       },
     });
-    pushToast('bond', `Ficha de ${target.name} salva na memória da IA!`);
+    pushToast('bond', `Ficha de ${target.name} salva e recalculada na memória da IA!`);
+  };
+
+  const handleSpendCompanionAttributePoint = (npcId: string, attr: AttributeId) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!target || (target.attributePoints ?? 0) <= 0) return;
+
+    const baseAttrs = target.attributes ?? defaultNpcAttributes(target.assistAttribute ?? 'wis');
+    if ((baseAttrs[attr] ?? 10) >= NATURAL_ATTRIBUTE_CAP) {
+      pushToast('info', `${ATTRIBUTE_META[attr].full[settings.language]} já atingiu o teto natural (${NATURAL_ATTRIBUTE_CAP}).`);
+      return;
+    }
+
+    const updated = recalculateNpcDerivedStats(
+      {
+        ...target,
+        attributes: {
+          ...baseAttrs,
+          [attr]: Math.min(NATURAL_ATTRIBUTE_CAP, (baseAttrs[attr] ?? 10) + 1),
+        },
+        attributePoints: Math.max(0, (target.attributePoints ?? 1) - 1),
+      },
+      camp.ruleset,
+      camp.difficulty,
+    );
+
+    persistActiveCampaign({
+      ...camp,
+      codex: {
+        ...camp.codex,
+        npcs: camp.codex.npcs.map((n) => (n.id === npcId ? updated : n)),
+      },
+    });
+    pushToast(
+      'level',
+      `${target.name}: +1 em ${ATTRIBUTE_META[attr].full[settings.language]} (${updated.attributes?.[attr]})!`,
+    );
+  };
+
+  const handleAwardManualCompanionXp = (npcId: string, amount: number) => {
+    const camp = activeCampaignRef.current;
+    if (!camp || amount <= 0) return;
+    const res = awardCompanionsXp(camp.codex.npcs, amount, {
+      ruleset: camp.ruleset,
+      difficulty: camp.difficulty,
+      targetNpcIds: [npcId],
+    });
+    persistActiveCampaign({
+      ...camp,
+      codex: { ...camp.codex, npcs: res.nextNpcs },
+    });
+    const npc = res.nextNpcs.find((n) => n.id === npcId);
+    if (res.leveledUp.length > 0) {
+      const u = res.leveledUp[0];
+      pushToast(
+        'level',
+        `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts de Atributo` : ''})`,
+      );
+    } else if (npc) {
+      pushToast('xp', `${npc.name}: +${res.xpAwardedPerNpc} XP`);
+    }
+  };
+
+  const handleSyncCompanionLevel = (npcId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!target) return;
+    const targetLv = Math.max(1, Math.min(MAX_LEVEL, camp.player.level));
+    const oldLv = target.level ?? 1;
+    let bonusPts = target.attributePoints ?? 0;
+    if (targetLv > oldLv) {
+      for (let lv = oldLv + 1; lv <= targetLv; lv++) {
+        if ([4, 8, 12, 16, 19].includes(lv)) bonusPts += 2;
+      }
+    }
+    const synced = recalculateNpcDerivedStats(
+      {
+        ...target,
+        level: targetLv,
+        xp: 0,
+        attributePoints: bonusPts,
+      },
+      camp.ruleset,
+      camp.difficulty,
+    );
+    persistActiveCampaign({
+      ...camp,
+      codex: {
+        ...camp.codex,
+        npcs: camp.codex.npcs.map((n) => (n.id === npcId ? synced : n)),
+      },
+    });
+    pushToast('level', `${target.name} sincronizado para Nível ${targetLv} (${synced.maxVigor} PV · CA ${synced.armorClass})!`);
+  };
+
+  const handleEquipItemToNpc = (npcId: string, itemId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const npc = camp.codex.npcs.find((n) => n.id === npcId);
+    const rawItem = camp.player.inventory.find((i) => i.id === itemId);
+    if (!npc || !rawItem) return;
+
+    const item = enrichItemDefaults(rawItem, camp.world.primaryTheme);
+    const slot = item.equipSlot ?? 'utility';
+    const currentGear = [...(npc.equippedItems ?? [])];
+    const replaced = currentGear.find((g) => g.equipSlot === slot);
+
+    const nextNpcGear: InventoryItem[] = [
+      ...currentGear.filter((g) => g.equipSlot !== slot),
+      { ...item, id: `${item.id}_npc_${Date.now().toString(36)}`, quantity: 1, equipped: true },
+    ];
+
+    let nextPlayerInv = camp.player.inventory
+      .map((i) =>
+        i.id === itemId
+          ? {
+              ...i,
+              quantity: i.quantity - 1,
+              equipped: i.quantity - 1 > 0 ? i.equipped : false,
+            }
+          : i,
+      )
+      .filter((i) => i.quantity > 0);
+
+    if (replaced) {
+      nextPlayerInv = [
+        ...nextPlayerInv,
+        { ...replaced, id: `ret_${Date.now().toString(36)}`, equipped: false, storage: 'carry' },
+      ];
+    }
+
+    const updatedNpc = recalculateNpcDerivedStats(
+      { ...npc, equippedItems: nextNpcGear },
+      camp.ruleset,
+      camp.difficulty,
+    );
+    const nextMaxVigor = computeMaxHpForRuleset(
+      camp.ruleset,
+      { ...camp.player, inventory: nextPlayerInv },
+      camp.difficulty,
+    );
+
+    persistActiveCampaign({
+      ...camp,
+      player: {
+        ...camp.player,
+        inventory: nextPlayerInv,
+        maxVigor: nextMaxVigor,
+        vigor: Math.min(nextMaxVigor, camp.player.vigor),
+      },
+      codex: {
+        ...camp.codex,
+        npcs: camp.codex.npcs.map((n) => (n.id === npcId ? updatedNpc : n)),
+      },
+    });
+    pushToast('item_add', `${item.name} equipado em ${npc.name} (CA ${updatedNpc.armorClass} · Ataque +${updatedNpc.attackBonus})!`);
+  };
+
+  const handleUnequipItemFromNpc = (npcId: string, gearItemId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const npc = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!npc) return;
+    const gear = (npc.equippedItems ?? []).find((g) => g.id === gearItemId);
+    if (!gear) return;
+
+    const updatedNpc = recalculateNpcDerivedStats(
+      {
+        ...npc,
+        equippedItems: (npc.equippedItems ?? []).filter((g) => g.id !== gearItemId),
+      },
+      camp.ruleset,
+      camp.difficulty,
+    );
+
+    const existingStack = camp.player.inventory.find(
+      (i) => i.name.toLowerCase() === gear.name.toLowerCase() && !i.equipped,
+    );
+    const nextPlayerInv = existingStack
+      ? camp.player.inventory.map((i) =>
+          i.id === existingStack.id ? { ...i, quantity: i.quantity + 1 } : i,
+        )
+      : [
+          ...camp.player.inventory,
+          { ...gear, id: `inv_${Date.now().toString(36)}`, quantity: 1, equipped: false, storage: 'carry' as const },
+        ];
+
+    persistActiveCampaign({
+      ...camp,
+      player: { ...camp.player, inventory: nextPlayerInv },
+      codex: {
+        ...camp.codex,
+        npcs: camp.codex.npcs.map((n) => (n.id === npcId ? updatedNpc : n)),
+      },
+    });
+    pushToast('item_add', `${gear.name} devolvido de ${npc.name} à mochila.`);
   };
 
   const handleGiftItemToNpc = (npcId: string, itemId: string) => {
@@ -4012,6 +4457,113 @@ export function App() {
     pushToast('info', `${target.name} alocado(a) em ${ORG_DIVISION_META[division].short}.`);
   };
 
+  const handlePromoteDemoteMember = (
+    npcId: string,
+    direction: 'promote' | 'demote',
+  ) => {
+    const camp = activeCampaignRef.current;
+    if (!camp?.organization) return;
+    const target = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!target) return;
+
+    const currentRank = target.orgRank ?? 'member';
+    const nextRank =
+      direction === 'promote'
+        ? promoteOrgRank(currentRank)
+        : demoteOrgRank(currentRank);
+    if (!nextRank) {
+      pushToast(
+        'info',
+        direction === 'promote'
+          ? `${target.name} já ocupa a patente máxima disponível para oficiais.`
+          : `${target.name} já está na patente inicial.`,
+      );
+      return;
+    }
+
+    const prevMult = ORG_RANK_META[currentRank]?.wageMult ?? 1;
+    const nextMult = ORG_RANK_META[nextRank]?.wageMult ?? 1;
+    const nextWage =
+      (target.dailyWage ?? 0) > 0
+        ? Math.max(5, Math.round(((target.dailyWage ?? 0) / Math.max(0.5, prevMult)) * nextMult))
+        : 0;
+    const affDelta = direction === 'promote' ? 5 : -4;
+    const nextAff = Math.max(-100, Math.min(100, (target.affinity ?? 0) + affDelta));
+    const rankTitle = getEffectiveRankTitle(camp.organization, nextRank);
+
+    persistActiveCampaign({
+      ...camp,
+      codex: {
+        ...camp.codex,
+        npcs: camp.codex.npcs.map((n) =>
+          n.id === npcId
+            ? {
+                ...n,
+                orgRank: nextRank,
+                dailyWage: nextWage,
+                affinity: nextAff,
+                relationship:
+                  n.relationship === 'romance' || n.relationship === 'partner'
+                    ? n.relationship
+                    : deriveRelationshipFromAffinity(nextAff, n.relationship),
+              }
+            : n,
+        ),
+      },
+      organization: {
+        ...camp.organization,
+        historyLog: [
+          {
+            id: `org_hier_${Date.now()}`,
+            day: camp.worldClock?.day ?? 1,
+            turn: camp.turnCount,
+            kind: 'hierarchy' as const,
+            text: `${target.name} ${direction === 'promote' ? 'promovido(a)' : 'rebaixado(a)'} para ${rankTitle}.`,
+          },
+          ...camp.organization.historyLog,
+        ].slice(0, 24),
+      },
+    });
+    pushToast(
+      direction === 'promote' ? 'level' : 'info',
+      `${target.name} → ${rankTitle}${direction === 'promote' ? ' (+5 Afinidade)' : ''}`,
+    );
+  };
+
+  const handleUpdateOrgHierarchy = (patch: Partial<OrgHierarchyConfig>) => {
+    const camp = activeCampaignRef.current;
+    if (!camp?.organization) return;
+    const prevHier = camp.organization.hierarchy ?? { structure: 'pyramidal' as const };
+    const nextHierarchy: OrgHierarchyConfig = {
+      ...prevHier,
+      ...patch,
+      rankTitles: patch.rankTitles
+        ? { ...(prevHier.rankTitles ?? {}), ...patch.rankTitles }
+        : prevHier.rankTitles,
+      divisionLeaders: patch.divisionLeaders
+        ? { ...(prevHier.divisionLeaders ?? {}), ...patch.divisionLeaders }
+        : prevHier.divisionLeaders,
+    };
+    persistActiveCampaign({
+      ...camp,
+      organization: {
+        ...camp.organization,
+        hierarchy: nextHierarchy,
+        historyLog: [
+          {
+            id: `org_hier_cfg_${Date.now()}`,
+            day: camp.worldClock?.day ?? 1,
+            turn: camp.turnCount,
+            kind: 'hierarchy' as const,
+            text: `Hierarquia de ${camp.organization.name} atualizada.`,
+          },
+          ...camp.organization.historyLog,
+        ].slice(0, 24),
+      },
+    });
+    pushToast('info', 'Hierarquia da organização atualizada!');
+  };
+
   const handleInviteNpcToOrg = (npcId: string, division: OrgDivisionId) => {
     const camp = activeCampaignRef.current;
     if (!camp?.organization) return;
@@ -4360,7 +4912,8 @@ export function App() {
       if (!latest?.organization || latest.id !== camp.id) return;
 
       const squadSet = new Set(squadIds);
-      const nextNpcs = latest.codex.npcs.map((n) => {
+      const squadTargetIds: string[] = [];
+      const rawNextNpcs = latest.codex.npcs.map((n) => {
         if (det.rescuedNpcId && n.id === det.rescuedNpcId) {
           return {
             ...n,
@@ -4375,6 +4928,7 @@ export function App() {
           return { ...n, orgDuty: 'captured' as const };
         }
         if (det.injuredNpcId === n.id) {
+          squadTargetIds.push(n.id);
           return {
             ...n,
             orgDuty: 'injured' as const,
@@ -4383,13 +4937,29 @@ export function App() {
             vigor: Math.max(1, Math.round((n.maxVigor ?? 10) * 0.45)),
           };
         }
-        const levelUp = det.grade === 'critical' && (n.level ?? 1) < MAX_LEVEL;
+        squadTargetIds.push(n.id);
         return {
           ...n,
           orgDuty: 'available' as const,
-          level: levelUp ? (n.level ?? 1) + 1 : n.level,
         };
       });
+      const opXp = computeOrgOperationXp(
+        op.difficulty,
+        det.grade,
+        latest.organization.hierarchy?.structure,
+      );
+      const opXpRes = awardCompanionsXp(rawNextNpcs, opXp, {
+        ruleset: latest.ruleset,
+        difficulty: latest.difficulty,
+        targetNpcIds: squadTargetIds,
+      });
+      const nextNpcs = opXpRes.nextNpcs;
+      for (const u of opXpRes.leveledUp) {
+        pushToast(
+          'level',
+          `✨ ${u.name} subiu para Nível ${u.newLevel} em missão! (+${u.hpGain} PV)`,
+        );
+      }
 
       const stronghold =
         latest.stronghold ??
@@ -4677,6 +5247,52 @@ export function App() {
     pushToast('faction', `${fac.name}: ${FACTION_TREATY_META[treaty].label}`);
   };
 
+  const handleUpdateFactionHierarchy = (
+    factionId: string,
+    patch: Partial<FactionRecord>,
+  ) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const fac = camp.codex.factions.find((f) => f.id === factionId);
+    if (!fac) return;
+
+    persistActiveCampaign({
+      ...camp,
+      interactionId: undefined,
+      codex: {
+        ...camp.codex,
+        factions: camp.codex.factions.map((f) =>
+          f.id === factionId ? { ...f, ...patch } : f,
+        ),
+      },
+    });
+    pushToast('faction', `Hierarquia de ${fac.name} atualizada.`);
+  };
+
+  const handleCreateFaction = (draft: Omit<FactionRecord, 'id'>) => {
+    const camp = activeCampaignRef.current;
+    if (!camp || !draft.name.trim()) return;
+    const style = draft.hierarchyStyle ?? 'guild';
+    const styleMeta = FACTION_HIERARCHY_STYLE_META[style];
+    const created: FactionRecord = {
+      ...draft,
+      id: `fac_${Date.now().toString(36)}`,
+      name: draft.name.trim(),
+      hierarchyStyle: style,
+      leaderTitle: draft.leaderTitle?.trim() || styleMeta.defaultLeaderTitle,
+      ranks: draft.ranks && draft.ranks.length > 0 ? draft.ranks : [...styleMeta.defaultRanks],
+      playerRankIndex: draft.playerRankIndex ?? -1,
+    };
+    persistActiveCampaign({
+      ...camp,
+      codex: {
+        ...camp.codex,
+        factions: [created, ...camp.codex.factions],
+      },
+    });
+    pushToast('faction', `Facção registrada: ${created.name}`);
+  };
+
   const handleNegotiateFactionInChat = (faction: FactionRecord) => {
     const camp = activeCampaignRef.current;
     if (!camp) return;
@@ -4861,27 +5477,53 @@ export function App() {
       return;
     }
 
-    const healAmount = dndMode
-      ? rollDiceFormula(target.dndStats?.healDice ?? '2d4+2').total +
-        (camp.player.dnd?.featIds.includes('field_medic')
-          ? getProficiencyBonus(camp.player.level)
-          : 0)
-      : 25;
-    const { nextPlayer } = applyStateChanges(
+    const tempHpDice = target.dndStats?.tempHpGrant;
+    const hasHeal = Boolean(target.dndStats?.healDice) || !tempHpDice;
+    const healAmount = hasHeal
+      ? dndMode
+        ? rollDiceFormula(target.dndStats?.healDice ?? '2d4+2').total +
+          (camp.player.dnd?.featIds.includes('field_medic')
+            ? getProficiencyBonus(camp.player.level)
+            : 0)
+        : 25
+      : 0;
+    const tempGain = tempHpDice ? rollDiceFormula(tempHpDice).total : 0;
+
+    const { nextPlayer: consumedPlayer } = applyStateChanges(
       camp.player,
       {
         removeItems: [target.name],
-        vigorDelta: healAmount,
+        ...(healAmount > 0 ? { vigorDelta: healAmount } : {}),
       },
       camp.turnCount,
-      { ruleset: camp.ruleset },
+      { ruleset: camp.ruleset, difficulty: camp.difficulty },
     );
+    const nextPlayer =
+      tempGain > 0 && consumedPlayer.dnd
+        ? {
+            ...consumedPlayer,
+            dnd: {
+              ...consumedPlayer.dnd,
+              tempHp: applyDndTempHpGain(consumedPlayer.dnd.tempHp, tempGain),
+            },
+          }
+        : tempGain > 0
+          ? {
+              ...consumedPlayer,
+              vigor: Math.min(consumedPlayer.maxVigor, consumedPlayer.vigor + tempGain),
+            }
+          : consumedPlayer;
+
     const unitLabel = dndMode ? 'PV' : 'Vigor';
+    const effectParts: string[] = [];
+    if (healAmount > 0) effectParts.push(`+${healAmount} ${unitLabel}`);
+    if (tempGain > 0) effectParts.push(`+${tempGain} PV Temp`);
+    const effectSummary = effectParts.join(' · ') || 'Efeito aplicado';
     const sysEntry: StoryEntry = {
       id: `entry_use_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `Você consumiu ${target.name} (+${healAmount} ${unitLabel})${activeClash ? ' como Ação Bônus no confronto.' : '.'}`,
+      text: `Você consumiu ${target.name} (${effectSummary})${activeClash ? ' como Ação Bônus no confronto.' : '.'}`,
       timestamp: Date.now(),
     };
     persistActiveCampaign({
@@ -4895,7 +5537,7 @@ export function App() {
     });
     pushToast(
       'vigor',
-      `${target.name} usado · +${healAmount} ${unitLabel}${activeClash ? ' (Ação Bônus)' : ''}`,
+      `${target.name} usado · ${effectSummary}${activeClash ? ' (Ação Bônus)' : ''}`,
     );
   };
 
@@ -5156,7 +5798,7 @@ export function App() {
           inspirationGain: diceRoll?.outcome === 'critical_success' ? 1 : 0,
         },
         camp.turnCount,
-        { ruleset: camp.ruleset },
+        { ruleset: camp.ruleset, difficulty: camp.difficulty },
       );
 
       let nextCodex = camp.codex;
@@ -5183,6 +5825,20 @@ export function App() {
             };
           }),
         };
+      }
+      if (resolution.xpBonus > 0) {
+        const allyXp = awardCompanionsXp(nextCodex.npcs, resolution.xpBonus, {
+          ruleset: camp.ruleset,
+          difficulty: camp.difficulty,
+          onlyInParty: true,
+        });
+        nextCodex = { ...nextCodex, npcs: allyXp.nextNpcs };
+        for (const u of allyXp.leveledUp) {
+          pushToast(
+            'level',
+            `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+          );
+        }
       }
 
       let nextStronghold = camp.stronghold;
@@ -5365,6 +6021,20 @@ export function App() {
           };
         }),
       };
+    }
+    if (resolution.xpBonus > 0) {
+      const allyXp = awardCompanionsXp(nextCodex.npcs, resolution.xpBonus, {
+        ruleset: camp.ruleset,
+        difficulty: camp.difficulty,
+        onlyInParty: true,
+      });
+      nextCodex = { ...nextCodex, npcs: allyXp.nextNpcs };
+      for (const u of allyXp.leveledUp) {
+        pushToast(
+          'level',
+          `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+        );
+      }
     }
 
     // Sync siege/guild supply costs & org morale
@@ -5751,8 +6421,16 @@ export function App() {
 
     const dndMode = isDndRuleset(camp);
     const isShort = payload.kind === 'short';
-    if (!dndMode && isShort && (currentClock.shortRestsUsedToday ?? 0) >= MAX_SHORT_RESTS_PER_DAY) {
-      pushToast('error', 'Você já usou seus 2 Descansos Curtos de hoje.');
+    const shortCap = dndMode
+      ? getDifficultyBalance(camp.difficulty).shortRestMaxPerDay
+      : MAX_SHORT_RESTS_PER_DAY;
+    if (shortCap !== null && isShort && (currentClock.shortRestsUsedToday ?? 0) >= shortCap) {
+      pushToast(
+        'error',
+        dndMode
+          ? `Modo Honra: você já usou seus ${shortCap} Descansos Curtos de hoje.`
+          : `Você já usou seus ${shortCap} Descansos Curtos de hoje.`,
+      );
       return;
     }
 
@@ -5763,12 +6441,10 @@ export function App() {
     const nextClock: WorldClock = isShort
       ? {
           ...advanceClockByMinutes(currentClock, dndMode ? 60 : 90, { lang: camp.language }),
-          shortRestsUsedToday: dndMode
-            ? (currentClock.shortRestsUsedToday ?? 0) + 1
-            : Math.min(
-                MAX_SHORT_RESTS_PER_DAY,
-                (currentClock.shortRestsUsedToday ?? 0) + 1,
-              ),
+          shortRestsUsedToday:
+            shortCap !== null
+              ? Math.min(shortCap, (currentClock.shortRestsUsedToday ?? 0) + 1)
+              : (currentClock.shortRestsUsedToday ?? 0) + 1,
         }
       : advanceClockToNextMorning(currentClock);
 
@@ -5778,7 +6454,11 @@ export function App() {
 
     if (dndMode && camp.player.dnd) {
       if (isShort) {
-        const sr = applyDnd2024ShortRest(camp.player, payload.hitDiceToSpend ?? 0);
+        const sr = applyDnd2024ShortRest(
+          camp.player,
+          payload.hitDiceToSpend ?? 0,
+          camp.difficulty,
+        );
         nextPlayer = {
           ...sr.nextPlayer,
           tension: Math.max(0, camp.player.tension - tensionDrop),
@@ -5790,7 +6470,7 @@ export function App() {
           .filter(Boolean)
           .join(' · ') || 'Fôlego renovado (1h)';
       } else {
-        const lr = applyDnd2024LongRest(camp.player, hasMedbay);
+        const lr = applyDnd2024LongRest(camp.player, hasMedbay, camp.difficulty);
         nextPlayer = {
           ...lr.nextPlayer,
           tension: Math.max(0, camp.player.tension - tensionDrop),
@@ -6047,8 +6727,34 @@ export function App() {
 
   const handleChangeCampaignDifficulty = (difficulty: DifficultyId) => {
     if (!activeCampaign) return;
-    persistActiveCampaign({ ...activeCampaign, difficulty });
-    pushToast('info', `Dificuldade alterada para: ${difficulty}`);
+    const oldMax = Math.max(1, activeCampaign.player.maxVigor);
+    const pct = Math.max(0, Math.min(1, activeCampaign.player.vigor / oldMax));
+    const newMax = computeMaxHpForRuleset(
+      activeCampaign.ruleset,
+      activeCampaign.player,
+      difficulty,
+    );
+    const nextVigor =
+      activeCampaign.player.vigor <= 0
+        ? 0
+        : Math.max(1, Math.min(newMax, Math.round(newMax * pct)));
+    persistActiveCampaign({
+      ...activeCampaign,
+      difficulty,
+      player: {
+        ...activeCampaign.player,
+        maxVigor: newMax,
+        vigor: nextVigor,
+      },
+    });
+    const labelMap: Record<DifficultyId, string> = {
+      easy: 'Fácil (Explorador)',
+      normal: 'Normal',
+      hard: 'Difícil (+15% XP)',
+      insane: 'Insano (+25% XP)',
+      'good-luck': 'Boa Sorte · Modo Honra (+40% XP)',
+    };
+    pushToast('info', `Dificuldade alterada para: ${labelMap[difficulty] ?? difficulty}`);
   };
 
   const handleImportCampaign = (rawJson: string) => {
@@ -6306,6 +7012,7 @@ export function App() {
           onOpenRest={() => setRestModalOpen(true)}
           onOpenEditProtagonist={() => setEditProtagonistOpen(true)}
           onOpenLevelUpModal={() => setLevelUpModalOpen(true)}
+          onOpenRespec={() => setRespecModalOpen(true)}
           onMigrateToDnd52={() => void handleMigrateCampaignToDnd52()}
           onResolvePendingSavingThrow={handleResolvePendingSavingThrow}
           onRollStoryDeathSave={() => void handleRollStoryDeathSave()}
@@ -6387,6 +7094,7 @@ export function App() {
             isBusy={isBusy}
             onClose={() => setRestModalOpen(false)}
             onConfirmRest={(payload) => void handleConfirmRest(payload)}
+            onOpenRespec={() => setRespecModalOpen(true)}
           />
           <CharacterInventoryModal
             open={charInventoryOpen}
@@ -6401,6 +7109,12 @@ export function App() {
             onRefuelVehicle={handleRefuelVehicle}
             onConsumeItemNow={handleConsumeItemNow}
             onUseItemInScene={(item) => setQueuedUseItem(item)}
+            onUpsertItem={handleUpsertInventoryItem}
+            onSellItem={handleSellInventoryItem}
+            onDropItem={handleDropInventoryItem}
+            onSplitItem={handleSplitInventoryItem}
+            onUseItemCharge={handleUseItemCharge}
+            onEquipItemToNpc={handleEquipItemToNpc}
             onSpendAttributePoint={handleSpendAttributePoint}
             onUpdatePlayerProfile={handleUpdatePlayerProfile}
             onGeneratePortrait={() => void handleGeneratePortrait()}
@@ -6423,6 +7137,13 @@ export function App() {
             language={settings.language}
             onClose={() => setLevelUpModalOpen(false)}
             onConfirm={handleConfirmLevelUp}
+          />
+          <RespecModal
+            open={respecModalOpen}
+            campaign={activeCampaign}
+            language={settings.language}
+            onClose={() => setRespecModalOpen(false)}
+            onConfirm={handleConfirmRespec}
           />
           <BaseBlueprintModal
             open={baseBlueprintOpen}
@@ -6449,6 +7170,11 @@ export function App() {
             onGiftItemToNpc={handleGiftItemToNpc}
             onTalkToNpc={(npc) => setQueuedSayNpc(npc)}
             onSpendQualityTime={handleSpendQualityTime}
+            onSpendCompanionAttributePoint={handleSpendCompanionAttributePoint}
+            onAwardCompanionXp={handleAwardManualCompanionXp}
+            onSyncCompanionLevel={handleSyncCompanionLevel}
+            onEquipItemToNpc={handleEquipItemToNpc}
+            onUnequipItemFromNpc={handleUnequipItemFromNpc}
           />
           <OrganizationModal
             open={organizationOpen}
@@ -6464,6 +7190,8 @@ export function App() {
             onFoundOrganization={handleFoundOrganization}
             onUpdatePolicies={handleUpdateOrgPolicies}
             onAssignDivision={handleAssignOrgDivision}
+            onPromoteDemoteMember={handlePromoteDemoteMember}
+            onUpdateOrgHierarchy={handleUpdateOrgHierarchy}
             onInviteNpc={handleInviteNpcToOrg}
             onDismissMember={handleDismissOrgMember}
             onRefreshRecruits={() => void handleRefreshOrgRecruits()}
@@ -6475,6 +7203,8 @@ export function App() {
             onClaimOutpost={handleClaimOrgOutpost}
             onReleaseOutpost={handleReleaseOrgOutpost}
             onSetFactionTreaty={handleSetFactionTreaty}
+            onUpdateFactionHierarchy={handleUpdateFactionHierarchy}
+            onCreateFaction={handleCreateFaction}
             onNegotiateFactionInChat={handleNegotiateFactionInChat}
           />
           <NewsRumorsModal

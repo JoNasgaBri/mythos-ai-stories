@@ -602,6 +602,20 @@ const TURN_RESPONSE_SCHEMA: Record<string, unknown> = {
             required: ['name'],
           },
         },
+        permanentAttributeBonus: {
+          type: 'object',
+          description:
+            'RARE BG3-style permanent stat reward (+1, max +2) reserved ONLY for major story-arc breakthroughs, ancient blessings, or legendary training milestones (never routine turns).',
+          properties: {
+            attribute: {
+              type: 'string',
+              enum: ['str', 'dex', 'con', 'int', 'wis', 'cha'],
+            },
+            amount: { type: 'integer' },
+            source: { type: 'string' },
+          },
+          required: ['attribute', 'amount', 'source'],
+        },
         addCanonFacts: {
           type: 'array',
           description:
@@ -2053,10 +2067,14 @@ const VALID_STANDINGS = new Set<FactionStanding>([
 
 const VALID_ITEM_CATEGORIES = new Set<ItemCategory>([
   'weapon',
+  'armor',
+  'shield',
+  'accessory',
+  'consumable',
   'tool',
   'relic',
-  'consumable',
   'clue',
+  'material',
   'misc',
 ]);
 
@@ -2405,7 +2423,9 @@ const VALID_SLOTS = new Set<EquipSlot>([
   'offhand',
   'head',
   'armor',
+  'boots',
   'accessory',
+  'ring',
   'utility',
 ]);
 

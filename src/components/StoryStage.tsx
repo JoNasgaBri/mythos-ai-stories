@@ -134,6 +134,7 @@ interface StoryStageProps {
   onOpenRest?: () => void;
   onOpenEditProtagonist?: () => void;
   onOpenLevelUpModal?: () => void;
+  onOpenRespec?: () => void;
   onMigrateToDnd52?: () => void;
   onResolvePendingSavingThrow?: () => void;
   onRollStoryDeathSave?: () => void;
@@ -237,6 +238,7 @@ export function StoryStage({
   onOpenRest,
   onOpenEditProtagonist,
   onOpenLevelUpModal,
+  onOpenRespec,
   onMigrateToDnd52,
   onResolvePendingSavingThrow,
   onRollStoryDeathSave,
@@ -1730,6 +1732,7 @@ export function StoryStage({
             onOpenRelationships={onOpenRelationships}
             onOpenEditProtagonist={onOpenEditProtagonist}
             onOpenLevelUpModal={onOpenLevelUpModal}
+            onOpenRespec={onOpenRespec}
             onMigrateToDnd52={onMigrateToDnd52}
             onMentionNpc={handleMentionNpcFromHud}
             onTravelLocation={handleTravelFromHud}
@@ -1817,6 +1820,10 @@ export function StoryStage({
                     setRightHudPeek(false);
                     onOpenLevelUpModal?.();
                   }}
+                  onOpenRespec={() => {
+                    setRightHudPeek(false);
+                    onOpenRespec?.();
+                  }}
                   onMigrateToDnd52={() => {
                     setRightHudPeek(false);
                     onMigrateToDnd52?.();
@@ -1903,6 +1910,10 @@ export function StoryStage({
                 onOpenLevelUpModal={() => {
                   onCloseMobileRightHud();
                   onOpenLevelUpModal?.();
+                }}
+                onOpenRespec={() => {
+                  onCloseMobileRightHud();
+                  onOpenRespec?.();
                 }}
                 onMigrateToDnd52={() => {
                   onCloseMobileRightHud();

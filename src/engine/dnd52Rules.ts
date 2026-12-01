@@ -18,6 +18,7 @@ import type {
   AttributeId,
   Campaign,
   CharacterAttributes,
+  DifficultyId,
   Dnd5ePlayerSheet,
   DndBackgroundId,
   DndClassId,
@@ -30,17 +31,125 @@ import type {
   NpcRecord,
   PlayerState,
   RulesetId,
+  StateDelta,
   WeaponMasteryId,
   WorldThemeId,
 } from '../types/game';
 import {
+  ATTRIBUTE_KEYS,
   computeMaxVigor,
+  defaultNpcAttributes,
+  EQUIPMENT_ATTRIBUTE_CAP,
+  getAsiPointsForLevel,
   getAttributeModifier,
   getEffectiveAttributes,
   getEquippedGearBonuses,
   getProficiencyBonus,
+  MAX_LEVEL,
   xpRequiredForLevel,
 } from './rpgSystem.js';
+
+export interface DifficultyBalanceRule {
+  id: DifficultyId;
+  dcOffset: number;
+  saveDcBase: number;
+  playerPbBonus: number;
+  playerHpMult: number;
+  enemyHpMult: number;
+  enemyAtkMod: number;
+  enemyDmgMod: number;
+  enemyAcMod: number;
+  allowEnemyCrits: boolean;
+  bossLegendaryEveryNRounds: number;
+  xpMult: number;
+  shortRestMaxPerDay: number | null;
+}
+
+export const DIFFICULTY_BALANCE_RULES: Record<DifficultyId, DifficultyBalanceRule> = {
+  easy: {
+    id: 'easy',
+    dcOffset: -2,
+    saveDcBase: 11,
+    playerPbBonus: 1,
+    playerHpMult: 1.25,
+    enemyHpMult: 0.8,
+    enemyAtkMod: -1,
+    enemyDmgMod: -1,
+    enemyAcMod: -1,
+    allowEnemyCrits: false,
+    bossLegendaryEveryNRounds: 0,
+    xpMult: 1.0,
+    shortRestMaxPerDay: null,
+  },
+  normal: {
+    id: 'normal',
+    dcOffset: 0,
+    saveDcBase: 13,
+    playerPbBonus: 0,
+    playerHpMult: 1.0,
+    enemyHpMult: 1.0,
+    enemyAtkMod: 0,
+    enemyDmgMod: 0,
+    enemyAcMod: 0,
+    allowEnemyCrits: true,
+    bossLegendaryEveryNRounds: 0,
+    xpMult: 1.0,
+    shortRestMaxPerDay: null,
+  },
+  hard: {
+    id: 'hard',
+    dcOffset: 1,
+    saveDcBase: 14,
+    playerPbBonus: 0,
+    playerHpMult: 1.0,
+    enemyHpMult: 1.2,
+    enemyAtkMod: 1,
+    enemyDmgMod: 1,
+    enemyAcMod: 0,
+    allowEnemyCrits: true,
+    bossLegendaryEveryNRounds: 0,
+    xpMult: 1.15,
+    shortRestMaxPerDay: null,
+  },
+  insane: {
+    id: 'insane',
+    dcOffset: 2,
+    saveDcBase: 15,
+    playerPbBonus: 0,
+    playerHpMult: 1.0,
+    enemyHpMult: 1.35,
+    enemyAtkMod: 2,
+    enemyDmgMod: 1,
+    enemyAcMod: 1,
+    allowEnemyCrits: true,
+    bossLegendaryEveryNRounds: 3,
+    xpMult: 1.25,
+    shortRestMaxPerDay: null,
+  },
+  'good-luck': {
+    id: 'good-luck',
+    dcOffset: 3,
+    saveDcBase: 16,
+    playerPbBonus: 0,
+    playerHpMult: 1.0,
+    enemyHpMult: 1.5,
+    enemyAtkMod: 2,
+    enemyDmgMod: 2,
+    enemyAcMod: 2,
+    allowEnemyCrits: true,
+    bossLegendaryEveryNRounds: 3,
+    xpMult: 1.4,
+    shortRestMaxPerDay: 2,
+  },
+};
+
+export function getDifficultyBalance(diff?: DifficultyId): DifficultyBalanceRule {
+  return DIFFICULTY_BALANCE_RULES[diff ?? 'normal'] ?? DIFFICULTY_BALANCE_RULES.normal;
+}
+
+export function getEffectiveProficiencyBonus(level: number, diff?: DifficultyId): number {
+  return getProficiencyBonus(level) + getDifficultyBalance(diff).playerPbBonus;
+}
 
 export function isDndRuleset(campaign?: Pick<Campaign, 'ruleset'> | null): boolean {
   return campaign?.ruleset === 'dnd5e_2024';
@@ -205,6 +314,7 @@ export function computeClassResourcesForLevel(
   level: number,
   attrs: CharacterAttributes,
   existing?: DndClassResource[],
+  featIds?: string[],
 ): DndClassResource[] {
   const lv = Math.max(1, Math.min(20, Math.round(level || 1)));
   const prevMap = new Map((existing ?? []).map((r) => [r.id, r]));
@@ -222,52 +332,77 @@ export function computeClassResourcesForLevel(
     return { id, name, shortName, current, max, recharge };
   };
 
+  let base: DndClassResource[] = [];
   switch (classId) {
     case 'fighter': {
       const swMax = lv >= 10 ? 4 : lv >= 4 ? 3 : 2;
-      const list = [make('second_wind', 'Retomar o Fôlego', 'Fôlego', swMax, 'short_rest_one')];
+      base = [make('second_wind', 'Retomar o Fôlego', 'Fôlego', swMax, 'short_rest_one')];
       if (lv >= 2) {
-        list.push(make('action_surge', 'Surto de Ação', 'Surto', lv >= 17 ? 2 : 1, 'short_rest'));
+        base.push(make('action_surge', 'Surto de Ação', 'Surto', lv >= 17 ? 2 : 1, 'short_rest'));
       }
-      return list;
+      break;
     }
     case 'barbarian': {
       const rageMax = lv >= 17 ? 6 : lv >= 12 ? 5 : lv >= 6 ? 4 : lv >= 3 ? 3 : 2;
-      return [make('rage', 'Fúria', 'Fúria', rageMax, 'short_rest_one')];
+      base = [make('rage', 'Fúria', 'Fúria', rageMax, 'short_rest_one')];
+      break;
     }
     case 'paladin': {
-      const list = [make('lay_on_hands', 'Imposição de Mãos (PV)', 'Cura Mãos', lv * 5, 'long_rest')];
+      base = [make('lay_on_hands', 'Imposição de Mãos (PV)', 'Cura Mãos', lv * 5, 'long_rest')];
       if (lv >= 3) {
-        list.push(make('channel_divinity', 'Canalizar Divindade', 'Divind.', lv >= 11 ? 3 : 2, 'short_rest_one'));
+        base.push(make('channel_divinity', 'Canalizar Divindade', 'Divind.', lv >= 11 ? 3 : 2, 'short_rest_one'));
       }
-      return list;
+      break;
     }
     case 'cleric': {
-      if (lv < 2) return [];
-      return [make('channel_divinity', 'Canalizar Divindade', 'Divind.', lv >= 18 ? 4 : lv >= 6 ? 3 : 2, 'short_rest_one')];
+      if (lv >= 2) {
+        base = [make('channel_divinity', 'Canalizar Divindade', 'Divind.', lv >= 18 ? 4 : lv >= 6 ? 3 : 2, 'short_rest_one')];
+      }
+      break;
     }
     case 'bard': {
       const chaMod = Math.max(1, getAttributeModifier(attrs.cha));
-      return [make('bardic_inspiration', 'Inspiração Bárdica', 'Insp. Bárd.', chaMod, lv >= 5 ? 'short_rest' : 'long_rest')];
+      base = [make('bardic_inspiration', 'Inspiração Bárdica', 'Insp. Bárd.', chaMod, lv >= 5 ? 'short_rest' : 'long_rest')];
+      break;
     }
     case 'monk': {
-      if (lv < 2) return [];
-      return [make('focus_points', 'Pontos de Foco (Ki)', 'Foco', lv, 'short_rest')];
+      if (lv >= 2) {
+        base = [make('focus_points', 'Pontos de Foco (Ki)', 'Foco', lv, 'short_rest')];
+      }
+      break;
     }
     case 'druid': {
-      if (lv < 2) return [];
-      return [make('wild_shape', 'Forma Selvagem', 'Forma', lv >= 17 ? 4 : lv >= 6 ? 3 : 2, 'short_rest_one')];
+      if (lv >= 2) {
+        base = [make('wild_shape', 'Forma Selvagem', 'Forma', lv >= 17 ? 4 : lv >= 6 ? 3 : 2, 'short_rest_one')];
+      }
+      break;
     }
     case 'sorcerer': {
-      if (lv < 2) return [make('innate_sorcery', 'Feitiçaria Inata', 'Inata', 2, 'long_rest')];
-      return [
-        make('sorcery_points', 'Pontos de Feitiçaria', 'Feitiç.', lv, 'long_rest'),
-        make('innate_sorcery', 'Feitiçaria Inata', 'Inata', 2, 'long_rest'),
-      ];
+      base =
+        lv < 2
+          ? [make('innate_sorcery', 'Feitiçaria Inata', 'Inata', 2, 'long_rest')]
+          : [
+              make('sorcery_points', 'Pontos de Feitiçaria', 'Feitiç.', lv, 'long_rest'),
+              make('innate_sorcery', 'Feitiçaria Inata', 'Inata', 2, 'long_rest'),
+            ];
+      break;
     }
     default:
-      return [];
+      base = [];
   }
+
+  if (featIds?.includes('lucky_star')) {
+    base.push(
+      make(
+        'luck_points',
+        'Pontos de Sorte',
+        'Sorte',
+        getProficiencyBonus(lv),
+        'long_rest',
+      ),
+    );
+  }
+  return base;
 }
 
 export interface ArmorClassBreakdown {
@@ -403,6 +538,7 @@ export function computeArmorClass(
 export function computeMaxHpForRuleset(
   ruleset: RulesetId | undefined,
   player: Pick<PlayerState, 'level' | 'attributes' | 'inventory' | 'dnd'>,
+  difficulty?: DifficultyId,
 ): number {
   const safeLevel = Math.max(1, Math.min(20, Math.round(player.level || 1)));
   const gear = getEquippedGearBonuses(player.inventory ?? []);
@@ -442,45 +578,314 @@ export function computeMaxHpForRuleset(
     total += Math.min(20, gear.maxVigor);
   }
 
+  const hpMult = getDifficultyBalance(difficulty).playerHpMult;
+  if (hpMult !== 1) {
+    total = Math.round(total * hpMult);
+  }
+
   return Math.max(4, total);
 }
 
 /**
- * Single Source of Truth NPC/Companion HP calculator (Sidekick d8 + CON per level in 5.2!).
+ * Computes effective companion/NPC attributes adding any equipped item bonuses.
+ */
+export function getCompanionEffectiveAttributes(
+  npc: Pick<NpcRecord, 'attributes' | 'assistAttribute' | 'equippedItems'>,
+): CharacterAttributes {
+  const base = npc.attributes ?? defaultNpcAttributes(npc.assistAttribute ?? 'wis');
+  const gear = getEquippedGearBonuses(npc.equippedItems ?? []);
+  const result = { ...base };
+  for (const k of ATTRIBUTE_KEYS) {
+    result[k] = Math.max(1, Math.min(EQUIPMENT_ATTRIBUTE_CAP, (base[k] ?? 10) + (gear[k] ?? 0)));
+  }
+  return result;
+}
+
+/**
+ * Single Source of Truth NPC/Companion HP calculator (Sidekick d8/d10 + CON per level in 5.2!).
  */
 export function computeNpcMaxHpForRuleset(
   ruleset: RulesetId | undefined,
-  npc: Pick<NpcRecord, 'level' | 'attributes' | 'role'>,
+  npc: Pick<NpcRecord, 'level' | 'attributes' | 'role' | 'assistAttribute' | 'equippedItems'>,
 ): number {
   const safeLevel = Math.max(1, Math.min(20, Math.round(npc.level || 1)));
-  const con = npc.attributes?.con ?? 12;
+  const attrs = getCompanionEffectiveAttributes(npc);
+  const gear = getEquippedGearBonuses(npc.equippedItems ?? []);
+  const con = attrs.con ?? 12;
   if (ruleset !== 'dnd5e_2024') {
-    return computeMaxVigor(safeLevel, con, 0);
+    return computeMaxVigor(safeLevel, con, gear.maxVigor ?? 0);
   }
   const conMod = getAttributeModifier(con);
-  const isTank = /(guard|guerreir|soldad|cavaleir|tanque|bárbar|paladin|escud)/i.test(npc.role || '');
+  const isTank = /(guard|guerreir|soldad|cavaleir|tanque|bárbar|paladin|escud|vanguard)/i.test(npc.role || '');
   const hd = isTank ? 10 : 8;
   const lv1 = Math.max(4, hd + conMod);
   const perLv = Math.max(1, Math.floor(hd / 2) + 1 + conMod);
-  return Math.max(6, lv1 + (safeLevel - 1) * perLv);
+  return Math.max(6, lv1 + (safeLevel - 1) * perLv + (gear.maxVigor ?? 0));
 }
 
-export function computeNpcArmorClass(npc: Pick<NpcRecord, 'attributes' | 'role' | 'armorClass'>): number {
-  if (typeof npc.armorClass === 'number' && npc.armorClass >= 8 && npc.armorClass <= 22) {
+export function computeNpcArmorClass(
+  npc: Pick<NpcRecord, 'attributes' | 'role' | 'armorClass' | 'assistAttribute' | 'equippedItems'>,
+): number {
+  const attrs = getCompanionEffectiveAttributes(npc);
+  const dexMod = getAttributeModifier(attrs.dex ?? 12);
+  const items = npc.equippedItems ?? [];
+  const armorItem = items.find(
+    (i) =>
+      i.equipSlot === 'armor' ||
+      (i.dndStats?.armorCategory &&
+        i.dndStats.armorCategory !== 'shield' &&
+        i.dndStats.armorCategory !== 'none'),
+  );
+  const shieldItem = items.find(
+    (i) => i.dndStats?.armorCategory === 'shield' || i.equipSlot === 'offhand',
+  );
+  const extraAc = items
+    .filter((i) => i !== armorItem && i !== shieldItem && typeof i.dndStats?.acBonus === 'number')
+    .reduce((sum, i) => sum + (i.dndStats?.acBonus ?? 0), 0);
+
+  if (armorItem || shieldItem || extraAc > 0) {
+    let baseAc = 10 + dexMod;
+    if (armorItem) {
+      const cat = armorItem.dndStats?.armorCategory ?? 'light';
+      const rawBase = armorItem.dndStats?.armorBaseAc ?? (cat === 'heavy' ? 16 : cat === 'medium' ? 14 : 12);
+      if (cat === 'heavy') baseAc = rawBase;
+      else if (cat === 'medium') baseAc = rawBase + Math.min(2, dexMod);
+      else baseAc = rawBase + dexMod;
+    } else {
+      const r = (npc.role || '').toLowerCase();
+      if (/(cavaleir|paladin|soldad|guard|tanque|blindad)/.test(r)) {
+        baseAc = Math.min(18, 14 + Math.min(2, dexMod));
+      } else if (/(ladin|arqueir|batedor|espi|patrulh|atirad|mercen)/.test(r)) {
+        baseAc = 12 + dexMod;
+      }
+    }
+    const shieldAc = shieldItem ? (shieldItem.dndStats?.acBonus ?? 2) : 0;
+    return Math.max(10, Math.min(24, baseAc + shieldAc + extraAc));
+  }
+
+  if (typeof npc.armorClass === 'number' && npc.armorClass >= 8 && npc.armorClass <= 24) {
     return npc.armorClass;
   }
-  const dexMod = getAttributeModifier(npc.attributes?.dex ?? 12);
   const r = (npc.role || '').toLowerCase();
   if (/(cavaleir|paladin|soldad|guard|tanque|blindad)/.test(r)) return Math.min(18, 15 + Math.min(2, dexMod));
   if (/(ladin|arqueir|batedor|espi|patrulh|atirad|mercen)/.test(r)) return 12 + dexMod;
   return 11 + dexMod;
 }
 
-export function computeSkillModifier(player: PlayerState, skillId: DndSkillId): number {
+export interface NpcCombatProfile {
+  level: number;
+  pb: number;
+  maxHp: number;
+  ac: number;
+  attackBonus: number;
+  damageDice: string;
+  weaponName: string;
+  effectiveAttrs: CharacterAttributes;
+}
+
+export function computeNpcCombatProfile(
+  npc: NpcRecord,
+  ruleset: RulesetId | undefined = 'dnd5e_2024',
+  difficulty?: DifficultyId,
+): NpcCombatProfile {
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.round(npc.level ?? 1)));
+  const effectiveAttrs = getCompanionEffectiveAttributes(npc);
+  const pb = getEffectiveProficiencyBonus(level, difficulty);
+  const maxHp = computeNpcMaxHpForRuleset(ruleset, { ...npc, level });
+  const ac = computeNpcArmorClass(npc);
+
+  const weapon = (npc.equippedItems ?? []).find((i) => i.equipSlot === 'weapon');
+  const props = weapon?.dndStats?.properties ?? [];
+  const primaryCombatMod = weapon
+    ? props.includes('ranged')
+      ? getAttributeModifier(effectiveAttrs.dex)
+      : props.includes('finesse')
+        ? Math.max(getAttributeModifier(effectiveAttrs.str), getAttributeModifier(effectiveAttrs.dex))
+        : getAttributeModifier(effectiveAttrs.str)
+    : Math.max(
+        getAttributeModifier(effectiveAttrs.str),
+        getAttributeModifier(effectiveAttrs.dex),
+        npc.assistAttribute ? getAttributeModifier(effectiveAttrs[npc.assistAttribute]) : -5,
+      );
+
+  const magicAtk = weapon?.dndStats?.attackBonus ?? 0;
+  const magicDmg = weapon?.dndStats?.damageBonus ?? magicAtk;
+  const baseDice = weapon?.dndStats?.weaponDice ?? (level >= 11 ? '2d6' : level >= 5 ? '1d10' : '1d8');
+  const flatDmg = primaryCombatMod + magicDmg;
+  const damageDice = `${baseDice}${flatDmg === 0 ? '' : flatDmg > 0 ? `+${flatDmg}` : `${flatDmg}`}`;
+
+  return {
+    level,
+    pb,
+    maxHp,
+    ac,
+    attackBonus: pb + primaryCombatMod + magicAtk,
+    damageDice,
+    weaponName: weapon?.name ?? 'Ataque Tático',
+    effectiveAttrs,
+  };
+}
+
+export function recalculateNpcDerivedStats(
+  npc: NpcRecord,
+  ruleset: RulesetId | undefined = 'dnd5e_2024',
+  difficulty?: DifficultyId,
+): NpcRecord {
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.round(npc.level ?? 1)));
+  const prof = computeNpcCombatProfile({ ...npc, level }, ruleset, difficulty);
+  const prevMax = Math.max(1, npc.maxVigor ?? prof.maxHp);
+  const prevHp = npc.vigor ?? prevMax;
+  const nextVigor =
+    prevHp <= 0
+      ? 0
+      : Math.max(
+          1,
+          Math.min(
+            prof.maxHp,
+            prevHp + Math.max(0, prof.maxHp - prevMax),
+          ),
+        );
+
+  return {
+    ...npc,
+    level,
+    xp: npc.xp ?? 0,
+    xpToNextLevel: getXpDeltaForRuleset(level, ruleset),
+    attributePoints: npc.attributePoints ?? 0,
+    maxVigor: prof.maxHp,
+    vigor: nextVigor,
+    armorClass: prof.ac,
+    attackBonus: prof.attackBonus,
+    damageDice: prof.damageDice,
+  };
+}
+
+export interface CompanionLevelUpSummary {
+  npcId: string;
+  name: string;
+  oldLevel: number;
+  newLevel: number;
+  hpGain: number;
+  asiGained: number;
+}
+
+export function awardCompanionsXp(
+  npcs: NpcRecord[],
+  baseXp: number,
+  options: {
+    ruleset?: RulesetId;
+    difficulty?: DifficultyId;
+    targetNpcIds?: string[];
+    onlyInParty?: boolean;
+    shareRatio?: number;
+  } = {},
+): {
+  nextNpcs: NpcRecord[];
+  leveledUp: CompanionLevelUpSummary[];
+  xpAwardedPerNpc: number;
+  deltas: StateDelta[];
+} {
+  if (!Number.isFinite(baseXp) || baseXp <= 0) {
+    return { nextNpcs: npcs, leveledUp: [], xpAwardedPerNpc: 0, deltas: [] };
+  }
+  const ruleset = options.ruleset ?? 'dnd5e_2024';
+  const xpMult = getDifficultyBalance(options.difficulty).xpMult;
+  const ratio = options.shareRatio ?? 1;
+  const gained = Math.max(1, Math.round(baseXp * ratio * xpMult));
+  const targetSet = options.targetNpcIds ? new Set(options.targetNpcIds) : null;
+
+  const leveledUp: CompanionLevelUpSummary[] = [];
+  const deltas: StateDelta[] = [];
+
+  const nextNpcs = npcs.map((npc) => {
+    if (npc.status === 'dead') return npc;
+    const isEligible = targetSet
+      ? targetSet.has(npc.id)
+      : options.onlyInParty
+        ? Boolean(npc.inParty)
+        : Boolean(npc.inParty || npc.orgMember);
+    if (!isEligible) return npc;
+
+    const oldLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(npc.level ?? 1)));
+    let level = oldLevel;
+    let xp = Math.max(0, npc.xp ?? 0) + gained;
+    let xpToNextLevel = npc.xpToNextLevel ?? getXpDeltaForRuleset(level, ruleset);
+    let attributePoints = npc.attributePoints ?? 0;
+    let asiGained = 0;
+
+    while (level < MAX_LEVEL && xp >= xpToNextLevel) {
+      xp -= xpToNextLevel;
+      level += 1;
+      xpToNextLevel = getXpDeltaForRuleset(level, ruleset);
+      const pts = getAsiPointsForLevel(level);
+      if (pts > 0) {
+        attributePoints += pts;
+        asiGained += pts;
+      }
+    }
+    if (level >= MAX_LEVEL) {
+      xp = 0;
+    }
+
+    const oldMax = npc.maxVigor ?? computeNpcMaxHpForRuleset(ruleset, { ...npc, level: oldLevel });
+    const updatedDraft: NpcRecord = {
+      ...npc,
+      level,
+      xp,
+      xpToNextLevel,
+      attributePoints,
+    };
+    const prof = computeNpcCombatProfile(updatedDraft, ruleset, options.difficulty);
+    const hpGain = Math.max(0, prof.maxHp - oldMax);
+    const curHp = npc.vigor ?? oldMax;
+    const nextHp =
+      level > oldLevel && curHp > 0
+        ? Math.min(prof.maxHp, curHp + hpGain)
+        : Math.min(prof.maxHp, curHp);
+
+    if (level > oldLevel) {
+      leveledUp.push({
+        npcId: npc.id,
+        name: npc.name,
+        oldLevel,
+        newLevel: level,
+        hpGain,
+        asiGained,
+      });
+      deltas.push({
+        kind: 'level',
+        label: `${npc.name} Nv.${level}!`,
+        positive: true,
+      });
+    }
+
+    return {
+      ...updatedDraft,
+      maxVigor: prof.maxHp,
+      vigor: nextHp,
+      armorClass: prof.ac,
+      attackBonus: prof.attackBonus,
+      damageDice: prof.damageDice,
+    };
+  });
+
+  return {
+    nextNpcs,
+    leveledUp,
+    xpAwardedPerNpc: gained,
+    deltas,
+  };
+}
+
+export function computeSkillModifier(
+  player: PlayerState,
+  skillId: DndSkillId,
+  difficulty?: DifficultyId,
+): number {
   const skill = DND_SKILLS[skillId];
   const attrs = getEffectiveAttributes(player);
   const mod = getAttributeModifier(attrs[skill.attribute]);
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   const dnd = player.dnd;
   const isExp = dnd?.skillExpertise.includes(skillId) ?? false;
   const isProf = isExp || (dnd?.skillProficiencies.includes(skillId) ?? false);
@@ -492,14 +897,22 @@ export function computeSkillModifier(player: PlayerState, skillId: DndSkillId): 
   return mod + (isExp ? pb * 2 : isProf ? pb : jackOfAllTrades) - exhaustionPenalty;
 }
 
-export function computePassiveScore(player: PlayerState, skillId: DndSkillId): number {
-  return 10 + computeSkillModifier(player, skillId);
+export function computePassiveScore(
+  player: PlayerState,
+  skillId: DndSkillId,
+  difficulty?: DifficultyId,
+): number {
+  return 10 + computeSkillModifier(player, skillId, difficulty);
 }
 
-export function computeSavingThrowModifier(player: PlayerState, attr: AttributeId): number {
+export function computeSavingThrowModifier(
+  player: PlayerState,
+  attr: AttributeId,
+  difficulty?: DifficultyId,
+): number {
   const attrs = getEffectiveAttributes(player);
   const mod = getAttributeModifier(attrs[attr]);
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   const dnd = player.dnd;
   const isProf = dnd?.savingThrowProficiencies.includes(attr) ?? false;
   // Paladin Lv.6 Aura of Protection (+CHA to all saves)
@@ -511,10 +924,13 @@ export function computeSavingThrowModifier(player: PlayerState, attr: AttributeI
   return mod + (isProf ? pb : 0) + paladinAura - exhaustionPenalty;
 }
 
-export function computeInitiativeBonus(player: PlayerState): number {
+export function computeInitiativeBonus(
+  player: PlayerState,
+  difficulty?: DifficultyId,
+): number {
   const attrs = getEffectiveAttributes(player);
   const dexMod = getAttributeModifier(attrs.dex);
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   const dnd = player.dnd;
   let bonus = dexMod;
   if (dnd?.featIds.includes('alert')) bonus += pb;
@@ -537,6 +953,14 @@ export function computeSpeedFeet(player: PlayerState): number {
   if (dnd?.classId === 'barbarian' && player.level >= 5) {
     speed += 10;
   }
+  if (dnd?.featIds.includes('mobile_striker')) {
+    speed += 10;
+  }
+  for (const item of player.inventory ?? []) {
+    if (item.equipped && typeof item.dndStats?.speedBonus === 'number') {
+      speed += item.dndStats.speedBonus;
+    }
+  }
   const acInfo = computeArmorClass(player);
   if (acInfo.lacksStrReq) speed -= 10;
   speed -= (dnd?.exhaustion ?? 0) * 5;
@@ -548,7 +972,10 @@ export function formatSpeedMetric(feet: number): string {
   return `${meters}m`;
 }
 
-export function computeSpellcastingInfo(player: PlayerState): {
+export function computeSpellcastingInfo(
+  player: PlayerState,
+  difficulty?: DifficultyId,
+): {
   ability: AttributeId;
   saveDc: number;
   attackBonus: number;
@@ -561,7 +988,7 @@ export function computeSpellcastingInfo(player: PlayerState): {
   if (!ability) return null;
   const attrs = getEffectiveAttributes(player);
   const spellMod = getAttributeModifier(attrs[ability]);
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   return {
     ability,
     spellMod,
@@ -767,7 +1194,13 @@ export function buildDnd5eSheetFromConfig(params: {
     preparedSpellIds: spells,
     spellSlots: computeSpellSlotsForClass(cls.id, level),
     concentrationSpellId: null,
-    classResources: computeClassResourcesForLevel(cls.id, level, params.attributes),
+    classResources: computeClassResourcesForLevel(
+      cls.id,
+      level,
+      params.attributes,
+      undefined,
+      Array.from(featSet),
+    ),
     relentlessEnduranceUsed: false,
     arcaneRecoveryUsed: false,
     magicalCunningUsed: false,
@@ -1027,6 +1460,7 @@ export function hydrateDnd5eSheetFromLegacy(campaign: Campaign): Campaign {
 export function applyDnd2024ShortRest(
   player: PlayerState,
   hitDiceToSpend: number,
+  difficulty?: DifficultyId,
 ): { nextPlayer: PlayerState; healedHp: number; rollSummary: string; rechargedNotes: string[] } {
   const dnd = player.dnd;
   if (!dnd) {
@@ -1034,7 +1468,7 @@ export function applyDnd2024ShortRest(
   }
   const attrs = getEffectiveAttributes(player);
   const conMod = getAttributeModifier(attrs.con);
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   const hasFieldMedic = dnd.featIds.includes('field_medic');
   const spend = Math.max(0, Math.min(dnd.hitDiceRemaining, Math.round(hitDiceToSpend)));
 
@@ -1096,6 +1530,19 @@ export function applyDnd2024ShortRest(
     }
   }
 
+  let nextTempHp = dnd.tempHp;
+  if (dnd.featIds.includes('inspiring_leader')) {
+    const leaderMod = Math.max(
+      getAttributeModifier(attrs.cha),
+      getAttributeModifier(attrs.wis),
+    );
+    const leaderTempHp = Math.max(2, player.level + leaderMod);
+    if (leaderTempHp > nextTempHp) {
+      nextTempHp = leaderTempHp;
+      rechargedNotes.push(`+${leaderTempHp} PV Temp (Líder Inspirador)`);
+    }
+  }
+
   const rollSummary =
     spend > 0
       ? `${spend}d${dnd.hitDie} [${rolls.join('+')}] ${conMod >= 0 ? `+${conMod * spend}` : `${conMod * spend}`} = +${healedHp} PV`
@@ -1108,6 +1555,7 @@ export function applyDnd2024ShortRest(
       dnd: {
         ...dnd,
         hitDiceRemaining: Math.max(0, dnd.hitDiceRemaining - spend),
+        tempHp: nextTempHp,
         classResources: nextResources,
         spellSlots: nextSlots,
         arcaneRecoveryUsed: nextArcaneRecUsed,
@@ -1128,22 +1576,29 @@ export function applyDnd2024ShortRest(
  * - ALL Spell Slots & Class Resources restored
  * - Exhaustion reduced by 1
  * - Human Resourceful trait grants Heroic Inspiration (1)
- * - Medbay Stronghold Upgrade grants `level + PB` Temporary HP!
+ * - Medbay Stronghold Upgrade & Inspiring Leader Feat grant Temporary HP (higher wins)!
  */
 export function applyDnd2024LongRest(
   player: PlayerState,
   hasMedbayUpgrade: boolean,
+  difficulty?: DifficultyId,
 ): { nextPlayer: PlayerState; notes: string[] } {
   const dnd = player.dnd;
   if (!dnd) return { nextPlayer: player, notes: [] };
 
   const attrs = getEffectiveAttributes(player);
-  const pb = getProficiencyBonus(player.level);
+  const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   const sp = DND_SPECIES[dnd.speciesId];
   const notes: string[] = ['100% PV e todos os Dados de Vida restaurados'];
 
   const freshSlots = computeSpellSlotsForClass(dnd.classId, player.level);
-  const freshResources = computeClassResourcesForLevel(dnd.classId, player.level, attrs);
+  const freshResources = computeClassResourcesForLevel(
+    dnd.classId,
+    player.level,
+    attrs,
+    undefined,
+    dnd.featIds,
+  );
   const nextExhaustion = Math.max(0, dnd.exhaustion - 1);
   if (dnd.exhaustion > 0) notes.push(`Exaustão ${dnd.exhaustion} → ${nextExhaustion}`);
 
@@ -1157,6 +1612,17 @@ export function applyDnd2024LongRest(
   if (hasMedbayUpgrade) {
     nextTempHp = player.level + pb;
     notes.push(`+${nextTempHp} PV Temp (Enfermaria)`);
+  }
+  if (dnd.featIds.includes('inspiring_leader')) {
+    const leaderMod = Math.max(
+      getAttributeModifier(attrs.cha),
+      getAttributeModifier(attrs.wis),
+    );
+    const leaderTempHp = Math.max(2, player.level + leaderMod);
+    if (leaderTempHp > nextTempHp) {
+      nextTempHp = leaderTempHp;
+      notes.push(`+${leaderTempHp} PV Temp (Líder Inspirador)`);
+    }
   }
 
   return {

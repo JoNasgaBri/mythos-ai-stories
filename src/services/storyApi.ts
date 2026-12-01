@@ -17,6 +17,7 @@ import {
   createStarterOperationsForCampaign,
   createStarterRecruitsForCampaign,
 } from '../engine/orgSystem';
+import { enrichItemDefaults } from '../engine/itemSystem';
 import {
   DND_CLASSES,
   DND_CONDITIONS,
@@ -30,10 +31,12 @@ import {
   computeNpcArmorClass,
   computeNpcMaxHpForRuleset,
   computeSpellSlotsForClass,
+  getDifficultyBalance,
   getMaxInspirationForRuleset,
   getXpDeltaForRuleset,
 } from '../engine/dnd52Rules';
 import {
+  ATTRIBUTE_KEYS,
   defaultAffinityFromStance,
   defaultNpcAttributes,
   deriveRelationshipFromAffinity,
@@ -53,6 +56,7 @@ import type {
   AppSettings,
   Campaign,
   CanonFact,
+  CharacterAttributes,
   ClashArchetype,
   ClashInitResponse,
   CraftRequest,
@@ -1105,7 +1109,11 @@ export function applyStateChanges(
   player: PlayerState,
   changes: AiStateChanges | undefined,
   turn = 0,
-  options?: { hasTrainingStation?: boolean; ruleset?: Campaign['ruleset'] },
+  options?: {
+    hasTrainingStation?: boolean;
+    ruleset?: Campaign['ruleset'];
+    difficulty?: Campaign['difficulty'];
+  },
 ): {
   nextPlayer: PlayerState;
   deltas: StateDelta[];
@@ -1116,6 +1124,7 @@ export function applyStateChanges(
   }
 
   const ruleset = options?.ruleset ?? (player.dnd ? 'dnd5e_2024' : 'mythos_legacy');
+  const difficulty = options?.difficulty ?? 'normal';
   const isDnd = ruleset === 'dnd5e_2024';
   const maxInsp = getMaxInspirationForRuleset(ruleset);
   const hpWord = isDnd ? 'PV' : 'Vigor';
@@ -1150,6 +1159,7 @@ export function applyStateChanges(
   let maxVigor = player.maxVigor;
   let vigor = player.vigor;
   let tension = player.tension;
+  const nextAttributes: CharacterAttributes = { ...player.attributes };
   let inspiration =
     typeof player.inspiration === 'number'
       ? Math.max(0, Math.min(maxInsp, player.inspiration))
@@ -1166,6 +1176,9 @@ export function applyStateChanges(
           ),
         },
         deathSaves: { ...player.dnd.deathSaves },
+        ...(player.dnd.storyAttributeBoons
+          ? { storyAttributeBoons: { ...player.dnd.storyAttributeBoons } }
+          : {}),
       }
     : undefined;
 
@@ -1184,23 +1197,25 @@ export function applyStateChanges(
         if (item.dndStats && !existing.dndStats) existing.dndStats = item.dndStats;
       } else {
         const category = item.category ?? 'misc';
-        inventory.push({
-          id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          name: item.name,
-          category,
-          quantity: qty,
-          note: item.note,
-          rarity: item.rarity ?? 'common',
-          storage:
-            item.storage ?? inferItemStorage(item.name, category, qty),
-          equipSlot:
-            item.equipSlot ?? inferEquipSlotFromCategory(category, item.name),
-          equipped: false,
-          bonuses: item.bonuses,
-          dndStats:
-            item.dndStats ??
-            (isDnd && category === 'consumable' ? { healDice: '2d4+2' } : undefined),
-        });
+        inventory.push(
+          enrichItemDefaults({
+            id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name: item.name,
+            category,
+            quantity: qty,
+            note: item.note,
+            rarity: item.rarity ?? 'common',
+            storage:
+              item.storage ?? inferItemStorage(item.name, category, qty),
+            equipSlot:
+              item.equipSlot ?? inferEquipSlotFromCategory(category, item.name),
+            equipped: false,
+            bonuses: item.bonuses,
+            dndStats:
+              item.dndStats ??
+              (isDnd && category === 'consumable' ? { healDice: '2d4+2' } : undefined),
+          }),
+        );
       }
       deltas.push({
         kind: 'item_add',
@@ -1230,16 +1245,21 @@ export function applyStateChanges(
     }
   }
 
-  // XP & automatic Level Up progression (official 2024 D&D 5.2 table + Subclass/ASI/Boon triggers)
+  // XP & automatic Level Up progression (official 2024 D&D 5.2 table + BG3 Difficulty XP Multiplier + Subclass/ASI/Boon triggers)
   if (typeof changes.xpGain === 'number' && changes.xpGain > 0) {
+    const xpMult = getDifficultyBalance(difficulty).xpMult;
     const xpCap = isDnd
       ? Math.max(400, (DND_XP_DELTAS[Math.max(0, Math.min(19, level - 1))] ?? 300) * 2)
       : 400;
-    const gained = Math.min(xpCap, Math.round(changes.xpGain));
+    const baseGained = Math.min(xpCap, Math.round(changes.xpGain));
+    const gained = Math.max(1, Math.round(baseGained * xpMult));
     xp += gained;
     deltas.push({
       kind: 'xp',
-      label: `+${gained} XP`,
+      label:
+        xpMult > 1
+          ? `+${gained} XP (+${Math.round((xpMult - 1) * 100)}%)`
+          : `+${gained} XP`,
       positive: true,
     });
 
@@ -1251,12 +1271,16 @@ export function applyStateChanges(
       const nextProf = getProficiencyBonus(level);
 
       const prevMax = maxVigor;
-      const nextMax = computeMaxHpForRuleset(ruleset, {
-        level,
-        attributes: player.attributes,
-        inventory,
-        dnd: nextDnd,
-      });
+      const nextMax = computeMaxHpForRuleset(
+        ruleset,
+        {
+          level,
+          attributes: nextAttributes,
+          inventory,
+          dnd: nextDnd,
+        },
+        difficulty,
+      );
       maxVigor = Math.max(maxVigor, nextMax);
       const hpBump = Math.max(1, maxVigor - prevMax);
       vigor = Math.min(maxVigor, vigor + (isDnd ? hpBump : 12));
@@ -1272,12 +1296,13 @@ export function applyStateChanges(
           level,
           nextDnd.spellSlots,
         );
-        const effAttrs = getEffectiveAttributes({ ...player, inventory });
+        const effAttrs = getEffectiveAttributes({ ...player, attributes: nextAttributes, inventory });
         nextDnd.classResources = computeClassResourcesForLevel(
           nextDnd.classId,
           level,
           effAttrs,
           nextDnd.classResources,
+          nextDnd.featIds,
         );
         if (level === 3 && !nextDnd.subclassId) {
           nextDnd.pendingSubclassChoice = true;
@@ -1305,6 +1330,44 @@ export function applyStateChanges(
     }
     if (level >= MAX_LEVEL) {
       xp = Math.min(xp, xpToNextLevel);
+    }
+  }
+
+  // Rare BG3-style permanent story attribute bonus (cap 24, preserved across Respec)
+  if (changes.permanentAttributeBonus?.attribute && changes.permanentAttributeBonus.amount > 0) {
+    const attr = changes.permanentAttributeBonus.attribute;
+    if (ATTRIBUTE_KEYS.includes(attr)) {
+      const reqAmt = Math.min(2, Math.max(1, Math.round(changes.permanentAttributeBonus.amount)));
+      const curVal = nextAttributes[attr] ?? 10;
+      const nextVal = Math.min(24, curVal + reqAmt);
+      const applied = nextVal - curVal;
+      if (applied > 0) {
+        nextAttributes[attr] = nextVal;
+        if (nextDnd) {
+          nextDnd.storyAttributeBoons = {
+            ...(nextDnd.storyAttributeBoons ?? {}),
+            [attr]: (nextDnd.storyAttributeBoons?.[attr] ?? 0) + applied,
+          };
+        }
+        if (attr === 'con' || isDnd) {
+          const recalculatedMax = computeMaxHpForRuleset(
+            ruleset,
+            { level, attributes: nextAttributes, inventory, dnd: nextDnd },
+            difficulty,
+          );
+          if (recalculatedMax > maxVigor) {
+            const hpDiff = recalculatedMax - maxVigor;
+            maxVigor = recalculatedMax;
+            vigor = Math.min(maxVigor, vigor + hpDiff);
+          }
+        }
+        const sourceNote = changes.permanentAttributeBonus.source?.trim() || 'Marco de História';
+        deltas.push({
+          kind: 'level',
+          label: `✨ Bônus Permanente: +${applied} ${attr.toUpperCase()} (${sourceNote})`,
+          positive: true,
+        });
+      }
     }
   }
 
@@ -1629,6 +1692,7 @@ export function applyStateChanges(
       xp,
       xpToNextLevel,
       attributePoints,
+      attributes: nextAttributes,
       vigor,
       maxVigor,
       tension,
@@ -1816,9 +1880,13 @@ export function applyCodexChanges(
           personality: rawNpc.personality?.trim() || undefined,
           currentMood: rawNpc.currentMood?.trim() || undefined,
           level: npcLevel,
+          xp: 0,
+          xpToNextLevel: getXpDeltaForRuleset(npcLevel, ruleset),
+          attributePoints: 0,
           vigor: maxHp,
           maxVigor: maxHp,
           armorClass: npcAc,
+          equippedItems: [],
           attributes: attrs,
           skills: Array.isArray(rawNpc.skills)
             ? rawNpc.skills.map((s) => s.trim()).filter(Boolean)

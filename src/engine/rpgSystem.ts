@@ -389,30 +389,38 @@ export function inferEquipSlotFromCategory(
   name = '',
 ): EquipSlot | undefined {
   const n = name.toLowerCase();
-  if (/(capacete|elmo|[oó]culos|visor|m[aá]scara|chap[eé]u|capuz|helm|goggles|mask|hat)/i.test(n)) {
+  if (/(capacete|elmo|[oó]culos|visor|m[aá]scara|chap[eé]u|capuz|tiara|coroa|helm|goggles|mask|hat)/i.test(n)) {
     return 'head';
   }
-  if (/(armadura|colete|jaqueta|casaco|manto|traje|cota|armor|vest|jacket|cloak|coat)/i.test(n)) {
+  if (/(bota|greva|cal[cç]ad|coturno|sapato|sand[aá]lia|t[eê]nis|boot|greaves)/i.test(n)) {
+    return 'boots';
+  }
+  if (/(anel|alian[cç]a|selo|ring|signet)/i.test(n)) {
+    return 'ring';
+  }
+  if (category === 'armor' || /(armadura|colete|jaqueta|casaco|manto|traje|cota|placas|peitoral|armor|vest|jacket|cloak|coat)/i.test(n)) {
     return 'armor';
   }
-  if (/(escudo|lanterna|adaga|faca|r[aá]dio|cyberdeck|smartphone|celular|shield|torch|dagger|radio|phone)/i.test(n)) {
+  if (category === 'shield' || /(escudo|lanterna|adaga|faca|r[aá]dio|cyberdeck|smartphone|celular|broquel|shield|torch|dagger|radio|phone)/i.test(n)) {
     return 'offhand';
   }
   if (/(mochila|bolsa|cinto|kit|pack|bag|belt|medkit)/i.test(n)) {
     return 'utility';
   }
   if (category === 'weapon') return 'weapon';
-  if (category === 'relic') return 'accessory';
+  if (category === 'accessory' || category === 'relic') return 'accessory';
   if (category === 'tool') return 'utility';
   return undefined;
 }
 
 export const ALL_EQUIP_SLOTS: EquipSlot[] = [
+  'head',
   'weapon',
   'offhand',
-  'head',
   'armor',
+  'boots',
   'accessory',
+  'ring',
   'utility',
 ];
 
@@ -420,9 +428,11 @@ export const EQUIP_SLOT_LABEL: Record<EquipSlot, string> = {
   weapon: 'Arma Principal',
   offhand: 'Secundária',
   head: 'Cabeça',
-  armor: 'Traje / Armadura',
-  accessory: 'Acessório',
-  utility: 'Utilidade',
+  armor: 'Armadura / Traje',
+  boots: 'Botas',
+  accessory: 'Acessório / Amuleto',
+  ring: 'Anel',
+  utility: 'Utilidade / Cinto',
 };
 
 export const RARITY_META: Record<

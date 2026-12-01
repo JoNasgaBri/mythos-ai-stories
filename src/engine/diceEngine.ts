@@ -3,12 +3,13 @@ import {
   computeArmorClass,
   computeSavingThrowModifier,
   computeSkillModifier,
+  getDifficultyBalance,
+  getEffectiveProficiencyBonus,
   getThemedSkillLabel,
 } from './dnd52Rules';
 import {
   defaultNpcAttributes,
   getAttributeModifier,
-  getProficiencyBonus,
   getWeatherRollModifier,
 } from './rpgSystem';
 import type {
@@ -205,11 +206,11 @@ export function evaluateOpposedContest(
 }
 
 export const DIFFICULTY_DC: Record<DifficultyId, number> = {
-  easy: 7,
-  normal: 11,
+  easy: 11,
+  normal: 13,
   hard: 14,
-  insane: 17,
-  'good-luck': 19,
+  insane: 15,
+  'good-luck': 16,
 };
 
 export interface ActionDiceAssessment {
@@ -720,6 +721,7 @@ export function resolveDndSavingThrow(
     advantageSource?: string;
     disadvantageSource?: string;
     rerolledWithInspiration?: boolean;
+    difficulty?: DifficultyId;
   },
 ): DiceRollResult {
   const dnd = player.dnd;
@@ -735,8 +737,8 @@ export function resolveDndSavingThrow(
   const finalMode: RollMode =
     hasAdv && hasDisadv ? 'normal' : hasAdv ? 'advantage' : hasDisadv ? 'disadvantage' : 'normal';
 
-  const mod = computeSavingThrowModifier(player, ability);
-  const pb = getProficiencyBonus(player.level);
+  const mod = computeSavingThrowModifier(player, ability, opts?.difficulty);
+  const pb = getEffectiveProficiencyBonus(player.level, opts?.difficulty);
   const isProf = dnd?.savingThrowProficiencies.includes(ability) ?? false;
   const exhaustionPenalty = (dnd?.exhaustion ?? 0) * 2;
   const attrMod = getAttributeModifier(player.attributes?.[ability] ?? 10);
@@ -864,18 +866,11 @@ export function resolveFateCheck(
 
     if (testKind === 'saving_throw') {
       const saveAttr = rpgContext.forcedAttribute ?? inferActionAttribute(actionText, intent);
+      const balance = getDifficultyBalance(difficulty);
       const saveDc =
         typeof rpgContext.dcOverride === 'number'
           ? Math.max(5, Math.min(30, rpgContext.dcOverride))
-          : difficulty === 'easy'
-            ? 10
-            : difficulty === 'normal'
-              ? 13
-              : difficulty === 'hard'
-                ? 15
-                : difficulty === 'insane'
-                  ? 17
-                  : 20;
+          : balance.saveDcBase;
       return resolveDndSavingThrow(
         player,
         saveAttr,
@@ -886,6 +881,7 @@ export function resolveFateCheck(
           advantageSource: rpgContext.advantageSource,
           disadvantageSource: rpgContext.disadvantageSource,
           rerolledWithInspiration: rpgContext.rerolledWithInspiration,
+          difficulty,
         },
       );
     }
@@ -948,26 +944,18 @@ export function resolveFateCheck(
             ? 'disadvantage'
             : 'normal';
 
-    // Official SRD 5.2 DC Ladder (5 / 10 / 15 / 20 / 25 / 30) — dcOverride respected in BOTH directions!
-    const officialBaseDc =
-      difficulty === 'easy'
-        ? 10
-        : difficulty === 'normal'
-          ? 12
-          : difficulty === 'hard'
-            ? 15
-            : difficulty === 'insane'
-              ? 18
-              : 20;
-    const riskShift = risk === 'safe' ? -5 : risk === 'low' ? -2 : risk === 'high' ? 3 : 0;
+    // BG3 + SRD 5.2 Fair DC Ladder: Task risk base (8/10/13/16) + Difficulty offset (-2/0/+1/+2/+3)
+    const balance = getDifficultyBalance(difficulty);
+    const taskBaseDc =
+      risk === 'safe' ? 8 : risk === 'low' ? 10 : risk === 'high' ? 16 : 13;
     const dc =
       testKind === 'attack_roll' && typeof rpgContext.targetAc === 'number'
         ? rpgContext.targetAc
         : typeof rpgContext.dcOverride === 'number'
           ? Math.max(5, Math.min(30, rpgContext.dcOverride))
-          : Math.max(5, Math.min(30, officialBaseDc + riskShift));
+          : Math.max(5, Math.min(30, taskBaseDc + balance.dcOffset));
 
-    const pb = getProficiencyBonus(player.level);
+    const pb = getEffectiveProficiencyBonus(player.level, difficulty);
     const exhaustionPenalty = (dnd.exhaustion ?? 0) * 2;
     const attrMod = getAttributeModifier(
       (rpgContext.attributes ?? player.attributes)[attribute] ?? 10,
@@ -982,7 +970,7 @@ export function resolveFateCheck(
       bonus = attrMod + pb - exhaustionPenalty;
       bonusSource = `Prof. +${pb}`;
     } else {
-      bonus = computeSkillModifier(player, skillId);
+      bonus = computeSkillModifier(player, skillId, difficulty);
       const isExp = dnd.skillExpertise.includes(skillId);
       const isProf = isExp || dnd.skillProficiencies.includes(skillId);
       profApplied = isExp ? pb * 2 : isProf ? pb : 0;

@@ -1,5 +1,7 @@
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Car,
   CheckCircle2,
   Coins,
@@ -8,11 +10,13 @@ import {
   Dices,
   Flag,
   Flame,
+  GitBranch,
   Handshake,
   Heart,
   Loader2,
   MapPin,
   MessageSquare,
+  Pencil,
   Plus,
   RefreshCw,
   ScrollText,
@@ -30,17 +34,23 @@ import {
   computeOrgTierFromRenown,
   estimateOperationSuccess,
   evaluateRosterChemistry,
+  FACTION_HIERARCHY_STYLE_META,
   FACTION_TREATY_META,
   getDefaultArchetypeForTheme,
+  getEffectiveRankTitle,
   getMemberDuty,
   getOrgMembers,
   getOrgRailLabelForTheme,
   ORG_ARCHETYPE_META,
   ORG_DIVISION_META,
+  ORG_HIERARCHY_STRUCTURE_META,
   ORG_OPERATION_KIND_META,
   ORG_OUTPOST_SPECIALTY_META,
   ORG_POLICY_META,
-  ORG_RANK_LABELS,
+  ORG_RANK_META,
+  ORG_RANK_ORDER,
+  resolveFactionHierarchy,
+  resolveOrgHierarchy,
 } from '../engine/orgSystem';
 import {
   ATTRIBUTE_META,
@@ -49,15 +59,20 @@ import {
 } from '../engine/rpgSystem';
 import type {
   Campaign,
+  FactionHierarchyStyle,
   FactionRecord,
+  FactionStanding,
   FactionTreaty,
   LanguageId,
   LocationRecord,
   OrganizationArchetype,
   OrgDivisionId,
+  OrgHierarchyConfig,
+  OrgHierarchyStructure,
   OrgOperation,
   OrgOutpostSpecialty,
   OrgPolicies,
+  OrgRank,
   OrgRecruitCandidate,
 } from '../types/game';
 
@@ -86,6 +101,8 @@ interface OrganizationModalProps {
   }) => void;
   onUpdatePolicies: (patch: Partial<OrgPolicies>) => void;
   onAssignDivision: (npcId: string, division: OrgDivisionId) => void;
+  onPromoteDemoteMember?: (npcId: string, direction: 'promote' | 'demote') => void;
+  onUpdateOrgHierarchy?: (patch: Partial<OrgHierarchyConfig>) => void;
   onInviteNpc: (npcId: string, division: OrgDivisionId) => void;
   onDismissMember: (npcId: string) => void;
   onRefreshRecruits: () => void;
@@ -101,10 +118,36 @@ interface OrganizationModalProps {
   onClaimOutpost: (loc: LocationRecord, specialty: OrgOutpostSpecialty) => void;
   onReleaseOutpost: (outpostId: string) => void;
   onSetFactionTreaty: (factionId: string, treaty: FactionTreaty) => void;
+  onUpdateFactionHierarchy?: (factionId: string, patch: Partial<FactionRecord>) => void;
+  onCreateFaction?: (draft: Omit<FactionRecord, 'id'>) => void;
   onNegotiateFactionInChat: (faction: FactionRecord) => void;
 }
 
-type OrgTabId = 'overview' | 'roster' | 'operations' | 'outposts' | 'diplomacy';
+type OrgTabId =
+  | 'overview'
+  | 'hierarchy'
+  | 'roster'
+  | 'operations'
+  | 'outposts'
+  | 'diplomacy';
+
+const ALL_HIERARCHY_STRUCTURES: OrgHierarchyStructure[] = [
+  'pyramidal',
+  'council',
+  'cells',
+  'meritocracy',
+  'feudal',
+];
+
+const ALL_FACTION_STYLES: FactionHierarchyStyle[] = [
+  'guild',
+  'military',
+  'monarchy',
+  'council',
+  'syndicate',
+  'corporate',
+  'cult',
+];
 
 const ALL_ARCHETYPES: OrganizationArchetype[] = [
   'mercenary',
@@ -162,6 +205,8 @@ export function OrganizationModal({
   onFoundOrganization,
   onUpdatePolicies,
   onAssignDivision,
+  onPromoteDemoteMember,
+  onUpdateOrgHierarchy,
   onInviteNpc,
   onDismissMember,
   onRefreshRecruits,
@@ -173,6 +218,8 @@ export function OrganizationModal({
   onClaimOutpost,
   onReleaseOutpost,
   onSetFactionTreaty,
+  onUpdateFactionHierarchy,
+  onCreateFaction,
   onNegotiateFactionInChat,
 }: OrganizationModalProps) {
   const org = campaign.organization;
@@ -207,6 +254,22 @@ export function OrganizationModal({
   const [outpostSpecByLoc, setOutpostSpecByLoc] = useState<
     Record<string, OrgOutpostSpecialty>
   >({});
+  const [showRankTitlesEditor, setShowRankTitlesEditor] = useState(false);
+
+  // Faction hierarchy & creation UI state
+  const [showNewFactionForm, setShowNewFactionForm] = useState(false);
+  const [newFacName, setNewFacName] = useState('');
+  const [newFacDesc, setNewFacDesc] = useState('');
+  const [newFacInfluence, setNewFacInfluence] = useState('Regional');
+  const [newFacStyle, setNewFacStyle] = useState<FactionHierarchyStyle>('guild');
+  const [newFacLeader, setNewFacLeader] = useState('');
+  const [newFacStanding, setNewFacStanding] = useState<FactionStanding>('neutral');
+  const [editingFactionId, setEditingFactionId] = useState<string | null>(null);
+  const [editFacStyle, setEditFacStyle] = useState<FactionHierarchyStyle>('guild');
+  const [editFacLeaderName, setEditFacLeaderName] = useState('');
+  const [editFacLeaderTitle, setEditFacLeaderTitle] = useState('');
+  const [editFacRanksCsv, setEditFacRanksCsv] = useState('');
+  const [editFacNotes, setEditFacNotes] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -503,11 +566,12 @@ export function OrganizationModal({
           </div>
         ) : (
           <>
-            {/* 5-Tab Horizontal Scrollable Bar (Mobile-First) */}
+            {/* 6-Tab Horizontal Scrollable Bar (Mobile-First) */}
             <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 sm:px-5">
               {(
                 [
                   { id: 'overview', label: 'Comando & Leis', icon: Crown },
+                  { id: 'hierarchy', label: 'Hierarquia', icon: GitBranch },
                   {
                     id: 'roster',
                     label: `Membros (${orgMembers.length})`,
@@ -532,7 +596,7 @@ export function OrganizationModal({
                   },
                   {
                     id: 'diplomacy',
-                    label: `Diplomacia (${campaign.codex.factions.length})`,
+                    label: `Facções (${campaign.codex.factions.length})`,
                     icon: Handshake,
                   },
                 ] as Array<{
@@ -612,6 +676,274 @@ export function OrganizationModal({
 
             {/* Tab Viewport */}
             <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5">
+              {/* TAB 1B: HIERARCHY & CHAIN OF COMMAND */}
+              {activeTab === 'hierarchy' ? (
+                (() => {
+                  const hier = resolveOrgHierarchy(org);
+                  const structMeta = ORG_HIERARCHY_STRUCTURE_META[hier.structure];
+                  const groupedRanks: Array<{ rank: OrgRank; members: typeof orgMembers }> = (
+                    ['commander', 'lieutenant', 'specialist', 'member', 'recruit', 'hired_merc'] as OrgRank[]
+                  ).map((rk) => ({
+                    rank: rk,
+                    members: orgMembers.filter((m) => (m.orgRank ?? 'member') === rk),
+                  }));
+
+                  return (
+                    <div className="space-y-5">
+                      {/* Governance Model Selector */}
+                      <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                              Estrutura de Poder & Governança
+                            </h3>
+                            <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                              Escolha o modelo hierárquico da sua organização — altera bônus de operação, moral e manutenção.
+                            </p>
+                          </div>
+                          <span
+                            className="rounded-full px-2.5 py-1 text-[10px] font-bold"
+                            style={{
+                              backgroundColor: `${structMeta.color}20`,
+                              color: structMeta.color,
+                            }}
+                          >
+                            Ativo: {structMeta.short}
+                          </span>
+                        </div>
+
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {ALL_HIERARCHY_STRUCTURES.map((st) => {
+                            const sm = ORG_HIERARCHY_STRUCTURE_META[st];
+                            const isCur = hier.structure === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => onUpdateOrgHierarchy?.({ structure: st })}
+                                className={`rounded-xl border p-3 text-left transition ${
+                                  isCur
+                                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]/60 shadow-sm'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className="font-display text-xs font-bold"
+                                    style={{ color: sm.color }}
+                                  >
+                                    {sm.label}
+                                  </span>
+                                  {isCur ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                                  ) : null}
+                                </div>
+                                <p className="mt-1 text-[10px] leading-snug text-[var(--text-secondary)]">
+                                  {sm.bonusSummary}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Chain of Command Pyramid / Tiers */}
+                      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                              Cadeia de Comando & Patentes
+                            </h3>
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              Promova oficiais para desbloquear bônus de esquadrão (+1 a +3) e ampliar o poder das divisões.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowRankTitlesEditor((v) => !v)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>{showRankTitlesEditor ? 'Fechar Títulos' : 'Personalizar Títulos'}</span>
+                          </button>
+                        </div>
+
+                        {showRankTitlesEditor ? (
+                          <div className="mb-4 grid gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-3 sm:grid-cols-2 lg:grid-cols-4">
+                            {ORG_RANK_ORDER.map((rk) => (
+                              <label key={rk} className="block">
+                                <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+                                  Patente ({rk})
+                                </span>
+                                <input
+                                  type="text"
+                                  value={hier.rankTitles?.[rk] ?? getEffectiveRankTitle(org, rk)}
+                                  onChange={(e) =>
+                                    onUpdateOrgHierarchy?.({
+                                      rankTitles: { [rk]: e.target.value },
+                                    })
+                                  }
+                                  className="mt-0.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {/* Supreme Leader Node */}
+                        <div className="mb-3 rounded-xl border border-[#fbbf24]/50 bg-[#fbbf24]/10 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#fbbf24]/25 text-[#fbbf24]">
+                                <Crown className="h-4 w-4" />
+                              </span>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-display text-sm font-bold text-[var(--text-primary)]">
+                                    {campaign.player.name}
+                                  </span>
+                                  <span className="rounded-full bg-[#fbbf24]/20 px-2 py-0.5 text-[10px] font-bold text-[#fbbf24]">
+                                    {getEffectiveRankTitle(org, 'leader')}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-[var(--text-secondary)]">
+                                  Topo da Hierarquia · Nv.{campaign.player.level} · Comando Supremo
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Escalões Inferiores */}
+                        <div className="space-y-2.5">
+                          {groupedRanks.map(({ rank, members: rankMembers }) => {
+                            const rMeta = ORG_RANK_META[rank];
+                            const title = getEffectiveRankTitle(org, rank);
+                            return (
+                              <div
+                                key={rank}
+                                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+                              >
+                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase"
+                                      style={{
+                                        backgroundColor: `${rMeta.color}20`,
+                                        color: rMeta.color,
+                                      }}
+                                    >
+                                      {title}
+                                    </span>
+                                    <span className="text-[10px] text-[var(--text-muted)]">
+                                      {rMeta.description}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
+                                    {rankMembers.length} memb.
+                                  </span>
+                                </div>
+
+                                {rankMembers.length === 0 ? (
+                                  <p className="text-[11px] italic text-[var(--text-muted)]">
+                                    Nenhum integrante nesta patente ainda.
+                                  </p>
+                                ) : (
+                                  <div className="flex flex-wrap gap-2">
+                                    {rankMembers.map((m) => (
+                                      <div
+                                        key={m.id}
+                                        className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+                                      >
+                                        <div>
+                                          <span className="font-semibold text-[var(--text-primary)]">
+                                            {m.name}
+                                          </span>
+                                          <span className="ml-1.5 text-[10px] text-[var(--text-muted)]">
+                                            Nv.{m.level ?? 1} · {ORG_DIVISION_META[m.orgDivision ?? 'reserve'].short}
+                                          </span>
+                                        </div>
+                                        {onPromoteDemoteMember ? (
+                                          <div className="flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              disabled={rank === 'commander'}
+                                              onClick={() => onPromoteDemoteMember(m.id, 'promote')}
+                                              title="Promover patente"
+                                              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--success)] hover:border-[var(--success)] disabled:opacity-30"
+                                            >
+                                              <ArrowUp className="h-3 w-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={rank === 'recruit'}
+                                              onClick={() => onPromoteDemoteMember(m.id, 'demote')}
+                                              title="Rebaixar patente"
+                                              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--warning)] hover:border-[var(--warning)] disabled:opacity-30"
+                                            >
+                                              <ArrowDown className="h-3 w-3" />
+                                            </button>
+                                          </div>
+                                        ) : null}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Division Commanders */}
+                      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+                        <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                          Chefes de Divisão (+35% Poder na Divisão)
+                        </h3>
+                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          Nomeie um comandante responsável por cada setor estratégico.
+                        </p>
+                        <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                          {ALL_DIVISIONS.filter((d) => d !== 'reserve').map((div) => {
+                            const dMeta = ORG_DIVISION_META[div];
+                            const currentLeaderId = hier.divisionLeaders?.[div] ?? '';
+                            return (
+                              <div
+                                key={div}
+                                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
+                              >
+                                <div
+                                  className="text-[11px] font-bold"
+                                  style={{ color: dMeta.color }}
+                                >
+                                  {dMeta.label}
+                                </div>
+                                <select
+                                  value={currentLeaderId}
+                                  onChange={(e) =>
+                                    onUpdateOrgHierarchy?.({
+                                      divisionLeaders: { [div]: e.target.value || undefined },
+                                    })
+                                  }
+                                  className="mt-1.5 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                                >
+                                  <option value="">Sem chefe nomeado</option>
+                                  {orgMembers.map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                      {m.name} ({getEffectiveRankTitle(org, m.orgRank ?? 'member')})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : null}
+
               {/* TAB 1: OVERVIEW & POLICIES */}
               {activeTab === 'overview' && divisionSummary && chemistry ? (
                 <div className="space-y-4">
@@ -963,6 +1295,15 @@ export function OrganizationModal({
                           const duty = getMemberDuty(member);
                           const dutyMeta = DUTY_BADGE[duty];
                           const div = member.orgDivision ?? 'reserve';
+                          const curRank = member.orgRank ?? 'member';
+                          const rankMeta = ORG_RANK_META[curRank];
+                          const rankTitle = getEffectiveRankTitle(
+                            org,
+                            curRank,
+                            member.orgRankTitle,
+                          );
+                          const isDivLeader =
+                            resolveOrgHierarchy(org).divisionLeaders?.[div] === member.id;
                           return (
                             <div
                               key={member.id}
@@ -986,9 +1327,21 @@ export function OrganizationModal({
                                         ? ` (${member.recoveryHoursLeft}h)`
                                         : ''}
                                     </span>
-                                    <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                                      {ORG_RANK_LABELS[member.orgRank ?? 'member']}
+                                    <span
+                                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                                      style={{
+                                        backgroundColor: `${rankMeta.color}20`,
+                                        color: rankMeta.color,
+                                      }}
+                                    >
+                                      {rankTitle}
+                                      {rankMeta.opBonus > 0 ? ` (+${rankMeta.opBonus} Op)` : ''}
                                     </span>
+                                    {isDivLeader ? (
+                                      <span className="rounded bg-[#fbbf24]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#fbbf24]">
+                                        Chefe de Divisão
+                                      </span>
+                                    ) : null}
                                   </div>
                                   <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                                     {member.role} · Nv.{member.level ?? 1}
@@ -998,14 +1351,38 @@ export function OrganizationModal({
                                   </p>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  onClick={() => onDismissMember(member.id)}
-                                  title="Dispensar da organização"
-                                  className="rounded-lg p-1 text-[var(--text-muted)] hover:text-[var(--danger)]"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
+                                <div className="flex items-center gap-1">
+                                  {onPromoteDemoteMember ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={curRank === 'commander' || curRank === 'leader'}
+                                        onClick={() => onPromoteDemoteMember(member.id, 'promote')}
+                                        title="Promover patente"
+                                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--success)] hover:border-[var(--success)] disabled:opacity-30"
+                                      >
+                                        <ArrowUp className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={curRank === 'recruit' || curRank === 'leader'}
+                                        onClick={() => onPromoteDemoteMember(member.id, 'demote')}
+                                        title="Rebaixar patente"
+                                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--warning)] hover:border-[var(--warning)] disabled:opacity-30"
+                                      >
+                                        <ArrowDown className="h-3 w-3" />
+                                      </button>
+                                    </>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    onClick={() => onDismissMember(member.id)}
+                                    title="Dispensar da organização"
+                                    className="rounded-lg p-1 text-[var(--text-muted)] hover:text-[var(--danger)]"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </div>
 
                               {member.injuryNote ? (
@@ -1680,54 +2057,338 @@ export function OrganizationModal({
                 </div>
               ) : null}
 
-              {/* TAB 5: DIPLOMACY & FACTIONS */}
+              {/* TAB 5: DIPLOMACY & FACTIONS HIERARCHY */}
               {activeTab === 'diplomacy' ? (
-                <div className="space-y-3">
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Gerencie tratados, pactos comerciais e rivalidades com as
-                    facções conhecidas do mundo.
-                  </p>
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Gerencie tratados, hierarquias internas, liderança e sua patente dentro de cada facção do mundo.
+                    </p>
+                    {onCreateFaction ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowNewFactionForm((v) => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:brightness-110"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{showNewFactionForm ? 'Cancelar' : 'Nova Facção'}</span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {showNewFactionForm && onCreateFaction ? (
+                    <div className="rounded-2xl border border-[var(--accent)]/45 bg-[var(--bg-elevated)] p-4">
+                      <h4 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                        Registrar Nova Facção no Mundo
+                      </h4>
+                      <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={newFacName}
+                          onChange={(e) => setNewFacName(e.target.value)}
+                          placeholder="Nome da facção (ex.: Ordem da Aurora)"
+                          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                        />
+                        <select
+                          value={newFacStyle}
+                          onChange={(e) => setNewFacStyle(e.target.value as FactionHierarchyStyle)}
+                          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                        >
+                          {ALL_FACTION_STYLES.map((st) => (
+                            <option key={st} value={st}>
+                              Hierarquia: {FACTION_HIERARCHY_STYLE_META[st].label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={newFacLeader}
+                          onChange={(e) => setNewFacLeader(e.target.value)}
+                          placeholder="Nome do(a) Líder (opcional)"
+                          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={newFacInfluence}
+                            onChange={(e) => setNewFacInfluence(e.target.value)}
+                            placeholder="Influência"
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                          />
+                          <select
+                            value={newFacStanding}
+                            onChange={(e) => setNewFacStanding(e.target.value as FactionStanding)}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                          >
+                            <option value="neutral">Neutra</option>
+                            <option value="allied">Aliada</option>
+                            <option value="wary">Cautelosa</option>
+                            <option value="hostile">Hostil</option>
+                          </select>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={newFacDesc}
+                        onChange={(e) => setNewFacDesc(e.target.value)}
+                        placeholder="Objetivos, leis e atuação desta facção..."
+                        className="mt-2.5 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                      />
+                      <div className="mt-2.5 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={!newFacName.trim()}
+                          onClick={() => {
+                            onCreateFaction({
+                              name: newFacName.trim(),
+                              description: newFacDesc.trim() || 'Nova força política na região.',
+                              standing: newFacStanding,
+                              influence: newFacInfluence.trim() || 'Regional',
+                              hierarchyStyle: newFacStyle,
+                              leaderName: newFacLeader.trim() || undefined,
+                            });
+                            setNewFacName('');
+                            setNewFacDesc('');
+                            setNewFacLeader('');
+                            setShowNewFactionForm(false);
+                          }}
+                          className="rounded-xl bg-[var(--accent)] px-4 py-1.5 text-xs font-bold text-[#111] disabled:opacity-45"
+                        >
+                          Criar Facção
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
                   {campaign.codex.factions.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
-                      Nenhuma outra facção registrada ainda. À medida que você
-                      encontrar grupos, corporações ou guildas na história, eles
-                      aparecerão aqui.
+                      Nenhuma outra facção registrada ainda. Crie uma acima ou avance na história para encontrá-las.
                     </div>
                   ) : (
                     <div className="grid gap-3 md:grid-cols-2">
                       {campaign.codex.factions.map((fac) => {
                         const treaty = fac.treaty ?? 'none';
                         const treatyMeta = FACTION_TREATY_META[treaty];
+                        const hier = resolveFactionHierarchy(fac, campaign.world.primaryTheme);
+                        const styleMeta = FACTION_HIERARCHY_STYLE_META[hier.style];
+                        const isEditingFac = editingFactionId === fac.id;
+                        const playerRankTitle =
+                          hier.playerRankIndex >= 0 ? hier.ranks[hier.playerRankIndex] : null;
+
                         return (
                           <div
                             key={fac.id}
                             className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4"
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                                  {fac.name}
-                                </h4>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                                    {fac.name}
+                                  </h4>
+                                  <span
+                                    className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                                    style={{
+                                      backgroundColor: `${styleMeta.color}20`,
+                                      color: styleMeta.color,
+                                    }}
+                                  >
+                                    {styleMeta.label}
+                                  </span>
+                                </div>
                                 <p className="text-[11px] text-[var(--text-muted)]">
-                                  Influência: {fac.influence} · Postura:{' '}
-                                  {fac.standing}
+                                  Influência: {fac.influence} · Postura: {fac.standing}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-[var(--accent)]">
+                                  Líder ({hier.leaderTitle}): <strong className="text-[var(--text-primary)]">{hier.leaderName}</strong>
                                 </p>
                               </div>
-                              <span
-                                className="rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
-                                style={{
-                                  backgroundColor: `${treatyMeta.color}20`,
-                                  color: treatyMeta.color,
-                                }}
-                              >
-                                {treatyMeta.label}
-                              </span>
+                              <div className="flex shrink-0 flex-col items-end gap-1">
+                                <span
+                                  className="rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                                  style={{
+                                    backgroundColor: `${treatyMeta.color}20`,
+                                    color: treatyMeta.color,
+                                  }}
+                                >
+                                  {treatyMeta.label}
+                                </span>
+                                {onUpdateFactionHierarchy ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isEditingFac) {
+                                        setEditingFactionId(null);
+                                      } else {
+                                        setEditingFactionId(fac.id);
+                                        setEditFacStyle(hier.style);
+                                        setEditFacLeaderName(fac.leaderName ?? '');
+                                        setEditFacLeaderTitle(hier.leaderTitle);
+                                        setEditFacRanksCsv(hier.ranks.join(', '));
+                                        setEditFacNotes(fac.hierarchyNotes ?? '');
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--accent)]"
+                                  >
+                                    <Pencil className="h-2.5 w-2.5" />
+                                    <span>{isEditingFac ? 'Fechar' : 'Editar Hierarquia'}</span>
+                                  </button>
+                                ) : null}
+                              </div>
                             </div>
 
                             {fac.description ? (
                               <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
                                 {fac.description}
                               </p>
+                            ) : null}
+
+                            {/* Interactive Rank Ladder & Protagonist Standing inside Faction */}
+                            <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                                <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                  Escada Hierárquica · Sua Patente:{' '}
+                                  <strong className="text-[#fbbf24]">
+                                    {playerRankTitle ?? 'Externo (Sem Patente)'}
+                                  </strong>
+                                </span>
+                                {onUpdateFactionHierarchy ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={hier.playerRankIndex < 0}
+                                      onClick={() =>
+                                        onUpdateFactionHierarchy(fac.id, {
+                                          playerRankIndex: Math.max(-1, hier.playerRankIndex - 1),
+                                        })
+                                      }
+                                      title="Reduzir patente na facção"
+                                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                                    >
+                                      ↓
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={hier.playerRankIndex >= hier.ranks.length - 1}
+                                      onClick={() =>
+                                        onUpdateFactionHierarchy(fac.id, {
+                                          playerRankIndex: Math.min(
+                                            hier.ranks.length - 1,
+                                            hier.playerRankIndex + 1,
+                                          ),
+                                        })
+                                      }
+                                      title="Promover patente na facção"
+                                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--success)] hover:border-[var(--success)] disabled:opacity-35"
+                                    >
+                                      ↑ Promover
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1">
+                                {hier.ranks.map((rk, rIdx) => {
+                                  const isMe = rIdx === hier.playerRankIndex;
+                                  return (
+                                    <button
+                                      key={`${fac.id}_rk_${rIdx}`}
+                                      type="button"
+                                      onClick={() =>
+                                        onUpdateFactionHierarchy?.(fac.id, {
+                                          playerRankIndex: isMe ? -1 : rIdx,
+                                        })
+                                      }
+                                      title="Clique para definir sua patente na facção"
+                                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                                        isMe
+                                          ? 'bg-[#fbbf24] font-bold text-[#111] shadow-sm'
+                                          : 'bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                                      }`}
+                                    >
+                                      {rIdx + 1}. {rk}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {fac.hierarchyNotes ? (
+                                <p className="mt-1.5 text-[10px] italic text-[var(--text-muted)]">
+                                  {fac.hierarchyNotes}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            {isEditingFac && onUpdateFactionHierarchy ? (
+                              <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-3 text-xs">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <select
+                                    value={editFacStyle}
+                                    onChange={(e) => {
+                                      const nextSt = e.target.value as FactionHierarchyStyle;
+                                      setEditFacStyle(nextSt);
+                                      setEditFacLeaderTitle(FACTION_HIERARCHY_STYLE_META[nextSt].defaultLeaderTitle);
+                                      setEditFacRanksCsv(FACTION_HIERARCHY_STYLE_META[nextSt].defaultRanks.join(', '));
+                                    }}
+                                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                                  >
+                                    {ALL_FACTION_STYLES.map((st) => (
+                                      <option key={st} value={st}>
+                                        {FACTION_HIERARCHY_STYLE_META[st].label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="text"
+                                    value={editFacLeaderTitle}
+                                    onChange={(e) => setEditFacLeaderTitle(e.target.value)}
+                                    placeholder="Título do Líder"
+                                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                                  />
+                                </div>
+                                <input
+                                  type="text"
+                                  value={editFacLeaderName}
+                                  onChange={(e) => setEditFacLeaderName(e.target.value)}
+                                  placeholder="Nome do(a) Líder"
+                                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                                />
+                                <input
+                                  type="text"
+                                  value={editFacRanksCsv}
+                                  onChange={(e) => setEditFacRanksCsv(e.target.value)}
+                                  placeholder="Patentes do menor ao maior (separadas por vírgula)"
+                                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                                />
+                                <input
+                                  type="text"
+                                  value={editFacNotes}
+                                  onChange={(e) => setEditFacNotes(e.target.value)}
+                                  placeholder="Notas de hierarquia / conselho..."
+                                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                                />
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const parsedRanks = editFacRanksCsv
+                                        .split(/[,;]+/)
+                                        .map((s) => s.trim())
+                                        .filter(Boolean);
+                                      onUpdateFactionHierarchy(fac.id, {
+                                        hierarchyStyle: editFacStyle,
+                                        leaderTitle: editFacLeaderTitle.trim() || undefined,
+                                        leaderName: editFacLeaderName.trim() || undefined,
+                                        ranks: parsedRanks.length > 0 ? parsedRanks : undefined,
+                                        hierarchyNotes: editFacNotes.trim() || undefined,
+                                      });
+                                      setEditingFactionId(null);
+                                    }}
+                                    className="rounded-lg bg-[var(--accent)] px-3 py-1 text-[11px] font-bold text-[#111]"
+                                  >
+                                    Salvar Hierarquia
+                                  </button>
+                                </div>
+                              </div>
                             ) : null}
 
                             <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-3">
