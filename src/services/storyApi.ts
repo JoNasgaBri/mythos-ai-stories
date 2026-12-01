@@ -18,6 +18,7 @@ import {
   createStarterRecruitsForCampaign,
 } from '../engine/orgSystem';
 import { enrichItemDefaults } from '../engine/itemSystem';
+import { computeBondRank } from '../engine/bondSystem';
 import {
   DND_CLASSES,
   DND_CONDITIONS,
@@ -1798,11 +1799,40 @@ export function applyCodexChanges(
           typeof rawNpc.affinityDelta === 'number'
             ? Math.max(-40, Math.min(40, Math.round(rawNpc.affinityDelta)))
             : 0;
+        const prevRank = computeBondRank(existing);
         const nextAffinity = Math.max(-100, Math.min(100, prevAffinity + deltaAff));
         existing.affinity = nextAffinity;
+        if (rawNpc.romanceStatus) existing.romanceStatus = rawNpc.romanceStatus;
+        if (rawNpc.bondPassiveLabel?.trim()) existing.bondPassiveLabel = rawNpc.bondPassiveLabel.trim();
+        if (typeof rawNpc.wantsCampTalk === 'boolean') existing.wantsCampTalk = rawNpc.wantsCampTalk;
+        if (rawNpc.secretHint?.trim() && existing.personalArc) {
+          existing.personalArc = {
+            ...existing.personalArc,
+            secretHint: rawNpc.secretHint.trim(),
+          };
+        }
+        // Keep dual-axis separation: only switch to romance/partner explicitly, never by accident
+        const allowAutoRel =
+          rawNpc.relationship &&
+          rawNpc.relationship !== 'romance' &&
+          rawNpc.relationship !== 'partner'
+            ? rawNpc.relationship
+            : existing.relationship === 'romance' || existing.relationship === 'partner'
+              ? existing.relationship
+              : undefined;
         existing.relationship =
           rawNpc.relationship ??
-          deriveRelationshipFromAffinity(nextAffinity, existing.relationship);
+          deriveRelationshipFromAffinity(nextAffinity, allowAutoRel);
+        const nextRank = computeBondRank(existing);
+        existing.bondRank = nextRank;
+        if (nextRank > prevRank) {
+          existing.wantsCampTalk = true;
+          deltas.push({
+            kind: 'bond',
+            label: `✨ Vínculo com ${existing.name}: Rank ${nextRank}!`,
+            positive: true,
+          });
+        }
         existing.lastSeenLocation = currentLocation;
 
         if (rawNpc.relationship && rawNpc.relationship !== prevRel) {
@@ -1926,12 +1956,25 @@ export function applyCodexChanges(
       );
       if (target) {
         const shift = reaction.approved ? 8 : -8;
+        const prevRank = computeBondRank(target);
         const nextAff = Math.max(-100, Math.min(100, (target.affinity ?? 0) + shift));
         target.affinity = nextAff;
         target.relationship = deriveRelationshipFromAffinity(
           nextAff,
           target.relationship,
         );
+        const nextRank = computeBondRank(target);
+        target.bondRank = nextRank;
+        if (nextRank > prevRank) {
+          target.wantsCampTalk = true;
+          deltas.push({
+            kind: 'bond',
+            label: `✨ Vínculo com ${target.name}: Rank ${nextRank}!`,
+            positive: true,
+          });
+        } else if (!reaction.approved) {
+          target.wantsCampTalk = true;
+        }
         const memories = [...(target.bondMemories ?? [])];
         memories.unshift({
           turn,

@@ -722,6 +722,7 @@ export function resolveDndSavingThrow(
     disadvantageSource?: string;
     rerolledWithInspiration?: boolean;
     difficulty?: DifficultyId;
+    partyNpcs?: NpcRecord[];
   },
 ): DiceRollResult {
   const dnd = player.dnd;
@@ -737,7 +738,12 @@ export function resolveDndSavingThrow(
   const finalMode: RollMode =
     hasAdv && hasDisadv ? 'normal' : hasAdv ? 'advantage' : hasDisadv ? 'disadvantage' : 'normal';
 
-  const mod = computeSavingThrowModifier(player, ability, opts?.difficulty);
+  const mod = computeSavingThrowModifier(
+    player,
+    ability,
+    opts?.difficulty,
+    opts?.partyNpcs,
+  );
   const pb = getEffectiveProficiencyBonus(player.level, opts?.difficulty);
   const isProf = dnd?.savingThrowProficiencies.includes(ability) ?? false;
   const exhaustionPenalty = (dnd?.exhaustion ?? 0) * 2;

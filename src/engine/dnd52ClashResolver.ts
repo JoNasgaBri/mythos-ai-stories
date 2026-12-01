@@ -46,6 +46,7 @@ import {
   getAttributeModifier,
   getEffectiveAttributes,
 } from './rpgSystem';
+import { computePartyBondBonuses } from './bondSystem';
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(n)));
@@ -477,8 +478,8 @@ export function hydrateDnd52ClashState(
     };
   });
 
-  // Hero Initiative (d20 + DEX + Alert PB + Bard Jack of All Trades - Exhaustion)
-  const heroInitBonus = computeInitiativeBonus(player, campaign.difficulty);
+  // Hero Initiative (d20 + DEX + Alert PB + Bard Jack of All Trades + Bond Rank 3 DEX - Exhaustion)
+  const heroInitBonus = computeInitiativeBonus(player, campaign.difficulty, campaign.codex.npcs);
   const heroInitRoll = Math.floor(Math.random() * 20) + 1 + heroInitBonus;
 
   const turnOrder = [
@@ -789,6 +790,7 @@ export interface Dnd52RoundResolution {
   playerVigorDelta: number;
   playerTensionDelta: number;
   allyVigorUpdates: Array<{ npcId: string; vigor: number; downed: boolean }>;
+  sacrificeGuardianUsedId?: string;
   supplyChanges: Partial<BaseSupplies>;
   orgMoraleDelta: number;
   xpBonus: number;
@@ -826,6 +828,8 @@ export function resolveDnd52ClashRound(params: {
   let xpBonus = 0;
   let affinityBonus = 0;
   let headlineRoll: DiceRollResult | undefined;
+  let sacrificeGuardianUsedId: string | undefined;
+  const partyBondBonuses = computePartyBondBonuses(campaign.codex.npcs);
 
   const targetId = clashAction?.targetEnemyId ?? nextClash.selectedTargetId;
   const target =
@@ -1075,12 +1079,22 @@ export function resolveDnd52ClashRound(params: {
     deltas.push({ kind: 'faction', label: `Apoio Tático: ${orgName}`, positive: true });
   } else if (kind === 'combo' && target) {
     nextClash.synergy = 0;
-    const dmg = rollDiceFormula(weapon.dice, true).total + weapon.damageBonus + pb * 2;
+    const partyBonuses = computePartyBondBonuses(campaign.codex.npcs);
+    const bondComboDmg = partyBonuses.comboDamageBonusDice
+      ? rollDiceFormula(partyBonuses.comboDamageBonusDice).total
+      : 0;
+    const dmg = rollDiceFormula(weapon.dice, true).total + weapon.damageBonus + pb * 2 + bondComboDmg;
     target.hp = Math.max(0, target.hp - dmg);
     target.conditions = [...new Set([...(target.conditions ?? []), 'stunned' as DndConditionId])];
     target.channeling = false;
     if (!isSolo) affinityBonus += 4;
-    logs.push(makeLog(round, `⚡ GOLPE DECISIVO (Limit Break) em ${target.name}: −${dmg} PV e ATORDOADO!`, 'combo'));
+    logs.push(
+      makeLog(
+        round,
+        `⚡ GOLPE DECISIVO (Limit Break) em ${target.name}: −${dmg} PV${bondComboDmg > 0 ? ` (incl. +${bondComboDmg} Elo Inquebrável!)` : ''} e ATORDOADO!`,
+        'combo',
+      ),
+    );
   } else if (target) {
     // =======================================================================
     // STANDARD D&D 5.2 WEAPON ATTACK (+ Extra Attack, Nick, 8 Masteries, Feats, Sneak Attack!)
@@ -1316,7 +1330,15 @@ export function resolveDnd52ClashRound(params: {
   // If Fighter Action Surge was active, consume it and keep turn open (skip allies/enemies this click!)
   if (nextClash.actionSurgeActive && kind !== 'death_save' && nextClash.enemies.some((e) => e.hp > 0)) {
     nextClash.actionSurgeActive = false;
-    nextClash.roundLog = [...nextClash.roundLog, ...logs].slice(-24);
+    if (partyBondBonuses.synergyMult > 1 && nextClash.synergy > params.clash.synergy) {
+    const extraSyn = Math.max(
+      1,
+      Math.round((nextClash.synergy - params.clash.synergy) * (partyBondBonuses.synergyMult - 1)),
+    );
+    nextClash.synergy = clamp(nextClash.synergy + extraSyn, 0, 100);
+  }
+
+  nextClash.roundLog = [...nextClash.roundLog, ...logs].slice(-24);
     return {
       nextClash,
       nextPlayer,
@@ -1415,6 +1437,7 @@ export function resolveDnd52ClashRound(params: {
         rollMode: nextClash.dodgeActive && saveAbility === 'dex' ? 'advantage' : 'normal',
         advantageSource: nextClash.dodgeActive && saveAbility === 'dex' ? 'Esquivar' : undefined,
         difficulty: campaign.difficulty,
+        partyNpcs: campaign.codex.npcs,
       });
       const finalHeroDmg = saveRoll.outcome === 'success' ? Math.max(1, Math.floor(rawDmg / 2)) : rawDmg;
       const applied = applyDndDamageWithTempHp(nextPlayer.vigor, curDnd.tempHp, finalHeroDmg);
@@ -1600,6 +1623,31 @@ export function resolveDnd52ClashRound(params: {
       );
     }
 
+    // Bond Rank 5 — Escudo de Sacrifício (1x/Long Rest: companion intercepts fatal blow!)
+    if (
+      nextPlayer.vigor === 0 &&
+      !sacrificeGuardianUsedId &&
+      partyBondBonuses.sacrificeGuardian
+    ) {
+      const guardian = partyBondBonuses.sacrificeGuardian;
+      const interceptTempHp = Math.max(4, (guardian.level ?? 1) + pb);
+      nextPlayer.vigor = 1;
+      nextPlayer.dnd!.tempHp = applyDndTempHpGain(nextPlayer.dnd!.tempHp, interceptTempHp);
+      sacrificeGuardianUsedId = guardian.id;
+      logs.push(
+        makeLog(
+          round,
+          `🛡️ ESCUDO DE SACRIFÍCIO (Rank 5)! ${guardian.name} interceptou o golpe mortal por você (+${interceptTempHp} PV Temp)!`,
+          'combo',
+        ),
+      );
+      deltas.push({
+        kind: 'bond',
+        label: `🛡️ Escudo de Sacrifício: ${guardian.name}`,
+        positive: true,
+      });
+    }
+
     // Concentration CON Save if player took HP damage while concentrating!
     let concNote = '';
     if (applied.hpLost > 0 && nextPlayer.dnd!.concentrationSpellId) {
@@ -1607,6 +1655,7 @@ export function resolveDnd52ClashRound(params: {
       const cRoll = resolveDndSavingThrow(nextPlayer, 'con', concDc, 'Concentração', {
         rollMode: nextPlayer.dnd!.featIds.includes('war_focus') ? 'advantage' : 'normal',
         difficulty: campaign.difficulty,
+        partyNpcs: campaign.codex.npcs,
       });
       if (cRoll.outcome !== 'success') {
         const lostSpell = getThemedSpellLabel(nextPlayer.dnd!.concentrationSpellId, theme);
@@ -1644,6 +1693,7 @@ export function resolveDnd52ClashRound(params: {
         rollMode: nextClash.dodgeActive ? 'advantage' : 'normal',
         advantageSource: nextClash.dodgeActive ? 'Esquivar' : undefined,
         difficulty: campaign.difficulty,
+        partyNpcs: campaign.codex.npcs,
       });
       const rawLegDmg = Math.max(
         2,
@@ -1778,6 +1828,14 @@ export function resolveDnd52ClashRound(params: {
     }
   }
 
+  if (partyBondBonuses.synergyMult > 1 && nextClash.synergy > params.clash.synergy) {
+    const extraSyn = Math.max(
+      1,
+      Math.round((nextClash.synergy - params.clash.synergy) * (partyBondBonuses.synergyMult - 1)),
+    );
+    nextClash.synergy = clamp(nextClash.synergy + extraSyn, 0, 100);
+  }
+
   nextClash.roundLog = [...nextClash.roundLog, ...logs].slice(-24);
 
   const promptDigest = [
@@ -1798,6 +1856,7 @@ export function resolveDnd52ClashRound(params: {
       vigor: a.vigor,
       downed: Boolean(a.downed),
     })),
+    sacrificeGuardianUsedId,
     supplyChanges,
     orgMoraleDelta,
     xpBonus,

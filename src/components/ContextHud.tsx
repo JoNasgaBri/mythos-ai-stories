@@ -52,6 +52,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
+import {
+  BOND_RANK_META,
+  computeBondRank,
+  computePartyBondBonuses,
+  inferEffectiveRomanceStatus,
+  ROMANCE_STATUS_META,
+} from '../engine/bondSystem';
 import { resolveFactionHierarchy } from '../engine/orgSystem';
 import {
   DND_BACKGROUNDS,
@@ -265,9 +272,14 @@ export function ContextHud({
   const paceMeta = STORY_PACE_OPTIONS.find((p) => p.id === world.storyPace);
   const maxInsp = getMaxInspirationForRuleset(campaign.ruleset);
   const acInfo = isDnd ? computeArmorClass(player) : null;
-  const initBonus = isDnd ? computeInitiativeBonus(player, campaign.difficulty) : 0;
+  const initBonus = isDnd
+    ? computeInitiativeBonus(player, campaign.difficulty, codex.npcs)
+    : 0;
   const speedFeet = isDnd ? computeSpeedFeet(player) : 30;
-  const passivePerception = isDnd ? computePassiveScore(player, 'perception', campaign.difficulty) : 10;
+  const passivePerception = isDnd
+    ? computePassiveScore(player, 'perception', campaign.difficulty, codex.npcs)
+    : 10;
+  const partyBondBonuses = computePartyBondBonuses(codex.npcs);
   const spellcastingInfo = isDnd ? computeSpellcastingInfo(player, campaign.difficulty) : null;
   const hasPendingLevelChoices = Boolean(
     isDnd &&
@@ -622,7 +634,9 @@ export function ContextHud({
                   const gearAdd = gearBonuses[key] ?? 0;
                   const tier = getAttributeTierMeta(effScore);
                   const saveProf = Boolean(isDnd && dnd?.savingThrowProficiencies.includes(key));
-                  const saveMod = isDnd ? computeSavingThrowModifier(player, key, campaign.difficulty) : mod;
+                  const saveMod = isDnd
+                    ? computeSavingThrowModifier(player, key, campaign.difficulty, codex.npcs)
+                    : mod;
                   const canSpend =
                     player.attributePoints > 0 &&
                     baseScore < NATURAL_ATTRIBUTE_CAP &&
@@ -956,68 +970,110 @@ export function ContextHud({
                   para ganhar Vantagem (2× d20) nos testes!
                 </p>
               ) : (
-                <div className="space-y-1.5">
-                  {partyMembers.map((member) => {
-                    const attrShort =
-                      ATTRIBUTE_META[member.assistAttribute ?? 'wis'].short[language];
-                    const rel =
-                      RELATIONSHIP_META[member.relationship ?? 'friend'] ??
-                      RELATIONSHIP_META.friend;
-                    return (
-                      <div
-                        key={member.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 transition hover:border-[#f472b6]/50"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onOpenRelationships?.(member.id)}
-                          title="Abrir Ficha Completa deste Companheiro"
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                <div className="space-y-2">
+                  {partyBondBonuses.activePerkLabels.length > 0 ? (
+                    <div className="flex flex-wrap gap-1 rounded-lg border border-[#f59e0b]/30 bg-[#f59e0b]/8 px-2 py-1.5">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-[#fbbf24]">
+                        Sinergia do Grupo:
+                      </span>
+                      {partyBondBonuses.activePerkLabels.map((lbl, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--text-primary)]"
                         >
-                          {member.portraitUrl ? (
-                            <img
-                              src={member.portraitUrl}
-                              alt={member.name}
-                              className="h-7 w-7 shrink-0 rounded-lg border border-[var(--border-strong)] object-cover"
-                            />
-                          ) : (
-                            <span className="font-display flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[10px] font-bold text-[var(--accent)]">
-                              {member.name.slice(0, 2).toUpperCase()}
-                            </span>
-                          )}
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                                {member.name}
-                              </span>
-                              {isDnd && member.vigor !== undefined && member.maxVigor !== undefined ? (
-                                <span className="font-mono-tech text-[9px] text-[var(--success)]">
-                                  {member.vigor}/{member.maxVigor} PV
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
-                              <span className="font-mono-tech font-semibold text-[var(--success)]">
-                                Vant. {attrShort}
-                              </span>
-                              <span>·</span>
-                              <span style={{ color: rel.color }}>{rel.label}</span>
-                            </div>
-                          </div>
-                        </button>
-                        {onTogglePartyMember && !isEnded ? (
+                          {lbl}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="space-y-1.5">
+                    {partyMembers.map((member) => {
+                      const attrShort =
+                        ATTRIBUTE_META[member.assistAttribute ?? 'wis'].short[language];
+                      const rel =
+                        RELATIONSHIP_META[member.relationship ?? 'friend'] ??
+                        RELATIONSHIP_META.friend;
+                      const rank = computeBondRank(member);
+                      const rankMeta = BOND_RANK_META[rank];
+                      const rom = inferEffectiveRomanceStatus(member);
+                      return (
+                        <div
+                          key={member.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 transition hover:border-[#f472b6]/50"
+                        >
                           <button
                             type="button"
-                            onClick={() => onTogglePartyMember(member.id)}
-                            title="Remover do grupo"
-                            className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--danger)]"
+                            onClick={() => onOpenRelationships?.(member.id)}
+                            title={`${rankMeta.title} (${rankMeta.perkTitle}): ${rankMeta.perkSummary}`}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
                           >
-                            <UserMinus className="h-3 w-3" />
+                            {member.portraitUrl ? (
+                              <img
+                                src={member.portraitUrl}
+                                alt={member.name}
+                                className="h-7 w-7 shrink-0 rounded-lg border border-[var(--border-strong)] object-cover"
+                              />
+                            ) : (
+                              <span className="font-display flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[10px] font-bold text-[var(--accent)]">
+                                {member.name.slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1">
+                                <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                                  {member.name}
+                                </span>
+                                <span
+                                  className="font-mono-tech shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
+                                  style={{ color: rankMeta.color, backgroundColor: rankMeta.bg }}
+                                >
+                                  R{rank}
+                                </span>
+                                {member.wantsCampTalk ? (
+                                  <span
+                                    title="Quer conversar na pausa/fogueira"
+                                    className="font-mono-tech shrink-0 rounded bg-[#f59e0b]/20 px-1 text-[9px] font-extrabold text-[#fbbf24]"
+                                  >
+                                    !
+                                  </span>
+                                ) : null}
+                                {isDnd && member.vigor !== undefined && member.maxVigor !== undefined ? (
+                                  <span className="font-mono-tech text-[9px] text-[var(--success)]">
+                                    {member.vigor}/{member.maxVigor} PV
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                                <span className="font-mono-tech font-semibold text-[var(--success)]">
+                                  Vant. {attrShort}
+                                </span>
+                                <span>·</span>
+                                <span style={{ color: rel.color }}>{rel.label}</span>
+                                {rom !== 'none' && rom !== 'broken' ? (
+                                  <>
+                                    <span>·</span>
+                                    <span style={{ color: ROMANCE_STATUS_META[rom].color }}>
+                                      ♥ {ROMANCE_STATUS_META[rom].label}
+                                    </span>
+                                  </>
+                                ) : null}
+                              </div>
+                            </div>
+                          </button>
+                          {onTogglePartyMember && !isEnded ? (
+                            <button
+                              type="button"
+                              onClick={() => onTogglePartyMember(member.id)}
+                              title="Remover do grupo"
+                              className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--danger)]"
+                            >
+                              <UserMinus className="h-3 w-3" />
                           </button>
                         ) : null}
                       </div>
                     );
                   })}
+                  </div>
                 </div>
               )}
             </div>
@@ -1880,6 +1936,18 @@ export function ContextHud({
                                     <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
                                       {npc.name}
                                     </span>
+                                    {(() => {
+                                      const rk = computeBondRank(npc);
+                                      const rkMeta = BOND_RANK_META[rk];
+                                      return (
+                                        <span
+                                          className="font-mono-tech shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
+                                          style={{ color: rkMeta.color, backgroundColor: rkMeta.bg }}
+                                        >
+                                          R{rk}
+                                        </span>
+                                      );
+                                    })()}
                                     {npc.inParty ? (
                                       <span className="rounded bg-[var(--success)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--success)]">
                                         GRUPO

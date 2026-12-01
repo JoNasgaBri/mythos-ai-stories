@@ -48,6 +48,7 @@ import {
   MAX_LEVEL,
   xpRequiredForLevel,
 } from './rpgSystem.js';
+import { computePartyBondBonuses } from './bondSystem.js';
 
 export interface DifficultyBalanceRule {
   id: DifficultyId;
@@ -901,14 +902,18 @@ export function computePassiveScore(
   player: PlayerState,
   skillId: DndSkillId,
   difficulty?: DifficultyId,
+  partyNpcs?: NpcRecord[],
 ): number {
-  return 10 + computeSkillModifier(player, skillId, difficulty);
+  const perceptionBond =
+    skillId === 'perception' ? computePartyBondBonuses(partyNpcs).passivePerceptionBonus : 0;
+  return 10 + computeSkillModifier(player, skillId, difficulty) + perceptionBond;
 }
 
 export function computeSavingThrowModifier(
   player: PlayerState,
   attr: AttributeId,
   difficulty?: DifficultyId,
+  partyNpcs?: NpcRecord[],
 ): number {
   const attrs = getEffectiveAttributes(player);
   const mod = getAttributeModifier(attrs[attr]);
@@ -920,19 +925,21 @@ export function computeSavingThrowModifier(
     dnd?.classId === 'paladin' && player.level >= 6
       ? Math.max(1, getAttributeModifier(attrs.cha))
       : 0;
+  const bondSaveBonus = computePartyBondBonuses(partyNpcs).saveBonus;
   const exhaustionPenalty = (dnd?.exhaustion ?? 0) * 2;
-  return mod + (isProf ? pb : 0) + paladinAura - exhaustionPenalty;
+  return mod + (isProf ? pb : 0) + paladinAura + bondSaveBonus - exhaustionPenalty;
 }
 
 export function computeInitiativeBonus(
   player: PlayerState,
   difficulty?: DifficultyId,
+  partyNpcs?: NpcRecord[],
 ): number {
   const attrs = getEffectiveAttributes(player);
   const dexMod = getAttributeModifier(attrs.dex);
   const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   const dnd = player.dnd;
-  let bonus = dexMod;
+  let bonus = dexMod + computePartyBondBonuses(partyNpcs).initiativeBonus;
   if (dnd?.featIds.includes('alert')) bonus += pb;
   if (dnd?.classId === 'bard' && player.level >= 2 && !dnd.featIds.includes('alert')) {
     bonus += Math.floor(pb / 2);
@@ -1461,6 +1468,7 @@ export function applyDnd2024ShortRest(
   player: PlayerState,
   hitDiceToSpend: number,
   difficulty?: DifficultyId,
+  partyNpcs?: NpcRecord[],
 ): { nextPlayer: PlayerState; healedHp: number; rollSummary: string; rechargedNotes: string[] } {
   const dnd = player.dnd;
   if (!dnd) {
@@ -1542,6 +1550,11 @@ export function applyDnd2024ShortRest(
       rechargedNotes.push(`+${leaderTempHp} PV Temp (Líder Inspirador)`);
     }
   }
+  const bondShortTemp = computePartyBondBonuses(partyNpcs).shortRestTempHp;
+  if (bondShortTemp > 0) {
+    nextTempHp = Math.max(nextTempHp, bondShortTemp);
+    rechargedNotes.push(`+${bondShortTemp} PV Temp (Muralha Leal R3)`);
+  }
 
   const rollSummary =
     spend > 0
@@ -1582,6 +1595,7 @@ export function applyDnd2024LongRest(
   player: PlayerState,
   hasMedbayUpgrade: boolean,
   difficulty?: DifficultyId,
+  partyNpcs?: NpcRecord[],
 ): { nextPlayer: PlayerState; notes: string[] } {
   const dnd = player.dnd;
   if (!dnd) return { nextPlayer: player, notes: [] };
@@ -1606,6 +1620,11 @@ export function applyDnd2024LongRest(
   if (sp?.longRestInspiration && nextInspiration < 1) {
     nextInspiration = 1;
     notes.push('Inspiração Heroica (Humano)');
+  }
+  const bondBonuses = computePartyBondBonuses(partyNpcs);
+  if (bondBonuses.longRestInspiration && nextInspiration < 1) {
+    nextInspiration = 1;
+    notes.push('Inspiração Heroica (Elo Inquebrável R4)');
   }
 
   let nextTempHp = 0;

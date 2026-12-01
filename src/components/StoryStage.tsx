@@ -1094,6 +1094,8 @@ export function StoryStage({
                             computeSavingThrowModifier(
                               campaign.player,
                               campaign.pendingSavingThrow.ability,
+                              campaign.difficulty,
+                              campaign.codex.npcs,
                             ),
                           )}
                         </strong>

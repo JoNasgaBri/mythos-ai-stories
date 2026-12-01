@@ -24,6 +24,16 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BOND_RANK_META,
+  computeBondRank,
+  derivePeerRelations,
+  getNextBondRankInfo,
+  inferEffectiveRomanceStatus,
+  resolveBondPassive,
+  resolveCompanionPersonalArc,
+  ROMANCE_STATUS_META,
+} from '../engine/bondSystem';
+import {
   computeNpcCombatProfile,
   getXpDeltaForRuleset,
   isDndRuleset,
@@ -42,12 +52,15 @@ import {
 } from '../engine/rpgSystem';
 import type {
   AttributeId,
+  BondRank,
   Campaign,
+  CampInteractionKind,
   CharacterAttributes,
   InventoryItem,
   LanguageId,
   NpcRecord,
   RelationshipTier,
+  RomanceStatus,
 } from '../types/game';
 
 interface RelationshipsModalProps {
@@ -63,6 +76,13 @@ interface RelationshipsModalProps {
   onGiftItemToNpc: (npcId: string, itemId: string) => void;
   onTalkToNpc: (npc: NpcRecord) => void;
   onSpendQualityTime: (npc: NpcRecord) => void;
+  onBondInteraction?: (
+    npcId: string,
+    kind: CampInteractionKind,
+    options?: { narrate?: boolean },
+  ) => void;
+  onSetRomanceStatus?: (npcId: string, status: RomanceStatus) => void;
+  onAdvancePersonalArc?: (npcId: string) => void;
   onSpendCompanionAttributePoint?: (npcId: string, attr: AttributeId) => void;
   onAwardCompanionXp?: (npcId: string, amount: number) => void;
   onSyncCompanionLevel?: (npcId: string) => void;
@@ -94,6 +114,9 @@ export function RelationshipsModal({
   onGiftItemToNpc,
   onTalkToNpc,
   onSpendQualityTime,
+  onBondInteraction,
+  onSetRomanceStatus,
+  onAdvancePersonalArc,
   onSpendCompanionAttributePoint,
   onAwardCompanionXp,
   onSyncCompanionLevel,
@@ -231,6 +254,8 @@ export function RelationshipsModal({
     const rel =
       RELATIONSHIP_META[npc.relationship ?? 'stranger'] ??
       RELATIONSHIP_META.stranger;
+    const rank = computeBondRank(npc);
+    const rankMeta = BOND_RANK_META[rank];
     const attrShort =
       ATTRIBUTE_META[npc.assistAttribute ?? 'wis'].short[language];
     return (
@@ -261,15 +286,33 @@ export function RelationshipsModal({
         )}
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-1">
-            <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
-              {npc.name}
-            </span>
-            <span
-              className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold"
-              style={{ color: rel.color, backgroundColor: rel.bg }}
-            >
-              {rel.label}
-            </span>
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                {npc.name}
+              </span>
+              {npc.wantsCampTalk ? (
+                <span
+                  title="Quer conversar na pausa/fogueira"
+                  className="font-mono-tech shrink-0 rounded bg-[#f59e0b]/20 px-1 text-[9px] font-extrabold text-[#fbbf24]"
+                >
+                  !
+                </span>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <span
+                className="font-mono-tech rounded px-1 py-0.5 text-[9px] font-bold"
+                style={{ color: rankMeta.color, backgroundColor: rankMeta.bg }}
+              >
+                R{rank}
+              </span>
+              <span
+                className="rounded px-1.5 py-0.5 text-[9px] font-semibold"
+                style={{ color: rel.color, backgroundColor: rel.bg }}
+              >
+                {rel.label}
+              </span>
+            </div>
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
             <span className="truncate">{npc.role}</span>
@@ -361,163 +404,252 @@ export function RelationshipsModal({
             </p>
           </div>
         ) : viewMode === 'web' ? (
-          /* INTERACTIVE SVG RELATIONSHIP WEB */
-          <div className="relative flex flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
-            <svg
-              viewBox="0 0 800 440"
-              className="flex-1"
-              role="img"
-              aria-label="Teia interativa de vínculos e relacionamentos"
-            >
-              <defs>
-                <radialGradient id="bondGlow" cx="50%" cy="50%" r="55%">
-                  <stop offset="0%" stopColor="#f472b6" stopOpacity="0.14" />
-                  <stop offset="100%" stopColor="var(--bg-canvas)" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-              <rect width="800" height="440" fill="url(#bondGlow)" />
+          /* INTERACTIVE SVG RELATIONSHIP WEB (HERO + NPC-TO-NPC PEER RELATIONS) */
+          (() => {
+            const webNpcs = sortedNpcs.slice(0, 12);
+            const nodePositions = new Map<string, { x: number; y: number }>();
+            webNpcs.forEach((npc, idx) => {
+              const count = Math.max(1, webNpcs.length);
+              const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
+              const isClose =
+                npc.inParty ||
+                npc.relationship === 'romance' ||
+                npc.relationship === 'partner' ||
+                npc.relationship === 'close';
+              const rx = isClose ? 135 : 225;
+              const ry = isClose ? 110 : 168;
+              nodePositions.set(npc.id, {
+                x: Math.round(400 + Math.cos(angle) * rx),
+                y: Math.round(220 + Math.sin(angle) * ry),
+              });
+            });
+            const peerEdges = derivePeerRelations(webNpcs);
 
-              {/* Concentric affinity rings */}
-              <circle
-                cx="400"
-                cy="220"
-                r="115"
-                fill="none"
-                stroke="#f472b6"
-                strokeOpacity="0.2"
-                strokeDasharray="4 4"
-              />
-              <circle
-                cx="400"
-                cy="220"
-                r="185"
-                fill="none"
-                stroke="var(--border-strong)"
-                strokeOpacity="0.25"
-                strokeDasharray="6 6"
-              />
+            return (
+              <div className="relative flex flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+                <svg
+                  viewBox="0 0 800 440"
+                  className="flex-1"
+                  role="img"
+                  aria-label="Teia interativa de vínculos e relacionamentos"
+                >
+                  <defs>
+                    <radialGradient id="bondGlow" cx="50%" cy="50%" r="55%">
+                      <stop offset="0%" stopColor="#f472b6" stopOpacity="0.14" />
+                      <stop offset="100%" stopColor="var(--bg-canvas)" stopOpacity="0" />
+                    </radialGradient>
+                  </defs>
+                  <rect width="800" height="440" fill="url(#bondGlow)" />
 
-              {/* Edges & NPC Nodes */}
-              {sortedNpcs.slice(0, 12).map((npc, idx) => {
-                const count = Math.min(sortedNpcs.length, 12);
-                const angle = (idx / Math.max(1, count)) * Math.PI * 2 - Math.PI / 2;
-                const isClose =
-                  npc.inParty ||
-                  npc.relationship === 'romance' ||
-                  npc.relationship === 'partner' ||
-                  npc.relationship === 'close';
-                const rx = isClose ? 135 : 225;
-                const ry = isClose ? 110 : 168;
-                const x = Math.round(400 + Math.cos(angle) * rx);
-                const y = Math.round(220 + Math.sin(angle) * ry);
-                const rel =
-                  RELATIONSHIP_META[npc.relationship ?? 'stranger'] ??
-                  RELATIONSHIP_META.stranger;
-                const isHostile =
-                  npc.relationship === 'enemy' || npc.relationship === 'rival';
+                  {/* Concentric affinity rings */}
+                  <circle
+                    cx="400"
+                    cy="220"
+                    r="115"
+                    fill="none"
+                    stroke="#f472b6"
+                    strokeOpacity="0.2"
+                    strokeDasharray="4 4"
+                  />
+                  <circle
+                    cx="400"
+                    cy="220"
+                    r="185"
+                    fill="none"
+                    stroke="var(--border-strong)"
+                    strokeOpacity="0.25"
+                    strokeDasharray="6 6"
+                  />
 
-                return (
-                  <g key={npc.id}>
-                    <line
-                      x1="400"
-                      y1="220"
-                      x2={x}
-                      y2={y}
-                      stroke={rel.color}
-                      strokeWidth={npc.inParty ? '2.6' : '1.6'}
-                      strokeDasharray={isHostile ? '5 4' : 'none'}
-                      strokeOpacity="0.7"
+                  {/* NPC <-> NPC Peer Relation Edges */}
+                  {peerEdges.map((edge, idx) => {
+                    const pA = nodePositions.get(edge.sourceId);
+                    const pB = nodePositions.get(edge.targetId);
+                    if (!pA || !pB) return null;
+                    const mx = Math.round((pA.x + pB.x) / 2);
+                    const my = Math.round((pA.y + pB.y) / 2);
+                    return (
+                      <g key={`${edge.sourceId}_${edge.targetId}_${idx}`}>
+                        <line
+                          x1={pA.x}
+                          y1={pA.y}
+                          x2={pB.x}
+                          y2={pB.y}
+                          stroke={edge.color}
+                          strokeWidth={edge.tone === 'tension' || edge.tone === 'rival' ? '2' : '1.4'}
+                          strokeDasharray="4 3"
+                          strokeOpacity="0.58"
+                        />
+                        <rect
+                          x={mx - 36}
+                          y={my - 8}
+                          width="72"
+                          height="15"
+                          rx="5"
+                          fill="var(--bg-surface)"
+                          fillOpacity="0.88"
+                          stroke={edge.color}
+                          strokeOpacity="0.45"
+                        />
+                        <text
+                          x={mx}
+                          y={my + 2.5}
+                          textAnchor="middle"
+                          fill={edge.color}
+                          fontSize="8.5"
+                          fontWeight="600"
+                        >
+                          {edge.label.length > 13 ? `${edge.label.slice(0, 12)}…` : edge.label}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Hero <-> NPC Edges & NPC Nodes */}
+                  {webNpcs.map((npc) => {
+                    const pos = nodePositions.get(npc.id);
+                    if (!pos) return null;
+                    const { x, y } = pos;
+                    const rel =
+                      RELATIONSHIP_META[npc.relationship ?? 'stranger'] ??
+                      RELATIONSHIP_META.stranger;
+                    const rank = computeBondRank(npc);
+                    const rankMeta = BOND_RANK_META[rank];
+                    const isHostile =
+                      npc.relationship === 'enemy' || npc.relationship === 'rival';
+
+                    return (
+                      <g key={npc.id}>
+                        <line
+                          x1="400"
+                          y1="220"
+                          x2={x}
+                          y2={y}
+                          stroke={rel.color}
+                          strokeWidth={npc.inParty ? '2.6' : '1.6'}
+                          strokeDasharray={isHostile ? '5 4' : 'none'}
+                          strokeOpacity="0.7"
+                        />
+                        <g
+                          transform={`translate(${x}, ${y})`}
+                          onClick={() => {
+                            setSelectedId(npc.id);
+                            setViewMode('sheets');
+                          }}
+                          className="cursor-pointer"
+                        >
+                          <circle
+                            r={npc.inParty ? 22 : 17}
+                            fill="var(--bg-surface)"
+                            stroke={rel.color}
+                            strokeWidth={npc.inParty ? '3' : '2'}
+                          />
+                          <text
+                            textAnchor="middle"
+                            y="4"
+                            fill="var(--text-primary)"
+                            fontSize="11"
+                            fontWeight="700"
+                          >
+                            {npc.name.slice(0, 2).toUpperCase()}
+                          </text>
+                          {/* Rank Pill inside top-right corner of node */}
+                          <circle
+                            cx={npc.inParty ? 18 : 14}
+                            cy={npc.inParty ? -16 : -13}
+                            r="9"
+                            fill="var(--bg-surface)"
+                            stroke={rankMeta.color}
+                            strokeWidth="1.4"
+                          />
+                          <text
+                            x={npc.inParty ? 18 : 14}
+                            y={npc.inParty ? -13 : -10}
+                            textAnchor="middle"
+                            fill={rankMeta.color}
+                            fontSize="8"
+                            fontWeight="800"
+                          >
+                            R{rank}
+                          </text>
+                          <rect
+                            x="-58"
+                            y="24"
+                            width="116"
+                            height="20"
+                            rx="6"
+                            fill="var(--bg-surface)"
+                            stroke="var(--border-subtle)"
+                          />
+                          <text
+                            textAnchor="middle"
+                            y="37"
+                            fill="var(--text-primary)"
+                            fontSize="10"
+                            fontWeight="600"
+                          >
+                            {npc.name.length > 16
+                              ? `${npc.name.slice(0, 15)}…`
+                              : npc.name}
+                          </text>
+                          <text
+                            textAnchor="middle"
+                            y="-27"
+                            fill={rel.color}
+                            fontSize="9.5"
+                            fontWeight="700"
+                          >
+                            {rel.label} ({(npc.affinity ?? 0) >= 0 ? '+' : ''}
+                            {npc.affinity ?? 0})
+                          </text>
+                        </g>
+                      </g>
+                    );
+                  })}
+
+                  {/* Center Protagonist Hub */}
+                  <g transform="translate(400, 220)">
+                    <circle
+                      r="34"
+                      fill="var(--accent-soft)"
+                      stroke="var(--accent)"
+                      strokeWidth="3"
                     />
-                    <g
-                      transform={`translate(${x}, ${y})`}
-                      onClick={() => {
-                        setSelectedId(npc.id);
-                        setViewMode('sheets');
-                      }}
-                      className="cursor-pointer"
+                    <text
+                      textAnchor="middle"
+                      y="3"
+                      fill="var(--text-primary)"
+                      fontSize="11"
+                      fontWeight="700"
                     >
-                      <circle
-                        r={npc.inParty ? 22 : 17}
-                        fill="var(--bg-surface)"
-                        stroke={rel.color}
-                        strokeWidth={npc.inParty ? '3' : '2'}
-                      />
-                      <text
-                        textAnchor="middle"
-                        y="4"
-                        fill="var(--text-primary)"
-                        fontSize="11"
-                        fontWeight="700"
-                      >
-                        {npc.name.slice(0, 2).toUpperCase()}
-                      </text>
-                      <rect
-                        x="-58"
-                        y="24"
-                        width="116"
-                        height="20"
-                        rx="6"
-                        fill="var(--bg-surface)"
-                        stroke="var(--border-subtle)"
-                      />
-                      <text
-                        textAnchor="middle"
-                        y="37"
-                        fill="var(--text-primary)"
-                        fontSize="10"
-                        fontWeight="600"
-                      >
-                        {npc.name.length > 16
-                          ? `${npc.name.slice(0, 15)}…`
-                          : npc.name}
-                      </text>
-                      <text
-                        textAnchor="middle"
-                        y="-26"
-                        fill={rel.color}
-                        fontSize="9.5"
-                        fontWeight="700"
-                      >
-                        {rel.label} ({(npc.affinity ?? 0) >= 0 ? '+' : ''}
-                        {npc.affinity ?? 0})
-                      </text>
-                    </g>
+                      {campaign.player.name.slice(0, 10)}
+                    </text>
+                    <text
+                      textAnchor="middle"
+                      y="16"
+                      fill="var(--accent)"
+                      fontSize="9"
+                      fontWeight="600"
+                    >
+                      VOCÊ
+                    </text>
                   </g>
-                );
-              })}
-
-              {/* Center Protagonist Hub */}
-              <g transform="translate(400, 220)">
-                <circle
-                  r="34"
-                  fill="var(--accent-soft)"
-                  stroke="var(--accent)"
-                  strokeWidth="3"
-                />
-                <text
-                  textAnchor="middle"
-                  y="3"
-                  fill="var(--text-primary)"
-                  fontSize="11"
-                  fontWeight="700"
-                >
-                  {campaign.player.name.slice(0, 10)}
-                </text>
-                <text
-                  textAnchor="middle"
-                  y="16"
-                  fill="var(--accent)"
-                  fontSize="9"
-                  fontWeight="600"
-                >
-                  VOCÊ
-                </text>
-              </g>
-            </svg>
-            <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-2.5 text-center text-xs text-[var(--text-secondary)]">
-              Clique em qualquer pessoa na teia para abrir sua Ficha BG3 completa, atributos, altura, idade e ações de vínculo.
-            </div>
-          </div>
+                </svg>
+                <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-2.5 text-[11px] text-[var(--text-secondary)]">
+                  <span>Clique em um aliado para abrir a Ficha &amp; Elo R1–R5.</span>
+                  <span className="inline-flex items-center gap-1 text-[#22c55e]">
+                    ● Camaradagem NPC×NPC
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#f59e0b]">
+                    ● Atrito / Rivalidade
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#ec4899]">
+                    ● Ciúme / Triângulo
+                  </span>
+                </div>
+              </div>
+            );
+          })()
         ) : (
           /* FULL BG3 COMPANION SHEETS & RELATIONSHIPS SPLIT VIEW */
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden p-3.5 sm:p-5 md:grid-cols-12">
@@ -553,6 +685,16 @@ export function RelationshipsModal({
                   0,
                   Math.min(100, Math.round(((affinity + 100) / 200) * 100)),
                 );
+                const bondRank = computeBondRank(selectedNpc);
+                const rankMeta = BOND_RANK_META[bondRank];
+                const rankInfo = getNextBondRankInfo(selectedNpc);
+                const romanceStatus = inferEffectiveRomanceStatus(selectedNpc);
+                const romMeta = ROMANCE_STATUS_META[romanceStatus];
+                const bondPassive = resolveBondPassive(selectedNpc);
+                const personalArc = resolveCompanionPersonalArc(
+                  selectedNpc,
+                  campaign.world.primaryTheme,
+                );
                 const assistAttr = selectedNpc.assistAttribute ?? 'wis';
                 const attrs =
                   selectedNpc.attributes ?? defaultNpcAttributes(assistAttr);
@@ -560,6 +702,7 @@ export function RelationshipsModal({
                 const canDate =
                   selectedNpc.status === 'alive' &&
                   (affinity >= 30 ||
+                    romanceStatus !== 'none' ||
                     selectedNpc.relationship === 'romance' ||
                     selectedNpc.relationship === 'partner' ||
                     selectedNpc.relationship === 'close');
@@ -613,16 +756,30 @@ export function RelationshipsModal({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
-                              <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
                                   {selectedNpc.name}
                                 </h3>
+                                <span
+                                  className="font-mono-tech rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                                  style={{ color: rankMeta.color, backgroundColor: rankMeta.bg }}
+                                >
+                                  R{bondRank} · {rankMeta.title}
+                                </span>
                                 <span
                                   className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
                                   style={{ color: rel.color, backgroundColor: rel.bg }}
                                 >
                                   {rel.label}
                                 </span>
+                                {romanceStatus !== 'none' ? (
+                                  <span
+                                    className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    style={{ color: romMeta.color, backgroundColor: romMeta.bg }}
+                                  >
+                                    ♥ {romMeta.label}
+                                  </span>
+                                ) : null}
                                 {selectedNpc.inParty ? (
                                   <span className="rounded-full bg-[var(--success)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--success)]">
                                     NO GRUPO
@@ -1018,6 +1175,46 @@ export function RelationshipsModal({
                             <span>Conversar</span>
                           </button>
 
+                          {onBondInteraction ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onBondInteraction(selectedNpc.id, 'campfire_talk', { narrate: true });
+                                  onClose();
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb923c]/50 bg-[#fb923c]/12 px-3 py-2 text-xs font-semibold text-[#fb923c] transition hover:bg-[#fb923c]/20"
+                              >
+                                <Sparkles className="h-3.5 w-3.5" />
+                                <span>Fogueira</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onBondInteraction(selectedNpc.id, 'spar_train', { narrate: false })
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-[#60a5fa]/50 bg-[#60a5fa]/12 px-3 py-2 text-xs font-semibold text-[#60a5fa] transition hover:bg-[#60a5fa]/20"
+                              >
+                                <Sword className="h-3.5 w-3.5" />
+                                <span>Treino em Dupla (+120 XP)</span>
+                              </button>
+
+                              {affinity < 15 || selectedNpc.wantsCampTalk ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onBondInteraction(selectedNpc.id, 'resolve_tension', { narrate: false })
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#22c55e]/50 bg-[#22c55e]/12 px-3 py-2 text-xs font-semibold text-[#22c55e] transition hover:bg-[#22c55e]/20"
+                                >
+                                  <Shield className="h-3.5 w-3.5" />
+                                  <span>Resolver Tensão</span>
+                                </button>
+                              ) : null}
+                            </>
+                          ) : null}
+
                           {canDate ? (
                             <button
                               type="button"
@@ -1029,10 +1226,9 @@ export function RelationshipsModal({
                             >
                               <Heart className="h-3.5 w-3.5" />
                               <span>
-                                {selectedNpc.relationship === 'romance' ||
-                                selectedNpc.relationship === 'partner'
+                                {romanceStatus !== 'none' && romanceStatus !== 'broken'
                                   ? 'Momento a Dois ♥'
-                                  : 'Aprofundar Vínculo'}
+                                  : 'Romance ♥'}
                               </span>
                             </button>
                           ) : null}
@@ -1087,6 +1283,223 @@ export function RelationshipsModal({
                           </div>
                         </div>
                       ) : null}
+                    </div>
+
+                    {/* Dual-Axis Bond Rank (1-5) & Explicit Romance Selector */}
+                    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                            <Award className="h-3.5 w-3.5" style={{ color: rankMeta.color }} />
+                            <span>
+                              Elo de Lealdade · Rank {bondRank}/5 ({rankMeta.title})
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                            {rankInfo.nextRank
+                              ? `Próximo: R${rankInfo.nextRank} (${BOND_RANK_META[rankInfo.nextRank].title}) — ${rankInfo.blockerHint ?? 'Pronto'}`
+                              : 'Elo máximo alcançado — todas as vantagens desbloqueadas!'}
+                          </p>
+                        </div>
+                        <span
+                          className="font-mono-tech rounded-lg px-2 py-0.5 text-[11px] font-bold"
+                          style={{ color: rankMeta.color, backgroundColor: rankMeta.bg }}
+                        >
+                          {rankInfo.progressPct}%
+                        </span>
+                      </div>
+
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${rankInfo.progressPct}%`, backgroundColor: rankMeta.color }}
+                        />
+                      </div>
+
+                      {/* 5-Tier Perks Strip */}
+                      <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-5">
+                        {([1, 2, 3, 4, 5] as BondRank[]).map((rk) => {
+                          const meta = BOND_RANK_META[rk];
+                          const unlocked = rk <= bondRank;
+                          return (
+                            <div
+                              key={rk}
+                              className={`rounded-xl border p-2 transition ${
+                                unlocked
+                                  ? 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
+                                  : 'border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 opacity-60'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[10px] font-bold">
+                                <span style={{ color: unlocked ? meta.color : 'var(--text-muted)' }}>
+                                  R{rk}
+                                </span>
+                                <span className="text-[9px] text-[var(--text-muted)]">
+                                  {unlocked ? '✓' : `🔒 ${meta.minAffinity}+`}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[10px] font-semibold leading-tight text-[var(--text-primary)]">
+                                {meta.perkTitle}
+                              </div>
+                              <div className="mt-0.5 text-[9px] leading-snug text-[var(--text-muted)]">
+                                {meta.perkSummary}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Rank 3 Exclusive Bond Passive & Rank 5 Shield Status */}
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px]">
+                          <div className="flex items-center justify-between font-semibold text-[var(--text-primary)]">
+                            <span>Passiva Exclusiva (R3) · {bondPassive.name}</span>
+                            <span className="text-[9px] font-bold text-[var(--accent)]">
+                              {bondRank >= 3 ? 'ATIVA' : 'Rank 3'}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                            {bondRank >= 3
+                              ? bondPassive.description
+                              : `${bondPassive.description} (Desbloqueia em Rank 3 · Afinidade +50)`}
+                          </p>
+                        </div>
+
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px]">
+                          <div className="flex items-center justify-between font-semibold text-[var(--text-primary)]">
+                            <span>Escudo de Sacrifício (R5)</span>
+                            <span
+                              className={`text-[9px] font-bold ${
+                                bondRank < 5
+                                  ? 'text-[var(--text-muted)]'
+                                  : selectedNpc.sacrificeShieldUsed
+                                    ? 'text-[var(--warning)]'
+                                    : 'text-[var(--success)]'
+                              }`}
+                            >
+                              {bondRank < 5
+                                ? 'Rank 5'
+                                : selectedNpc.sacrificeShieldUsed
+                                  ? 'Usado hoje'
+                                  : 'Pronto'}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                            Intercepta um golpe fatal de 0 PV em combate, deixando você com 1 PV + Temp HP.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Explicit Romance Axis Selector */}
+                      {selectedNpc.status === 'alive' && !isEnded && onSetRomanceStatus ? (
+                        <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+                          <div className="mb-1.5 flex items-center justify-between text-[10px]">
+                            <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                              Eixo Romântico (independente da Amizade)
+                            </span>
+                            <span style={{ color: romMeta.color }} className="font-semibold">
+                              {romMeta.hint}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              ['none', 'flirt', 'dating', 'exclusive', 'open', 'broken'] as RomanceStatus[]
+                            ).map((st) => {
+                              const meta = ROMANCE_STATUS_META[st];
+                              const isActive = romanceStatus === st;
+                              return (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() => onSetRomanceStatus(selectedNpc.id, st)}
+                                  style={
+                                    isActive
+                                      ? { color: meta.color, backgroundColor: meta.bg, borderColor: meta.color }
+                                      : undefined
+                                  }
+                                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                    isActive
+                                      ? ''
+                                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                                  }`}
+                                >
+                                  {meta.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {/* 3-Act Personal Loyalty Arc */}
+                    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="h-3.5 w-3.5 text-[#a78bfa]" />
+                            <h4 className="text-xs font-bold text-[var(--text-primary)]">
+                              Arco Pessoal de Lealdade · {personalArc.title}
+                            </h4>
+                          </div>
+                          <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                            {bondRank >= 2 || personalArc.stage !== 'locked'
+                              ? personalArc.secretHint
+                              : 'Alcance Rank 2 (Afinidade +25) ou converse na fogueira para revelar o dilema pessoal deste aliado.'}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            personalArc.stage === 'completed'
+                              ? 'bg-[#22c55e]/15 text-[#22c55e]'
+                              : personalArc.stage === 'quest_active'
+                                ? 'bg-[#f59e0b]/15 text-[#f59e0b]'
+                                : personalArc.stage === 'secret_known'
+                                  ? 'bg-[#a78bfa]/15 text-[#a78bfa]'
+                                  : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {personalArc.stage === 'completed'
+                            ? 'Arco Concluído ✓'
+                            : personalArc.stage === 'quest_active'
+                              ? 'Missão Ativa'
+                              : personalArc.stage === 'secret_known'
+                                ? 'Segredo Descoberto'
+                                : 'Bloqueado (R2)'}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          Recompensa:{' '}
+                          <strong className="text-[var(--text-primary)]">
+                            {personalArc.rewardTrait ?? `Elo de ${selectedNpc.name}`}
+                          </strong>{' '}
+                          · +15 Afinidade · +200 XP · Desbloqueia Ranks 4–5
+                        </span>
+
+                        {selectedNpc.status === 'alive' && !isEnded && onAdvancePersonalArc ? (
+                          personalArc.stage === 'locked' || personalArc.stage === 'secret_known' ? (
+                            <button
+                              type="button"
+                              onClick={() => onAdvancePersonalArc(selectedNpc.id)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#a78bfa]/55 bg-[#a78bfa]/15 px-3 py-1.5 text-xs font-semibold text-[#c4b5fd] transition hover:bg-[#a78bfa]/25"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span>Iniciar Missão de Lealdade</span>
+                            </button>
+                          ) : personalArc.stage === 'quest_active' ? (
+                            <button
+                              type="button"
+                              onClick={() => onAdvancePersonalArc(selectedNpc.id)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#22c55e]/55 bg-[#22c55e]/15 px-3 py-1.5 text-xs font-semibold text-[#4ade80] transition hover:bg-[#22c55e]/25"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>Concluir Arco (+15 Afin. · +200 XP)</span>
+                            </button>
+                          ) : null
+                        ) : null}
+                      </div>
                     </div>
 
                     {/* Appearance, Personality & Notes */}

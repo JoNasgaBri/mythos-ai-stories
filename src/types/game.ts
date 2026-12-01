@@ -451,6 +451,45 @@ export interface NpcBondMemory {
   approved?: boolean;
 }
 
+export type BondRank = 1 | 2 | 3 | 4 | 5;
+
+export type RomanceStatus =
+  | 'none'
+  | 'flirt'
+  | 'dating'
+  | 'exclusive'
+  | 'open'
+  | 'broken';
+
+export type PersonalArcStage =
+  | 'locked'
+  | 'secret_known'
+  | 'quest_active'
+  | 'completed';
+
+export interface CompanionPersonalArc {
+  stage: PersonalArcStage;
+  title: string;
+  secretHint: string;
+  questId?: string;
+  questTitle?: string;
+  rewardTrait?: string;
+  completedTurn?: number;
+}
+
+export interface NpcPeerRelation {
+  targetNpcId: string;
+  tone: 'admire' | 'ally' | 'tension' | 'rival' | 'protective';
+  label: string;
+}
+
+export type CampInteractionKind =
+  | 'campfire_talk'
+  | 'spar_train'
+  | 'resolve_tension'
+  | 'romance_advance'
+  | 'loyalty_request';
+
 export interface NpcRecord {
   id: string;
   name: string;
@@ -459,6 +498,14 @@ export interface NpcRecord {
   status: NpcStatus;
   affinity?: number; // -100 to 100
   relationship?: RelationshipTier;
+  bondRank?: BondRank;
+  romanceStatus?: RomanceStatus;
+  personalArc?: CompanionPersonalArc;
+  bondPassiveLabel?: string;
+  sacrificeShieldUsed?: boolean;
+  wantsCampTalk?: boolean;
+  lastCampTalkTurn?: number;
+  peerRelations?: NpcPeerRelation[];
   inParty?: boolean;
   portraitUrl?: string;
   assistAttribute?: AttributeId;
@@ -942,6 +989,10 @@ export interface AiStateChanges {
     status?: NpcStatus;
     affinityDelta?: number;
     relationship?: RelationshipTier;
+    romanceStatus?: RomanceStatus;
+    secretHint?: string;
+    bondPassiveLabel?: string;
+    wantsCampTalk?: boolean;
     assistAttribute?: AttributeId;
     assistSpecialty?: string;
     age?: number;

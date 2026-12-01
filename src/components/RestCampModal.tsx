@@ -12,6 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import {
+  BOND_RANK_META,
+  CAMP_INTERACTION_META,
+  computeBondRank,
+  computePartyBondBonuses,
+  getCampfireTalkCandidates,
+} from '../engine/bondSystem';
 import { getDifficultyBalance, isDndRuleset } from '../engine/dnd52Rules';
 import {
   formatClockTime,
@@ -20,7 +27,7 @@ import {
   getProficiencyBonus,
   MAX_SHORT_RESTS_PER_DAY,
 } from '../engine/rpgSystem';
-import type { Campaign, WorldThemeId } from '../types/game';
+import type { Campaign, CampInteractionKind, WorldThemeId } from '../types/game';
 
 export type RestKind = 'short' | 'long';
 
@@ -34,6 +41,7 @@ export interface RestChoicePayload {
   kind: RestKind;
   focus: RestFocus;
   companionName?: string;
+  companionInteractionKind?: CampInteractionKind;
   skillName?: string;
   customNote?: string;
   narrateScene: boolean;
@@ -96,6 +104,8 @@ export function RestCampModal({
   const [kind, setKind] = useState<RestKind>('short');
   const [focus, setFocus] = useState<RestFocus>('quiet');
   const [companionName, setCompanionName] = useState('');
+  const [companionInteractionKind, setCompanionInteractionKind] =
+    useState<CampInteractionKind>('campfire_talk');
   const [skillName, setSkillName] = useState('');
   const [customNote, setCustomNote] = useState('');
   const [narrateScene, setNarrateScene] = useState(true);
@@ -120,6 +130,8 @@ export function RestCampModal({
     ...aliveNpcs.filter((n) => n.inParty),
     ...aliveNpcs.filter((n) => !n.inParty),
   ];
+  const campfireCandidates = getCampfireTalkCandidates(aliveNpcs, campaign.turnCount);
+  const partyBondBonuses = computePartyBondBonuses(campaign.codex.npcs);
   const skills = campaign.player.skillLevels ?? [];
 
   const recommendedHitDice =
@@ -134,7 +146,8 @@ export function RestCampModal({
     if (!open) return;
     setKind(shortRestsLeft !== null && shortRestsLeft <= 0 ? 'long' : 'short');
     setFocus('quiet');
-    setCompanionName(partyFirst[0]?.name ?? '');
+    setCompanionName(campfireCandidates[0]?.npc.name ?? partyFirst[0]?.name ?? '');
+    setCompanionInteractionKind(campfireCandidates[0]?.suggestedKind ?? 'campfire_talk');
     setSkillName(skills[0]?.name ?? '');
     setCustomNote('');
     setNarrateScene(true);
@@ -170,6 +183,8 @@ export function RestCampModal({
       kind,
       focus,
       companionName: focus === 'companion' ? companionName || undefined : undefined,
+      companionInteractionKind:
+        focus === 'companion' ? companionInteractionKind : undefined,
       skillName: focus === 'train' ? skillName || undefined : undefined,
       customNote: customNote.trim() || undefined,
       narrateScene,
@@ -311,7 +326,7 @@ export function RestCampModal({
               <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-secondary)]">
                 {isDnd ? (
                   <>
-                    <strong>100% PV</strong>, <strong>todos os Dados de Vida</strong>, Espaços de Magia, <strong>−1 Exaustão</strong>{hasMedbay ? ` e +${campaign.player.level + pb} PV Temp` : ''}.
+                    <strong>100% PV</strong>, <strong>todos os Dados de Vida</strong>, Espaços de Magia, <strong>−1 Exaustão</strong>{hasMedbay ? `, +${campaign.player.level + pb} PV Temp` : ''}{partyBondBonuses.longRestInspiration ? ' e +1 Inspiração Heroica (Elo R4+)' : ''}.
                   </>
                 ) : (
                   <>
@@ -362,6 +377,50 @@ export function RestCampModal({
             </div>
           ) : null}
 
+          {/* Campfire Alerts (! wantsCampTalk / Pending Arc / High Affinity) */}
+          {campfireCandidates.length > 0 ? (
+            <div className="rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/10 p-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-[#fbbf24]">
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span>Alerta de Fogueira (!) — Aliados querem conversar</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {campfireCandidates.map((cand) => {
+                  const rank = computeBondRank(cand.npc);
+                  const isChosen =
+                    focus === 'companion' && companionName === cand.npc.name;
+                  return (
+                    <button
+                      key={cand.npc.id}
+                      type="button"
+                      onClick={() => {
+                        setFocus('companion');
+                        setCompanionName(cand.npc.name);
+                        setCompanionInteractionKind(cand.suggestedKind);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                        isChosen
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'border-[#f59e0b]/40 bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[#fbbf24]'
+                      }`}
+                    >
+                      <span className="font-mono-tech rounded bg-[#f59e0b]/20 px-1 text-[9px] font-bold text-[#fbbf24]">
+                        !
+                      </span>
+                      <span className="font-semibold">{cand.npc.name}</span>
+                      <span className="font-mono-tech text-[9px] text-[var(--text-muted)]">
+                        R{rank}
+                      </span>
+                      <span className="text-[10px] text-[var(--text-secondary)]">
+                        · {cand.reason}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {/* Focus Picker */}
           <div>
             <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -392,7 +451,7 @@ export function RestCampModal({
                 }`}
               >
                 <Heart className="h-3.5 w-3.5 shrink-0 text-[#f472b6]" />
-                <span>Conversar com NPC</span>
+                <span>Vínculo com NPC</span>
               </button>
 
               <button
@@ -423,21 +482,74 @@ export function RestCampModal({
             </div>
 
             {focus === 'companion' && partyFirst.length > 0 ? (
-              <div className="mt-2.5">
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Com quem você quer conversar?
-                </label>
-                <select
-                  value={companionName}
-                  onChange={(e) => setCompanionName(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-                >
-                  {partyFirst.map((n) => (
-                    <option key={n.id} value={n.name}>
-                      {n.name} {n.inParty ? '(No Grupo)' : `(${n.role})`}
-                    </option>
-                  ))}
-                </select>
+              <div className="mt-2.5 space-y-2.5">
+                <div>
+                  <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Com quem você quer interagir?
+                  </label>
+                  <select
+                    value={companionName}
+                    onChange={(e) => setCompanionName(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                  >
+                    {partyFirst.map((n) => {
+                      const rk = computeBondRank(n);
+                      return (
+                        <option key={n.id} value={n.name}>
+                          {n.name} · R{rk} ({BOND_RANK_META[rk].title}) {n.inParty ? '· No Grupo' : ''}
+                          {n.wantsCampTalk ? ' · !' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Atividade de Vínculo na Pausa
+                  </label>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {(
+                      [
+                        'campfire_talk',
+                        'spar_train',
+                        'resolve_tension',
+                        'loyalty_request',
+                        'romance_advance',
+                      ] as CampInteractionKind[]
+                    ).map((k) => {
+                      const meta = CAMP_INTERACTION_META[k];
+                      const active = companionInteractionKind === k;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setCompanionInteractionKind(k)}
+                          className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <div
+                            className="flex items-center justify-between gap-1 text-[11px] font-semibold"
+                            style={{ color: meta.color }}
+                          >
+                            <span>{meta.label}</span>
+                            {k === 'spar_train' ? (
+                              <span className="font-mono-tech text-[9px] text-[var(--success)]">
+                                +120 XP
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="mt-0.5 text-[10px] leading-snug text-[var(--text-muted)]">
+                            {meta.hint}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             ) : null}
 

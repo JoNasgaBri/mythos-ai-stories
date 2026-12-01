@@ -76,6 +76,14 @@ import {
   computeSellPrice,
   enrichItemDefaults,
 } from './engine/itemSystem';
+import {
+  BOND_RANK_META,
+  CAMP_INTERACTION_META,
+  computeBondRank,
+  inferEffectiveRomanceStatus,
+  resolveCompanionPersonalArc,
+  ROMANCE_STATUS_META,
+} from './engine/bondSystem';
 import { DND_CLASSES, DND_FEATS } from './data/dnd52Catalog';
 import {
   detectOpposedNpc,
@@ -184,6 +192,7 @@ import type {
   Campaign,
   CampaignEpilogue,
   CampaignStatus,
+  CampInteractionKind,
   ChapterTransitionEvent,
   ClashActionPayload,
   ClashAllyDirective,
@@ -210,6 +219,7 @@ import type {
   OrgPolicies,
   OrgRecruitCandidate,
   PlayerState,
+  RomanceStatus,
   SaveSlot,
   StateDelta,
   StoryEntry,
@@ -2830,6 +2840,10 @@ export function App() {
       pending.ability,
       pending.dc,
       pending.reason,
+      {
+        difficulty: camp.difficulty,
+        partyNpcs: camp.codex.npcs,
+      },
     );
     if (settings.diceAnimations) {
       setActiveDiceRoll(saveRoll);
@@ -2862,6 +2876,8 @@ export function App() {
           const concDc = Math.max(10, Math.floor(applied.hpLost / 2));
           const cRoll = resolveDndSavingThrow(nextPlayer, 'con', concDc, 'Concentração', {
             rollMode: nextPlayer.dnd.featIds.includes('war_focus') ? 'advantage' : 'normal',
+            difficulty: camp.difficulty,
+            partyNpcs: camp.codex.npcs,
           });
           if (cRoll.outcome !== 'success') {
             nextPlayer.dnd.concentrationSpellId = null;
@@ -4024,8 +4040,8 @@ export function App() {
   };
 
   const handleSpendQualityTime = (npc: NpcRecord) => {
-    const isRomantic =
-      npc.relationship === 'romance' || npc.relationship === 'partner';
+    const rom = inferEffectiveRomanceStatus(npc);
+    const isRomantic = rom !== 'none' && rom !== 'broken';
     const actionPrompt = isRomantic
       ? `Passar um momento especial a sós com ${npc.name}, conversando com carinho, ouvindo seus pensamentos e fortalecendo nosso relacionamento.`
       : `Passar um tempo conversando em particular com ${npc.name} para conhecer melhor sua história, habilidades e fortalecer nosso vínculo.`;
@@ -4037,6 +4053,287 @@ export function App() {
       false,
       'cha',
     );
+  };
+
+  const handleBondInteraction = (
+    npcId: string,
+    kind: CampInteractionKind,
+    options?: { narrate?: boolean },
+  ) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const npc = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!npc) return;
+
+    const narrate = options?.narrate ?? true;
+    const arc = resolveCompanionPersonalArc(npc, camp.world.primaryTheme);
+    const prevRank = computeBondRank(npc);
+    const prevAff = npc.affinity ?? 0;
+
+    if (kind === 'spar_train') {
+      const nextAff = Math.min(100, prevAff + 5);
+      const xpRes = awardCompanionsXp(camp.codex.npcs, 120, {
+        ruleset: camp.ruleset,
+        difficulty: camp.difficulty,
+        targetNpcIds: [npcId],
+      });
+      const updatedNpcs = xpRes.nextNpcs.map((n) => {
+        if (n.id !== npcId) return n;
+        const draft: NpcRecord = {
+          ...n,
+          affinity: nextAff,
+          wantsCampTalk: false,
+          lastCampTalkTurn: camp.turnCount,
+          bondMemories: [
+            { turn: camp.turnCount, text: 'Treinou em dupla com você (+120 XP, +5 afinidade).', approved: true },
+            ...(n.bondMemories ?? []),
+          ].slice(0, 15),
+        };
+        return { ...draft, bondRank: computeBondRank(draft) };
+      });
+      persistActiveCampaign({
+        ...camp,
+        codex: { ...camp.codex, npcs: updatedNpcs },
+      });
+      if (xpRes.leveledUp.length > 0) {
+        const u = xpRes.leveledUp[0];
+        pushToast('level', `✨ ${u.name} subiu para Nível ${u.newLevel} no treino! (+${u.hpGain} PV)`);
+      } else {
+        pushToast('bond', `${npc.name}: Treino em dupla (+${xpRes.xpAwardedPerNpc} XP · +5 Afinidade)`);
+      }
+      return;
+    }
+
+    let affGain = 6;
+    let nextRomance = npc.romanceStatus;
+    let nextArc = { ...arc };
+    let nextQuests = camp.player.quests;
+    let memoryText = 'Conversou junto à fogueira sobre o passado e objetivos.';
+    let chatPrompt = `Sentar-se à fogueira com ${npc.name} em particular para ouvir sua história e fortalecer a confiança mútua.`;
+
+    if (kind === 'campfire_talk') {
+      affGain = 6;
+      if (nextArc.stage === 'locked') {
+        nextArc.stage = 'secret_known';
+      }
+      memoryText = `Conversa de fogueira (+6 afinidade). Segredo percebido: ${nextArc.secretHint}`;
+      chatPrompt = `Conversar em particular com ${npc.name} à beira da fogueira, abrindo espaço para confidências sobre ${nextArc.secretHint}`;
+    } else if (kind === 'resolve_tension') {
+      affGain = 10;
+      memoryText = 'Conversa franca que dissipou atritos antigos (+10 afinidade).';
+      chatPrompt = `Chamar ${npc.name} para uma conversa franca e respeitosa para resolver desentendimentos e reconstruir a confiança no grupo.`;
+    } else if (kind === 'loyalty_request') {
+      affGain = 5;
+      if (nextArc.stage === 'locked' || nextArc.stage === 'secret_known') {
+        const qId = nextArc.questId ?? `quest_bond_${npc.id}_${Date.now().toString(36)}`;
+        const qTitle = nextArc.questTitle ?? `Lealdade (${npc.name}): ${nextArc.title}`;
+        nextArc = { ...nextArc, stage: 'quest_active', questId: qId, questTitle: qTitle };
+        if (!nextQuests.some((q) => q.id === qId || q.title === qTitle)) {
+          nextQuests = [
+            {
+              id: qId,
+              title: qTitle,
+              description: `${nextArc.secretHint} Ajude ${npc.name} a resolver esta questão pessoal.`,
+              status: 'active',
+            },
+            ...nextQuests,
+          ];
+        }
+      }
+      memoryText = `Você se comprometeu com a Missão de Lealdade: "${nextArc.title}".`;
+      chatPrompt = `Procurar ${npc.name} para tratar do seu assunto pendente ("${nextArc.title}"): ${nextArc.secretHint}`;
+    } else if (kind === 'romance_advance') {
+      affGain = 8;
+      const curRom = inferEffectiveRomanceStatus(npc);
+      nextRomance =
+        curRom === 'none' || curRom === 'broken'
+          ? 'flirt'
+          : curRom === 'flirt'
+            ? 'dating'
+            : curRom;
+      memoryText = `Momento romântico compartilhado (${ROMANCE_STATUS_META[nextRomance].label}).`;
+      chatPrompt = `Compartilhar um momento íntimo e afetuoso a sós com ${npc.name}, expressando sentimentos verdadeiros (${ROMANCE_STATUS_META[nextRomance].label}).`;
+    }
+
+    const nextAff = Math.min(100, prevAff + affGain);
+    const updatedNpcs = camp.codex.npcs.map((n) => {
+      if (n.id !== npcId) return n;
+      const draft: NpcRecord = {
+        ...n,
+        affinity: nextAff,
+        romanceStatus: nextRomance ?? n.romanceStatus,
+        relationship:
+          nextRomance === 'dating'
+            ? ('romance' as const)
+            : nextRomance === 'exclusive' || nextRomance === 'open'
+              ? ('partner' as const)
+              : n.relationship,
+        personalArc: nextArc,
+        wantsCampTalk: false,
+        lastCampTalkTurn: camp.turnCount,
+        bondMemories: [
+          { turn: camp.turnCount, text: memoryText, approved: true },
+          ...(n.bondMemories ?? []),
+        ].slice(0, 15),
+      };
+      return { ...draft, bondRank: computeBondRank(draft) };
+    });
+
+    const updatedNpc = updatedNpcs.find((n) => n.id === npcId);
+    const nextRank = updatedNpc ? computeBondRank(updatedNpc) : prevRank;
+
+    persistActiveCampaign({
+      ...camp,
+      interactionId: undefined,
+      player: { ...camp.player, quests: nextQuests },
+      codex: { ...camp.codex, npcs: updatedNpcs },
+    });
+
+    pushToast(
+      'bond',
+      `${npc.name}: ${CAMP_INTERACTION_META[kind].short} (+${affGain} afinidade${nextRank > prevRank ? ` · Rank ${nextRank}!` : ''})`,
+    );
+
+    if (narrate) {
+      void handleSendAction(chatPrompt, 'diplomatic', 'safe', false, false, 'cha');
+    }
+  };
+
+  const handleSetRomanceStatus = (npcId: string, nextStatus: RomanceStatus) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const npc = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!npc) return;
+
+    const existingExclusive =
+      nextStatus === 'exclusive'
+        ? camp.codex.npcs.find(
+            (n) =>
+              n.id !== npcId &&
+              n.status === 'alive' &&
+              inferEffectiveRomanceStatus(n) === 'exclusive',
+          )
+        : undefined;
+
+    const nextNpcs = camp.codex.npcs.map((n) => {
+      if (n.id === npcId) {
+        const nextRel =
+          nextStatus === 'exclusive' || nextStatus === 'open'
+            ? ('partner' as const)
+            : nextStatus === 'dating' || nextStatus === 'flirt'
+              ? ('romance' as const)
+              : deriveRelationshipFromAffinity(n.affinity ?? 0);
+        const draft: NpcRecord = {
+          ...n,
+          romanceStatus: nextStatus,
+          relationship: nextRel,
+          bondMemories: [
+            {
+              turn: camp.turnCount,
+              text: `Status afetivo alterado para: ${ROMANCE_STATUS_META[nextStatus].label}.`,
+              approved: nextStatus !== 'broken',
+            },
+            ...(n.bondMemories ?? []),
+          ].slice(0, 15),
+        };
+        return { ...draft, bondRank: computeBondRank(draft) };
+      }
+      if (existingExclusive && n.id === existingExclusive.id) {
+        const jealousyAff = Math.max(-100, (n.affinity ?? 0) - 18);
+        return {
+          ...n,
+          romanceStatus: 'broken' as const,
+          relationship: 'rival' as const,
+          affinity: jealousyAff,
+          wantsCampTalk: true,
+          bondMemories: [
+            {
+              turn: camp.turnCount,
+              text: `Soube do seu compromisso exclusivo com ${npc.name} (−18 afinidade).`,
+              approved: false,
+            },
+            ...(n.bondMemories ?? []),
+          ].slice(0, 15),
+        };
+      }
+      return n;
+    });
+
+    persistActiveCampaign({
+      ...camp,
+      codex: { ...camp.codex, npcs: nextNpcs },
+    });
+    if (existingExclusive) {
+      pushToast(
+        'crisis',
+        `${npc.name}: ${ROMANCE_STATUS_META[nextStatus].label} · ${existingExclusive.name} reagiu com ciúmes (−18 afinidade)!`,
+      );
+    } else {
+      pushToast('bond', `${npc.name}: ${ROMANCE_STATUS_META[nextStatus].label}`);
+    }
+  };
+
+  const handleAdvancePersonalArc = (npcId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const npc = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!npc) return;
+
+    const arc = resolveCompanionPersonalArc(npc, camp.world.primaryTheme);
+    if (arc.stage === 'locked' || arc.stage === 'secret_known') {
+      handleBondInteraction(npcId, 'loyalty_request', { narrate: false });
+      return;
+    }
+    if (arc.stage === 'quest_active') {
+      const completedArc = {
+        ...arc,
+        stage: 'completed' as const,
+        completedTurn: camp.turnCount,
+      };
+      const nextAff = Math.min(100, (npc.affinity ?? 0) + 15);
+      const rewardTrait = arc.rewardTrait ?? `Elo de ${npc.name}`;
+      const xpRes = awardCompanionsXp(camp.codex.npcs, 200, {
+        ruleset: camp.ruleset,
+        difficulty: camp.difficulty,
+        targetNpcIds: [npcId],
+      });
+      const updatedNpcs = xpRes.nextNpcs.map((n) => {
+        if (n.id !== npcId) return n;
+        const traits = Array.from(new Set([...(n.traits ?? []), rewardTrait]));
+        const draft: NpcRecord = {
+          ...n,
+          affinity: nextAff,
+          personalArc: completedArc,
+          traits,
+          wantsCampTalk: false,
+          bondMemories: [
+            {
+              turn: camp.turnCount,
+              text: `Arco Pessoal concluído: "${arc.title}"! (+15 afinidade, traço "${rewardTrait}")`,
+              approved: true,
+            },
+            ...(n.bondMemories ?? []),
+          ].slice(0, 15),
+        };
+        return { ...draft, bondRank: computeBondRank(draft) };
+      });
+      const nextQuests = camp.player.quests.map((q) =>
+        (arc.questId && q.id === arc.questId) || (arc.questTitle && q.title === arc.questTitle)
+          ? { ...q, status: 'completed' as const }
+          : q,
+      );
+      const finalizedNpc = updatedNpcs.find((n) => n.id === npcId);
+      const rank = finalizedNpc ? computeBondRank(finalizedNpc) : 4;
+      persistActiveCampaign({
+        ...camp,
+        player: { ...camp.player, quests: nextQuests },
+        codex: { ...camp.codex, npcs: updatedNpcs },
+      });
+      pushToast(
+        'quest',
+        `🏆 Arco de ${npc.name} concluído! Rank ${rank} (${BOND_RANK_META[rank].title}) · +15 Afinidade`,
+      );
+    }
   };
 
   const handleFetchRumors = async () => {
@@ -5802,29 +6099,41 @@ export function App() {
       );
 
       let nextCodex = camp.codex;
-      if (resolution.allyVigorUpdates.length > 0) {
+      if (resolution.allyVigorUpdates.length > 0 || resolution.sacrificeGuardianUsedId) {
         const updateMap = new Map(resolution.allyVigorUpdates.map((u) => [u.npcId, u]));
         nextCodex = {
           ...camp.codex,
           npcs: camp.codex.npcs.map((n) => {
             const u = updateMap.get(n.id);
-            if (!u) return n;
+            const usedSacrifice = resolution.sacrificeGuardianUsedId === n.id;
+            if (!u && !usedSacrifice) return n;
             const nextAff =
-              resolution.affinityBonus > 0
+              u && resolution.affinityBonus > 0
                 ? Math.max(-100, Math.min(100, (n.affinity ?? 0) + resolution.affinityBonus))
                 : n.affinity;
-            return {
+            const updatedNpc = {
               ...n,
-              vigor: u.vigor,
+              vigor: u ? u.vigor : n.vigor,
               affinity: nextAff,
               relationship:
                 typeof nextAff === 'number'
                   ? deriveRelationshipFromAffinity(nextAff)
                   : n.relationship,
-              injuryNote: u.downed ? 'Ferido no confronto recente' : n.injuryNote,
+              injuryNote: u?.downed ? 'Ferido no confronto recente' : n.injuryNote,
+              sacrificeShieldUsed: usedSacrifice ? true : n.sacrificeShieldUsed,
+            };
+            return {
+              ...updatedNpc,
+              bondRank: computeBondRank(updatedNpc),
             };
           }),
         };
+        if (resolution.sacrificeGuardianUsedId) {
+          const guardian = nextCodex.npcs.find((n) => n.id === resolution.sacrificeGuardianUsedId);
+          if (guardian) {
+            pushToast('bond', `${guardian.name} ativou o Escudo de Sacrificio (R5) e salvou voce!`);
+          }
+        }
       }
       if (resolution.xpBonus > 0) {
         const allyXp = awardCompanionsXp(nextCodex.npcs, resolution.xpBonus, {
@@ -6458,6 +6767,7 @@ export function App() {
           camp.player,
           payload.hitDiceToSpend ?? 0,
           camp.difficulty,
+          camp.codex.npcs,
         );
         nextPlayer = {
           ...sr.nextPlayer,
@@ -6470,7 +6780,12 @@ export function App() {
           .filter(Boolean)
           .join(' · ') || 'Fôlego renovado (1h)';
       } else {
-        const lr = applyDnd2024LongRest(camp.player, hasMedbay, camp.difficulty);
+        const lr = applyDnd2024LongRest(
+          camp.player,
+          hasMedbay,
+          camp.difficulty,
+          camp.codex.npcs,
+        );
         nextPlayer = {
           ...lr.nextPlayer,
           tension: Math.max(0, camp.player.tension - tensionDrop),
@@ -6511,18 +6826,20 @@ export function App() {
       nextPlayer = trained.nextPlayer;
     }
 
-    // Long Rest restores living party NPCs to full HP & triggers daily org upkeep once!
+    // Long Rest restores living party NPCs to full HP, resets Rank 5 Sacrifice Shield & triggers daily org upkeep!
     let nextCodex = camp.codex;
     let nextOrg = camp.organization;
     let nextStronghold = camp.stronghold;
     if (!isShort) {
       nextCodex = {
         ...camp.codex,
-        npcs: camp.codex.npcs.map((n) =>
-          n.inParty && n.status === 'alive'
-            ? { ...n, vigor: n.maxVigor ?? n.vigor, injuryNote: undefined }
-            : n,
-        ),
+        npcs: camp.codex.npcs.map((n) => ({
+          ...n,
+          sacrificeShieldUsed: false,
+          ...(n.inParty && n.status === 'alive'
+            ? { vigor: n.maxVigor ?? n.vigor, injuryNote: undefined }
+            : {}),
+        })),
       };
       if (nextOrg && nextClock.day > (nextOrg.lastUpkeepDay ?? 1)) {
         const baseSupplies =
@@ -6548,6 +6865,110 @@ export function App() {
             amount: upkeep.nextCurrencyAmount,
           },
         };
+      }
+    }
+
+    // Companion Bond activity in Camp / Rest
+    let campBondNote = '';
+    if (payload.focus === 'companion' && payload.companionName) {
+      const targetNpc = nextCodex.npcs.find((n) => n.name === payload.companionName);
+      if (targetNpc) {
+        const bKind: CampInteractionKind = payload.companionInteractionKind ?? 'campfire_talk';
+        if (bKind === 'spar_train') {
+          const xpRes = awardCompanionsXp(nextCodex.npcs, 120, {
+            ruleset: camp.ruleset,
+            difficulty: camp.difficulty,
+            targetNpcIds: [targetNpc.id],
+          });
+          nextCodex = {
+            ...nextCodex,
+            npcs: xpRes.nextNpcs.map((n) => {
+              if (n.id !== targetNpc.id) return n;
+              const draft: NpcRecord = {
+                ...n,
+                affinity: Math.min(100, (n.affinity ?? 0) + 5),
+                wantsCampTalk: false,
+                lastCampTalkTurn: camp.turnCount,
+                bondMemories: [
+                  { turn: camp.turnCount, text: 'Treinou em dupla no acampamento (+120 XP, +5 afinidade).', approved: true },
+                  ...(n.bondMemories ?? []),
+                ].slice(0, 15),
+              };
+              return { ...draft, bondRank: computeBondRank(draft) };
+            }),
+          };
+          campBondNote = `${targetNpc.name}: Treino (+120 XP, +5 afin.)`;
+        } else {
+          const arc = resolveCompanionPersonalArc(targetNpc, camp.world.primaryTheme);
+          let affGain = bKind === 'resolve_tension' ? 10 : bKind === 'romance_advance' ? 8 : bKind === 'loyalty_request' ? 5 : 6;
+          let nextArc = { ...arc };
+          let nextRom = targetNpc.romanceStatus;
+          let memText = `Conversa na pausa sobre ${arc.secretHint}`;
+          if (bKind === 'campfire_talk' && nextArc.stage === 'locked') {
+            nextArc.stage = 'secret_known';
+          } else if (bKind === 'resolve_tension') {
+            memText = 'Conversa franca que dissolveu tensões antigas (+10 afinidade).';
+          } else if (bKind === 'loyalty_request') {
+            if (nextArc.stage === 'locked' || nextArc.stage === 'secret_known') {
+              const qId = nextArc.questId ?? `quest_bond_${targetNpc.id}_${Date.now().toString(36)}`;
+              const qTitle = nextArc.questTitle ?? `Lealdade (${targetNpc.name}): ${nextArc.title}`;
+              nextArc = { ...nextArc, stage: 'quest_active', questId: qId, questTitle: qTitle };
+              if (!nextPlayer.quests.some((q) => q.id === qId || q.title === qTitle)) {
+                nextPlayer = {
+                  ...nextPlayer,
+                  quests: [
+                    {
+                      id: qId,
+                      title: qTitle,
+                      description: `${nextArc.secretHint} Ajude ${targetNpc.name} a resolver esta questão pessoal.`,
+                      status: 'active',
+                    },
+                    ...nextPlayer.quests,
+                  ],
+                };
+              }
+            }
+            memText = `Compromisso com a Missão de Lealdade "${nextArc.title}".`;
+          } else if (bKind === 'romance_advance') {
+            const curRom = inferEffectiveRomanceStatus(targetNpc);
+            nextRom =
+              curRom === 'none' || curRom === 'broken'
+                ? 'flirt'
+                : curRom === 'flirt'
+                  ? 'dating'
+                  : curRom;
+            memText = `Momento romântico compartilhado (${ROMANCE_STATUS_META[nextRom].label}).`;
+          }
+          nextCodex = {
+            ...nextCodex,
+            npcs: nextCodex.npcs.map((n) => {
+              if (n.id !== targetNpc.id) return n;
+              const draft: NpcRecord = {
+                ...n,
+                affinity: Math.min(100, (n.affinity ?? 0) + affGain),
+                romanceStatus: nextRom ?? n.romanceStatus,
+                relationship:
+                  nextRom === 'dating'
+                    ? ('romance' as const)
+                    : nextRom === 'exclusive' || nextRom === 'open'
+                      ? ('partner' as const)
+                      : n.relationship,
+                personalArc: nextArc,
+                wantsCampTalk: false,
+                lastCampTalkTurn: camp.turnCount,
+                bondMemories: [
+                  { turn: camp.turnCount, text: memText, approved: true },
+                  ...(n.bondMemories ?? []),
+                ].slice(0, 15),
+              };
+              return { ...draft, bondRank: computeBondRank(draft) };
+            }),
+          };
+          campBondNote = `${targetNpc.name}: ${CAMP_INTERACTION_META[bKind].short} (+${affGain} afin.)`;
+        }
+        if (campBondNote) {
+          restSummaryBadge = `${restSummaryBadge} · ${campBondNote}`;
+        }
       }
     }
 
@@ -7170,6 +7591,9 @@ export function App() {
             onGiftItemToNpc={handleGiftItemToNpc}
             onTalkToNpc={(npc) => setQueuedSayNpc(npc)}
             onSpendQualityTime={handleSpendQualityTime}
+            onBondInteraction={handleBondInteraction}
+            onSetRomanceStatus={handleSetRomanceStatus}
+            onAdvancePersonalArc={handleAdvancePersonalArc}
             onSpendCompanionAttributePoint={handleSpendCompanionAttributePoint}
             onAwardCompanionXp={handleAwardManualCompanionXp}
             onSyncCompanionLevel={handleSyncCompanionLevel}

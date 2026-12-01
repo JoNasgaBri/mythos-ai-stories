@@ -23,6 +23,7 @@ import type {
   WorldThemeId,
 } from '../types/game';
 import { getAttributeModifier } from './rpgSystem';
+import { computeBondRank } from './bondSystem';
 
 export function getOrgRailLabelForTheme(theme: WorldThemeId): string {
   switch (theme) {
@@ -786,9 +787,10 @@ export function computeDivisionSummary(
     const levelFactor = Math.max(1, Math.floor((m.level ?? 1) / 3) + 1);
     const activityMult = duty === 'on_mission' ? 0.5 : 1;
     const rankMult = ORG_RANK_META[m.orgRank ?? 'member']?.divisionMult ?? 1;
+    const bondMult = computeBondRank(m) >= 3 ? 1.1 : 1;
     const leaderMult = hierarchy.divisionLeaders?.[div] === m.id ? 1.35 : 1;
     byDivision[div].power += Math.round(
-      (attrScore + levelFactor) * activityMult * rankMult * leaderMult,
+      (attrScore + levelFactor) * activityMult * rankMult * bondMult * leaderMult,
     );
   }
 
@@ -889,10 +891,11 @@ export function computeDivisionSummary(
     1,
     Math.round(activeMouths * 0.6 * rationMult * communityMult),
   );
-  const rawWages = members.reduce(
-    (sum, m) => sum + (getMemberDuty(m) === 'captured' ? 0 : Math.max(0, m.dailyWage ?? 0)),
-    0,
-  );
+  const rawWages = members.reduce((sum, m) => {
+    if (getMemberDuty(m) === 'captured') return sum;
+    const baseWage = Math.max(0, m.dailyWage ?? 0);
+    return sum + (computeBondRank(m) >= 3 ? Math.round(baseWage * 0.85) : baseWage);
+  }, 0);
   const dailyWagesTotal =
     hierarchy.structure === 'council' ? Math.round(rawWages * 0.9) : rawWages;
 

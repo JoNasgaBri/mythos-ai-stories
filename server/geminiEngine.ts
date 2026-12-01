@@ -1029,7 +1029,7 @@ function buildSystemInstruction(
         ].join('\n')
       : '',
     'SCENE BEATS & DIALOGUE BUBBLES (IMPORTANT): Always compose the scene inside the ordered "beats" array (and leave "narration" as "" to avoid duplicating text). Alternate atmospheric "narration" blocks (prose/descriptions/body language) with "dialogue" blocks whenever any character speaks aloud — put the exact character name in "speaker", an evocative 1-2 word "emotion" (e.g. "Sorrindo", "Sussurrando", "Séria"), and ONLY their spoken words in "text" (no outer quotes, no "ela diz:"). Whenever a character sends or receives a phone message, WhatsApp, SMS, radio call, email, or note, use kind="message" with "speaker" and "channel" (e.g. "WhatsApp", "SMS", "Rádio"). Never repeat a dialogue line inside a narration beat.',
-    'ACTIVE PARTY COMPANIONS & RELATIONSHIPS: If activeParty is non-empty, weave those companions naturally into the scene (their banter, advice, reactions, and teamwork) and emit companionReactions when the player makes a choice they care about. Whenever introducing or interacting closely with a party companion, romance partner, or recurring NPC whose sheet lacks details, populate their age, height, appearance, personality, currentMood, attributes (6 BG3 stats), skills, traits, likes, dislikes, and a concise bondMemory via stateChanges.upsertNpcs. Always honor any player-edited biometrics, height, age, appearance, or skills present in activeParty/knownNpcs without contradicting them.',
+    'ACTIVE PARTY COMPANIONS & RELATIONSHIPS: If activeParty is non-empty, weave those companions naturally into the scene (their banter, advice, reactions, and teamwork) and emit companionReactions when the player makes a choice they care about. Respect each companion’s bondRank (1-5), romanceStatus (none/flirt/dating/exclusive/open), and personalArc stage (locked/secret_known/quest_active/completed): never force romance on companions whose romanceStatus is "none", and weave hints of their personalArc secretHint naturally until resolved. Whenever introducing or interacting closely with a party companion, romance partner, or recurring NPC whose sheet lacks details, populate their age, height, appearance, personality, currentMood, attributes (6 BG3 stats), skills, traits, likes, dislikes, and a concise bondMemory via stateChanges.upsertNpcs. Always honor any player-edited biometrics, height, age, appearance, or skills present in activeParty/knownNpcs without contradicting them.',
     'PLAYER ORGANIZATION / GUILD / FACTION: If playerOrganization is present in state, treat it as a real living force in the world — weave its name, motto, members on duty/mission, outposts, morale, Heat (notoriety), treaties, and policies organically into dialogue, rumors, and consequences.',
     campaign.freeformMode && campaign.turnCount <= 3
       ? 'SESSION ZERO FREEFORM MODE: This story started as an open WebSim-style conversation with no rigid preset. Embrace whatever world, genre mix, era, or character the player describes, populate stateChanges.updateIdentity (name, age, occupation, worldTitle, worldEra, worldPremise), seed initial skillTraining, currencyLabel, items, and NPCs organically, and launch straight into an engaging scene with 4 rich choices!'
@@ -1194,6 +1194,12 @@ function buildCompactStateContext(campaign: Campaign): string {
           name: n.name,
           role: n.role,
           relationship: n.relationship ?? 'friend',
+          bondRank: n.bondRank ?? 1,
+          romanceStatus: n.romanceStatus ?? 'none',
+          personalArc: n.personalArc
+            ? { stage: n.personalArc.stage, title: n.personalArc.title, secretHint: n.personalArc.secretHint }
+            : null,
+          wantsCampTalk: Boolean(n.wantsCampTalk),
           affinity: n.affinity ?? 0,
           age: n.age ?? null,
           height: n.height ?? null,
