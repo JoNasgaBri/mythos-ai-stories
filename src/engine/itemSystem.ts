@@ -6,19 +6,23 @@ import type {
   InventoryItem,
   ItemCategory,
   ItemRarity,
+  LanguageId,
+  NpcRecord,
   PlayerState,
+  RulesetId,
   WorldThemeId,
 } from '../types/game';
+import { getEquipSlotLabel, getItemWarningLabel } from '../i18n/catalogLocalizers.js';
 import {
   computeArmorClass,
   computeMaxHpForRuleset,
+  computeNpcCombatProfile,
   getAverageDiceRoll,
   getEffectiveProficiencyBonus,
 } from './dnd52Rules.js';
 import {
   ATTRIBUTE_KEYS,
   ATTRIBUTE_META,
-  EQUIP_SLOT_LABEL,
   getAttributeModifier,
   getEffectiveAttributes,
   inferEquipSlotFromCategory,
@@ -324,6 +328,7 @@ export function compareItemWithEquipped(
   player: PlayerState,
   ruleset: 'dnd5e_2024' | 'mythos_legacy' = 'dnd5e_2024',
   difficulty?: DifficultyId,
+  lang: LanguageId = 'pt-BR',
 ): ItemComparisonResult {
   if (!item.equipSlot || item.equipped) {
     return {
@@ -387,7 +392,7 @@ export function compareItemWithEquipped(
     if (diff !== 0) {
       attributeDeltas.push({
         attr: key,
-        label: ATTRIBUTE_META[key].short['pt-BR'],
+        label: ATTRIBUTE_META[key].short[lang],
         delta: diff,
       });
     }
@@ -412,33 +417,34 @@ export function compareItemWithEquipped(
     avgDamageDelta = Math.round((nextInfo.avgDmg - curInfo.avgDmg) * 10) / 10;
   }
 
+  const wMsg = getItemWarningLabel(lang);
   const warnings: string[] = [];
   if (replacesItem) {
     warnings.push(
-      `Substitui ${replacesItem.name} (${EQUIP_SLOT_LABEL[item.equipSlot]})`,
+      wMsg.replaces(replacesItem.name, getEquipSlotLabel(item.equipSlot, lang)),
     );
   }
   if (offhandToUnequip) {
-    warnings.push(`Desequipa ${offhandToUnequip.name} (arma de duas mãos)`);
+    warnings.push(wMsg.unequipTwoHanded(offhandToUnequip.name));
   }
   if (twoHandToUnequip) {
-    warnings.push(`Desequipa ${twoHandToUnequip.name} (escudo requer 1 mão livre)`);
+    warnings.push(wMsg.unequipShieldNeedsHand(twoHandToUnequip.name));
   }
   if (nextAcInfo.stealthDisadvantage && !curAcInfo.stealthDisadvantage) {
-    warnings.push('Impõe Desvantagem em Furtividade');
+    warnings.push(wMsg.stealthDisadvantage());
   }
   if (nextAcInfo.lacksStrReq) {
-    warnings.push('FOR insuficiente (−3m deslocamento)');
+    warnings.push(wMsg.lacksStrReq());
   }
   if (nextAcInfo.nonProficientArmor && !curAcInfo.nonProficientArmor) {
-    warnings.push('Sem proficiência nesta armadura');
+    warnings.push(wMsg.nonProficientArmor());
   }
   if (ruleset === 'dnd5e_2024' && item.dndStats?.requiresAttunement) {
     const attunedExcludingReplaced = simulatedInventory.filter(
       (i) => i.equipped && i.dndStats?.requiresAttunement,
     ).length;
     if (attunedExcludingReplaced > 3) {
-      warnings.push('Excede o limite de 3 Sintonias mágicas!');
+      warnings.push(wMsg.exceedsAttunement());
     }
   }
 
@@ -457,6 +463,114 @@ export function compareItemWithEquipped(
     currentWeaponDice,
     nextWeaponDice,
     avgDamageDelta,
+    attributeDeltas,
+    warnings,
+  };
+}
+
+export function compareItemForNpc(
+  item: InventoryItem,
+  npc: NpcRecord,
+  playerName: string,
+  ruleset: RulesetId | undefined = 'dnd5e_2024',
+  difficulty?: DifficultyId,
+  lang: LanguageId = 'pt-BR',
+): ItemComparisonResult {
+  const curProf = computeNpcCombatProfile(npc, ruleset, difficulty);
+  if (!item.equipSlot) {
+    return {
+      canCompare: false,
+      currentAc: curProf.ac,
+      nextAc: curProf.ac,
+      deltaAc: 0,
+      currentMaxHp: curProf.maxHp,
+      nextMaxHp: curProf.maxHp,
+      deltaHp: 0,
+      attributeDeltas: [],
+      warnings: [],
+    };
+  }
+
+  const currentGear = npc.equippedItems ?? [];
+  const equippingTwoHanded =
+    item.equipSlot === 'weapon' &&
+    Boolean(item.dndStats?.properties?.includes('two_handed'));
+  const equippingShield =
+    item.equipSlot === 'offhand' &&
+    (item.dndStats?.armorCategory === 'shield' || item.category === 'shield');
+
+  const replacesItem = currentGear.find(
+    (g) => g.equipSlot === item.equipSlot && g.id !== item.id,
+  );
+  const offhandToUnequip = equippingTwoHanded
+    ? currentGear.find((g) => g.equipSlot === 'offhand')
+    : undefined;
+  const twoHandToUnequip = equippingShield
+    ? currentGear.find(
+        (g) => g.equipSlot === 'weapon' && g.dndStats?.properties?.includes('two_handed'),
+      )
+    : undefined;
+
+  const simulatedGear: InventoryItem[] = [
+    ...currentGear.filter((g) => {
+      if (replacesItem && g.id === replacesItem.id) return false;
+      if (offhandToUnequip && g.id === offhandToUnequip.id) return false;
+      if (twoHandToUnequip && g.id === twoHandToUnequip.id) return false;
+      return g.equipSlot !== item.equipSlot;
+    }),
+    { ...item, equipped: true, quantity: 1 },
+  ];
+
+  const simulatedNpc: NpcRecord = {
+    ...npc,
+    equippedItems: simulatedGear,
+  };
+  const nextProf = computeNpcCombatProfile(simulatedNpc, ruleset, difficulty);
+
+  const attributeDeltas: ItemComparisonResult['attributeDeltas'] = [];
+  for (const key of ATTRIBUTE_KEYS) {
+    const diff = nextProf.effectiveAttrs[key] - curProf.effectiveAttrs[key];
+    if (diff !== 0) {
+      attributeDeltas.push({
+        attr: key,
+        label: ATTRIBUTE_META[key].short[lang],
+        delta: diff,
+      });
+    }
+  }
+
+  const wMsg = getItemWarningLabel(lang);
+  const warnings: string[] = [];
+  if (item.equipped && item.quantity <= 1) {
+    warnings.push(wMsg.heroEquippedTransfer(playerName));
+  }
+  if (replacesItem) {
+    warnings.push(
+      wMsg.replaces(`${replacesItem.name} (${npc.name})`, getEquipSlotLabel(item.equipSlot, lang)),
+    );
+  }
+  if (offhandToUnequip) {
+    warnings.push(wMsg.unequipTwoHanded(`${offhandToUnequip.name} (${npc.name})`));
+  }
+  if (twoHandToUnequip) {
+    warnings.push(wMsg.unequipShieldNeedsHand(`${twoHandToUnequip.name} (${npc.name})`));
+  }
+
+  return {
+    canCompare: true,
+    replacesItem,
+    currentAc: curProf.ac,
+    nextAc: nextProf.ac,
+    deltaAc: nextProf.ac - curProf.ac,
+    currentMaxHp: curProf.maxHp,
+    nextMaxHp: nextProf.maxHp,
+    deltaHp: nextProf.maxHp - curProf.maxHp,
+    currentAttackBonus: item.equipSlot === 'weapon' ? curProf.attackBonus : undefined,
+    nextAttackBonus: item.equipSlot === 'weapon' ? nextProf.attackBonus : undefined,
+    deltaAtk:
+      item.equipSlot === 'weapon' ? nextProf.attackBonus - curProf.attackBonus : undefined,
+    currentWeaponDice: item.equipSlot === 'weapon' ? curProf.damageDice : undefined,
+    nextWeaponDice: item.equipSlot === 'weapon' ? nextProf.damageDice : undefined,
     attributeDeltas,
     warnings,
   };

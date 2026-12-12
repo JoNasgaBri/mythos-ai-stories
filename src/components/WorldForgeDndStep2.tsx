@@ -39,6 +39,15 @@ import {
   POINT_BUY_MAX,
   POINT_BUY_MIN,
 } from '../engine/rpgSystem';
+import {
+  getBackgroundText,
+  getClassText,
+  getFeatText,
+  getMasteryText,
+  getSpeciesText,
+  getSpellText,
+} from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type {
   AttributeId,
   CharacterAttributes,
@@ -192,10 +201,14 @@ export function WorldForgeDndStep2({
   activeForgeAction,
   onRunAiProtagonist,
 }: WorldForgeDndStep2Props) {
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const cls = DND_CLASSES[dndClassId];
   const sp = DND_SPECIES[dndSpeciesId];
   const bg = DND_BACKGROUNDS[dndBackgroundId];
-  const originFeat = DND_FEATS[bg.originFeatId];
+  const clsText = getClassText(cls.id, primaryTheme, useClassicDnd, false, language);
+  const spText = getSpeciesText(sp.id, primaryTheme, useClassicDnd, false, language);
+  const bgText = getBackgroundText(bg.id, language);
+  const originFeat = getFeatText(bg.originFeatId, language);
   const allowedSkillCount = cls.skillChoicesCount + (sp.extraSkill ? 1 : 0);
 
   const classCantripChoices = Object.values(DND_SPELLS).filter(
@@ -265,7 +278,7 @@ export function WorldForgeDndStep2({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            ⚡ Rápido (1 Clique)
+            {t('⚡ Rápido (1 Clique)', '⚡ Quick (1 Click)', '⚡ Rapide (1 Clic)')}
           </button>
           <button
             type="button"
@@ -276,7 +289,7 @@ export function WorldForgeDndStep2({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            🎲 Personalizar D&D 5.2
+            {t('🎲 Personalizar D&D 5.2', '🎲 Customize D&D 5.2', '🎲 Personnaliser D&D 5.2')}
           </button>
         </div>
 
@@ -289,7 +302,11 @@ export function WorldForgeDndStep2({
           >
             <Camera className={`h-3.5 w-3.5 ${isGeneratingPortrait ? 'animate-spin' : ''}`} />
             <span>
-              {isGeneratingPortrait ? 'Gerando...' : portraitUrl ? 'Novo Retrato' : 'Gerar Retrato'}
+              {isGeneratingPortrait
+                ? t('Gerando...', 'Generating...', 'Génération...')
+                : portraitUrl
+                  ? t('Novo Retrato', 'New Portrait', 'Nouveau portrait')
+                  : t('Gerar Retrato', 'Generate Portrait', 'Générer portrait')}
             </span>
           </button>
           <button
@@ -298,7 +315,7 @@ export function WorldForgeDndStep2({
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:border-[var(--accent)]"
           >
             <Dices className="h-3.5 w-3.5" />
-            Sortear
+            {t('Sortear', 'Randomize', 'Aléatoire')}
           </button>
         </div>
       </div>
@@ -319,32 +336,37 @@ export function WorldForgeDndStep2({
           )}
           <div>
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
-              <span>{getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd)}</span>
+              <span>{getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd, false, language)}</span>
               <span className="text-[var(--text-muted)]">·</span>
               <span className="text-[var(--accent)]">
-                {getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd)}
+                {getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd, false, language)}
               </span>
               <span className="text-[var(--text-muted)]">·</span>
-              <span className="text-[var(--text-secondary)]">{bg.label}</span>
+              <span className="text-[var(--text-secondary)]">{bgText.label}</span>
             </div>
             <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
               {portraitUrl
-                ? `Retrato pronto (${portraitEngine === 'gemini' ? 'Nano Banana 2.1' : 'Arte Demo'}) · `
+                ? t(
+                    `Retrato pronto (${portraitEngine === 'gemini' ? 'Nano Banana 2.1' : 'Arte Demo'}) · `,
+                    `Portrait ready (${portraitEngine === 'gemini' ? 'Nano Banana 2.1' : 'Demo Art'}) · `,
+                    `Portrait prêt (${portraitEngine === 'gemini' ? 'Nano Banana 2.1' : 'Art Démo'}) · `,
+                  )
                 : ''}
-              Talento: {originFeat?.label ?? 'Origem'} · Salvaguardas:{' '}
+              {t('Talento:', 'Feat:', 'Don :')} {originFeat?.label ?? t('Origem', 'Origin', 'Origine')} ·{' '}
+              {t('Salvaguardas:', 'Saves:', 'Sauvegardes :')}{' '}
               {cls.savingThrows.map((a) => ATTRIBUTE_META[a].short[language]).join(' & ')}
             </div>
           </div>
         </div>
         <div className="font-mono-tech flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 font-bold text-emerald-300">
-            ❤ {previewMaxHp} PV
+            ❤ {previewMaxHp} {t('PV', 'HP', 'PV')}
           </span>
           <span className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 font-bold text-sky-300">
-            🛡 CA {previewAc}
+            🛡 {t('CA', 'AC', 'CA')} {previewAc}
           </span>
           <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
-            d{cls.hitDie} · PB +2
+            d{cls.hitDie} · {t('PB', 'PB', 'BM')} +2
           </span>
         </div>
       </div>
@@ -361,7 +383,11 @@ export function WorldForgeDndStep2({
               onRunAiProtagonist();
             }
           }}
-          placeholder="Descreva o personagem que imagina (opcional, ex: ex-cartógrafo cego que lê mapas pelo tato)..."
+          placeholder={t(
+            'Descreva o personagem que imagina (opcional, ex: ex-cartógrafo cego que lê mapas pelo tato)...',
+            'Describe the character you envision (optional, e.g., blind ex-cartographer who reads maps by touch)...',
+            'Décrivez le personnage imaginé (optionnel, ex. : ex-cartographe aveugle lisant les cartes au toucher)...',
+          )}
           className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
         />
         <button
@@ -377,8 +403,8 @@ export function WorldForgeDndStep2({
           )}
           <span>
             {isForgingWithAi && activeForgeAction === 'protagonist_only'
-              ? 'Criando...'
-              : 'Criar com IA'}
+              ? t('Criando...', 'Creating...', 'Création...')
+              : t('Criar com IA', 'Create with AI', 'Créer avec IA')}
           </span>
         </button>
       </div>
@@ -387,7 +413,7 @@ export function WorldForgeDndStep2({
       <div className="grid gap-3 sm:grid-cols-12">
         <div className="sm:col-span-5">
           <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
-            Nome
+            {t('Nome', 'Name', 'Nom')}
           </label>
           <input
             type="text"
@@ -398,7 +424,7 @@ export function WorldForgeDndStep2({
         </div>
         <div className="sm:col-span-2">
           <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
-            Idade
+            {t('Idade', 'Age', 'Âge')}
           </label>
           <input
             type="number"
@@ -411,7 +437,7 @@ export function WorldForgeDndStep2({
         </div>
         <div className="sm:col-span-5">
           <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
-            Título / Ocupação
+            {t('Título / Ocupação', 'Title / Occupation', 'Titre / Profession')}
           </label>
           <input
             type="text"
@@ -427,14 +453,22 @@ export function WorldForgeDndStep2({
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              Arquétipos D&D 5.2 Prontos (1 Clique)
+              {t(
+                'Arquétipos D&D 5.2 Prontos (1 Clique)',
+                'Ready D&D 5.2 Archetypes (1 Click)',
+                'Archétypes D&D 5.2 prêts (1 Clic)',
+              )}
             </label>
             <button
               type="button"
               onClick={() => setForgeMode('custom')}
               className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
             >
-              Personalizar Classe, Raça & Magias →
+              {t(
+                'Personalizar Classe, Raça & Magias →',
+                'Customize Class, Species & Spells →',
+                'Personnaliser Classe, Espèce & Sorts →',
+              )}
             </button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -465,7 +499,8 @@ export function WorldForgeDndStep2({
                       {active ? <Check className="h-4 w-4 shrink-0 text-[var(--accent)]" /> : null}
                     </div>
                     <div className="mt-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                      {getThemedClassLabel(archCls, primaryTheme, useClassicDnd)} · Dado d{clsMeta.hitDie}
+                      {getThemedClassLabel(archCls, primaryTheme, useClassicDnd, false, language)} ·{' '}
+                      {t(`Dado d${clsMeta.hitDie}`, `Hit Die d${clsMeta.hitDie}`, `Dé d${clsMeta.hitDie}`)}
                     </div>
                     <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">
                       {arch.summary[language]}
@@ -482,10 +517,10 @@ export function WorldForgeDndStep2({
           <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 sm:grid-cols-4">
             {(
               [
-                { id: 'class', label: '1. Classe & Raça' },
-                { id: 'stats', label: '2. Atributos' },
-                { id: 'skills', label: '3. Perícias' },
-                { id: 'magic', label: '4. Magias / Arma' },
+                { id: 'class', label: t('1. Classe & Raça', '1. Class & Species', '1. Classe & Espèce') },
+                { id: 'stats', label: t('2. Atributos', '2. Attributes', '2. Attributs') },
+                { id: 'skills', label: t('3. Perícias', '3. Skills', '3. Compétences') },
+                { id: 'magic', label: t('4. Magias / Arma', '4. Spells / Gear', '4. Sorts / Armes') },
               ] as const
             ).map((tab) => (
               <button
@@ -509,10 +544,10 @@ export function WorldForgeDndStep2({
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Classe D&D 5.2 (12 Oficiais)
+                    {t('Classe D&D 5.2 (12 Oficiais)', 'D&D 5.2 Class (12 Official)', 'Classe D&D 5.2 (12 Officielles)')}
                   </label>
                   <span className="text-[11px] text-[var(--text-muted)]">
-                    {cls.summary}
+                    {clsText.summary}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -531,7 +566,7 @@ export function WorldForgeDndStep2({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="truncate text-xs font-bold text-[var(--text-primary)]">
-                            {getThemedClassLabel(c.id, primaryTheme, useClassicDnd)}
+                            {getThemedClassLabel(c.id, primaryTheme, useClassicDnd, false, language)}
                           </span>
                           <span className="font-mono-tech rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--accent)]">
                             d{c.hitDie}
@@ -539,7 +574,7 @@ export function WorldForgeDndStep2({
                         </div>
                         <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-[var(--text-muted)]">
                           <span>{c.primaryAbilities.map((a) => ATTRIBUTE_META[a].short[language]).join('/')}</span>
-                          {c.casterType !== 'none' ? <span>· ✨ Magia</span> : null}
+                          {c.casterType !== 'none' ? <span>· ✨ {t('Magia', 'Magic', 'Magie')}</span> : null}
                           {c.weaponMasteryCount > 0 ? <span>· ⚔️ {c.weaponMasteryCount}M</span> : null}
                         </div>
                       </button>
@@ -550,7 +585,7 @@ export function WorldForgeDndStep2({
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Espécie / Origem (9 D&D 5.2)
+                  {t('Espécie / Origem (9 D&D 5.2)', 'Species / Origin (9 D&D 5.2)', 'Espèce / Origine (9 D&D 5.2)')}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {DND_SPECIES_LIST.map((s) => {
@@ -567,29 +602,47 @@ export function WorldForgeDndStep2({
                         }`}
                       >
                         <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                          {getThemedSpeciesLabel(s.id, primaryTheme, useClassicDnd)}
+                          {getThemedSpeciesLabel(s.id, primaryTheme, useClassicDnd, false, language)}
                         </div>
                         <div className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
-                          {s.speedFeet}ft{s.darkvisionFeet > 0 ? ` · Escuro ${s.darkvisionFeet}ft` : ''}
+                          {s.speedFeet}ft
+                          {s.darkvisionFeet > 0
+                            ? t(
+                                ` · Escuro ${s.darkvisionFeet}ft`,
+                                ` · Darkvision ${s.darkvisionFeet}ft`,
+                                ` · Vision noire ${s.darkvisionFeet}ft`,
+                              )
+                            : ''}
                         </div>
                       </button>
                     );
                   })}
                 </div>
                 <p className="mt-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
-                  <strong>Traços de {getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd)}:</strong>{' '}
-                  {sp.traits.join(' · ')}
+                  <strong>
+                    {t(
+                      `Traços de ${getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd, false, language)}:`,
+                      `${getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd, false, language)} Traits:`,
+                      `Traits de ${getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd, false, language)} :`,
+                    )}
+                  </strong>{' '}
+                  {spText.traits.join(' · ')}
                 </p>
               </div>
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Antecedente (2024: +2/+1 Atributos + Talento de Origem)
+                  {t(
+                    'Antecedente (2024: +2/+1 Atributos + Talento de Origem)',
+                    'Background (2024: +2/+1 Attributes + Origin Feat)',
+                    'Historique (2024 : +2/+1 Attributs + Don d’origine)',
+                  )}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {DND_BACKGROUND_LIST.map((b) => {
                     const active = b.id === dndBackgroundId;
-                    const feat = DND_FEATS[b.originFeatId];
+                    const feat = getFeatText(b.originFeatId, language);
+                    const bText = getBackgroundText(b.id, language);
                     return (
                       <button
                         key={b.id}
@@ -603,7 +656,7 @@ export function WorldForgeDndStep2({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-xs font-bold text-[var(--text-primary)]">
-                            {b.label}
+                            {bText.label}
                           </span>
                           <span className="text-[10px] text-[var(--accent)]">
                             {feat?.label ?? ''}
@@ -611,7 +664,7 @@ export function WorldForgeDndStep2({
                         </div>
                         <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                           {b.abilityOptions.map((a) => ATTRIBUTE_META[a].short[language]).join(' / ')} ·{' '}
-                          {b.skills.map((sk) => getThemedSkillLabel(sk, primaryTheme, useClassicDnd)).join(', ')}
+                          {b.skills.map((sk) => getThemedSkillLabel(sk, primaryTheme, useClassicDnd, false, language)).join(', ')}
                         </div>
                       </button>
                     );
@@ -629,8 +682,8 @@ export function WorldForgeDndStep2({
                   {(
                     [
                       { id: 'pointbuy', label: 'Point Buy (27 pts)' },
-                      { id: 'standard', label: 'Padrão (15/14/13/12/10/8)' },
-                      { id: 'roll4d6', label: '🎲 Rolar 4d6 (descarta menor)' },
+                      { id: 'standard', label: t('Padrão (15/14/13/12/10/8)', 'Standard (15/14/13/12/10/8)', 'Standard (15/14/13/12/10/8)') },
+                      { id: 'roll4d6', label: t('🎲 Rolar 4d6 (descarta menor)', '🎲 Roll 4d6 (drop lowest)', '🎲 Lancer 4d6 (garder 3 meilleurs)') },
                     ] as const
                   ).map((m) => (
                     <button
@@ -655,7 +708,7 @@ export function WorldForgeDndStep2({
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    Restantes: {pointsRemaining} / {POINT_BUY_BUDGET}
+                    {t('Restantes:', 'Remaining:', 'Restants :')} {pointsRemaining} / {POINT_BUY_BUDGET}
                   </span>
                 ) : null}
               </div>
@@ -663,7 +716,7 @@ export function WorldForgeDndStep2({
               {/* 2024 Background +2 / +1 Assignment */}
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
                 <span className="font-semibold text-[var(--text-secondary)]">
-                  Bônus de {bg.label} (2024):
+                  {t(`Bônus de ${bgText.label} (2024):`, `${bgText.label} Bonus (2024):`, `Bonus ${bgText.label} (2024) :`)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] font-bold text-emerald-300">+2:</span>
@@ -774,12 +827,22 @@ export function WorldForgeDndStep2({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                    Perícias de Classe ({chosenClassSkills.length} / {allowedSkillCount})
+                    {t(
+                      `Perícias de Classe (${chosenClassSkills.length} / ${allowedSkillCount})`,
+                      `Class Skills (${chosenClassSkills.length} / ${allowedSkillCount})`,
+                      `Compétences de classe (${chosenClassSkills.length} / ${allowedSkillCount})`,
+                    )}
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Antecedente {bg.label} já concede:{' '}
-                    {bg.skills.map((sk) => getThemedSkillLabel(sk, primaryTheme, useClassicDnd)).join(', ')}.
-                    {sp.extraSkill ? ' (+1 perícia bônus de Humano)' : ''}
+                    {t(
+                      `Antecedente ${bgText.label} já concede:`,
+                      `Background ${bgText.label} already grants:`,
+                      `L’historique ${bgText.label} confère déjà :`,
+                    )}{' '}
+                    {bg.skills.map((sk) => getThemedSkillLabel(sk, primaryTheme, useClassicDnd, false, language)).join(', ')}.
+                    {sp.extraSkill
+                      ? t(' (+1 perícia bônus de Humano)', ' (+1 Human bonus skill)', ' (+1 compétence bonus Humain)')
+                      : ''}
                   </p>
                 </div>
               </div>
@@ -806,7 +869,7 @@ export function WorldForgeDndStep2({
                     >
                       <span className="truncate font-medium">
                         {fromBg ? '★ ' : picked ? '● ' : '○ '}
-                        {getThemedSkillLabel(sk, primaryTheme, useClassicDnd)}
+                        {getThemedSkillLabel(sk, primaryTheme, useClassicDnd, false, language)}
                       </span>
                       <span className="font-mono-tech ml-1 shrink-0 text-[11px] font-bold text-[var(--accent)]">
                         {formatModifier(bonus)}
@@ -819,7 +882,11 @@ export function WorldForgeDndStep2({
               {dndClassId === 'rogue' || dndClassId === 'bard' ? (
                 <div className="border-t border-[var(--border-subtle)] pt-3">
                   <div className="mb-1.5 text-[11px] font-semibold text-amber-300">
-                    Especialização (2× Bônus de Proficiência · escolha até 2 perícias proficientes):
+                    {t(
+                      'Especialização (2× Bônus de Proficiência · escolha até 2 perícias proficientes):',
+                      'Expertise (2× Proficiency Bonus · choose up to 2 proficient skills):',
+                      'Expertise (2× Bonus de Maîtrise · choisissez jusqu’à 2 compétences) :',
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {previewDnd.skillProficiencies.map((sk) => {
@@ -836,7 +903,7 @@ export function WorldForgeDndStep2({
                           }`}
                         >
                           {active ? '★★ ' : '☆ '}
-                          {getThemedSkillLabel(sk, primaryTheme, useClassicDnd)}
+                          {getThemedSkillLabel(sk, primaryTheme, useClassicDnd, false, language)}
                         </button>
                       );
                     })}
@@ -854,13 +921,20 @@ export function WorldForgeDndStep2({
                   <div className="mb-2 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-purple-300">
                       <Wand2 className="h-3.5 w-3.5" />
-                      Truques / Cantrips ({chosenCantrips.length}/{maxCantrips})
+                      {t(
+                        `Truques / Cantrips (${chosenCantrips.length}/${maxCantrips})`,
+                        `Cantrips (${chosenCantrips.length}/${maxCantrips})`,
+                        `Sorts mineurs (${chosenCantrips.length}/${maxCantrips})`,
+                      )}
                     </span>
-                    <span className="text-[10px] text-[var(--text-muted)]">Uso ilimitado</span>
+                    <span className="text-[10px] text-[var(--text-muted)]">
+                      {t('Uso ilimitado', 'Unlimited use', 'Utilisation illimitée')}
+                    </span>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {classCantripChoices.map((spDef) => {
                       const active = chosenCantrips.includes(spDef.id);
+                      const spTxt = getSpellText(spDef.id, language);
                       return (
                         <button
                           key={spDef.id}
@@ -873,10 +947,10 @@ export function WorldForgeDndStep2({
                           }`}
                         >
                           <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
-                            <span>{getThemedSpellLabel(spDef.id, primaryTheme, useClassicDnd)}</span>
+                            <span>{getThemedSpellLabel(spDef.id, primaryTheme, useClassicDnd, false, language)}</span>
                             {active ? <Check className="h-3.5 w-3.5 text-purple-300" /> : null}
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{spDef.summary}</p>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{spTxt.summary}</p>
                         </button>
                       );
                     })}
@@ -888,17 +962,22 @@ export function WorldForgeDndStep2({
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-xs font-semibold uppercase tracking-wider text-sky-300">
-                      Magias de 1º Círculo ({chosenSpells.length}/{maxLv1Spells})
+                      {t(
+                        `Magias de 1º Círculo (${chosenSpells.length}/${maxLv1Spells})`,
+                        `1st-Level Spells (${chosenSpells.length}/${maxLv1Spells})`,
+                        `Sorts de niveau 1 (${chosenSpells.length}/${maxLv1Spells})`,
+                      )}
                     </span>
                     <span className="text-[10px] text-[var(--text-muted)]">
                       {cls.casterType === 'pact'
-                        ? 'Recarrega no Descanso Curto'
-                        : 'Espaços de Magia 2024'}
+                        ? t('Recarrega no Descanso Curto', 'Recharges on Short Rest', 'Recharge sur repos court')
+                        : t('Espaços de Magia 2024', '2024 Spell Slots', 'Emplacements de sorts 2024')}
                     </span>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {classLv1SpellChoices.map((spDef) => {
                       const active = chosenSpells.includes(spDef.id);
+                      const spTxt = getSpellText(spDef.id, language);
                       return (
                         <button
                           key={spDef.id}
@@ -911,16 +990,16 @@ export function WorldForgeDndStep2({
                           }`}
                         >
                           <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
-                            <span>{getThemedSpellLabel(spDef.id, primaryTheme, useClassicDnd)}</span>
+                            <span>{getThemedSpellLabel(spDef.id, primaryTheme, useClassicDnd, false, language)}</span>
                             <span className="text-[10px] text-sky-300">
                               {spDef.castingTime === 'bonus'
-                                ? 'Bônus'
+                                ? t('Bônus', 'Bonus', 'Bonus')
                                 : spDef.castingTime === 'reaction'
-                                  ? 'Reação'
-                                  : 'Ação'}
+                                  ? t('Reação', 'Reaction', 'Réaction')
+                                  : t('Ação', 'Action', 'Action')}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{spDef.summary}</p>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{spTxt.summary}</p>
                         </button>
                       );
                     })}
@@ -933,12 +1012,17 @@ export function WorldForgeDndStep2({
                   <div className="mb-2 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
                       <Shield className="h-3.5 w-3.5" />
-                      Maestrias de Arma 2024 ({chosenMasteries.length}/{cls.weaponMasteryCount})
+                      {t(
+                        `Maestrias de Arma 2024 (${chosenMasteries.length}/${cls.weaponMasteryCount})`,
+                        `2024 Weapon Masteries (${chosenMasteries.length}/${cls.weaponMasteryCount})`,
+                        `Maîtrises d’arme 2024 (${chosenMasteries.length}/${cls.weaponMasteryCount})`,
+                      )}
                     </span>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {ALL_MASTERIES.map((m) => {
                       const active = chosenMasteries.includes(m.id);
+                      const mText = getMasteryText(m.id, language);
                       return (
                         <button
                           key={m.id}
@@ -951,10 +1035,10 @@ export function WorldForgeDndStep2({
                           }`}
                         >
                           <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
-                            <span>{m.label}</span>
+                            <span>{mText.label}</span>
                             {active ? <Check className="h-3.5 w-3.5 text-amber-300" /> : null}
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{m.summary}</p>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{mText.summary}</p>
                         </button>
                       );
                     })}
@@ -965,11 +1049,12 @@ export function WorldForgeDndStep2({
               {dndClassId === 'fighter' ? (
                 <div>
                   <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                    Estilo de Luta (Guerreiro Nv.1)
+                    {t('Estilo de Luta (Guerreiro Nv.1)', 'Fighting Style (Fighter Lv.1)', 'Style de combat (Guerrier Nv.1)')}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {FIGHTING_STYLES.map((fs) => {
                       const active = chosenFightingStyle === fs.id;
+                      const fsText = getFeatText(fs.id, language);
                       return (
                         <button
                           key={fs.id}
@@ -981,8 +1066,8 @@ export function WorldForgeDndStep2({
                               : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
                           }`}
                         >
-                          <div className="text-xs font-bold text-[var(--text-primary)]">{fs.label}</div>
-                          <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{fs.summary}</div>
+                          <div className="text-xs font-bold text-[var(--text-primary)]">{fsText.label}</div>
+                          <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{fsText.summary}</div>
                         </button>
                       );
                     })}
@@ -994,9 +1079,12 @@ export function WorldForgeDndStep2({
               classLv1SpellChoices.length === 0 &&
               cls.weaponMasteryCount === 0 ? (
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)]">
-                  <strong>{getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd)}</strong> usa
-                  Artes Marciais e Pontos de Foco desbloqueados automaticamente com sua classe (sem
-                  magias preparadas no Nível 1).
+                  <strong>{getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd, false, language)}</strong>{' '}
+                  {t(
+                    'usa Artes Marciais e Pontos de Foco desbloqueados automaticamente com sua classe (sem magias preparadas no Nível 1).',
+                    'uses Martial Arts and Focus Points unlocked automatically by class (no prepared spells at Level 1).',
+                    'utilise les Arts martiaux et Points de concentration débloqués automatiquement par sa classe (aucun sort préparé au Niveau 1).',
+                  )}
                 </div>
               ) : null}
             </div>
@@ -1007,7 +1095,7 @@ export function WorldForgeDndStep2({
       {/* Personality Traits */}
       <div>
         <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-          Traços de Personalidade
+          {t('Traços de Personalidade', 'Personality Traits', 'Traits de personnalité')}
         </label>
         <div className="flex flex-wrap gap-2">
           {traits.map((t) => (
@@ -1037,7 +1125,7 @@ export function WorldForgeDndStep2({
                 setCustomTrait('');
               }
             }}
-            placeholder="Adicionar traço..."
+            placeholder={t('Adicionar traço...', 'Add trait...', 'Ajouter un trait...')}
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
           />
           <button

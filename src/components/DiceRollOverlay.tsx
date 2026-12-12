@@ -2,6 +2,7 @@ import { Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatOutcomeLabel } from '../engine/diceEngine';
 import { ATTRIBUTE_META, formatModifier } from '../engine/rpgSystem';
+import { pickLang } from '../i18n/pure';
 import type { DiceRollResult, LanguageId } from '../types/game';
 
 interface DiceRollOverlayProps {
@@ -150,21 +151,25 @@ export function DiceRollOverlay({
       ? 'var(--warning)'
       : 'var(--danger)';
 
-  const targetTag = roll.testKind === 'attack_roll' ? 'CA' : 'CD';
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
+  const targetTag =
+    roll.testKind === 'attack_roll'
+      ? t('CA', 'AC', 'CA')
+      : t('CD', 'DC', 'DD');
   const testTitle =
     roll.testKind === 'death_save'
-      ? 'Teste Contra a Morte · d20'
+      ? t('Teste Contra a Morte · d20', 'Death Save · d20', 'Jet Contre la Mort · d20')
       : roll.testKind === 'saving_throw'
-        ? `Salvaguarda · ${roll.attribute ? ATTRIBUTE_META[roll.attribute].short[language] : 'd20'}`
+        ? `${t('Salvaguarda', 'Saving Throw', 'Jet de Sauvegarde')} · ${roll.attribute ? ATTRIBUTE_META[roll.attribute].short[language] : 'd20'}`
         : roll.testKind === 'attack_roll'
-          ? 'Rolagem de Ataque · d20'
+          ? t('Rolagem de Ataque · d20', 'Attack Roll · d20', 'Jet d’Attaque · d20')
           : roll.rollMode === 'advantage'
-            ? 'Vantagem · 2× d20'
+            ? t('Vantagem · 2× d20', 'Advantage · 2× d20', 'Avantage · 2× d20')
             : roll.rollMode === 'disadvantage'
-              ? 'Desvantagem · 2× d20'
+              ? t('Desvantagem · 2× d20', 'Disadvantage · 2× d20', 'Désavantage · 2× d20')
               : roll.rerolledWithInspiration
-                ? 'Inspiração Heroica ★ · Rerrolado'
-                : 'Teste D20 · SRD 5.2';
+                ? t('Inspiração Heroica ★ · Rerrolado', 'Heroic Inspiration ★ · Rerolled', 'Inspiration Héroïque ★ · Relancé')
+                : t('Teste D20 · SRD 5.2', 'D20 Test · SRD 5.2', 'Test D20 · SRD 5.2');
 
   const hasTwoDice = Boolean(roll.rolls && roll.rollMode && roll.rollMode !== 'normal');
   const pickFirst = hasTwoDice && roll.rolls ? roll.rolls[0] === roll.roll : true;
@@ -173,7 +178,7 @@ export function DiceRollOverlay({
     <div
       onClick={() => onCompleteRef.current()}
       role="dialog"
-      aria-label="Rolagem de destino"
+      aria-label={t('Rolagem de destino', 'Fate roll', 'Jet de destin')}
       className="fixed inset-0 z-[65] flex cursor-pointer items-center justify-center bg-black/55 backdrop-blur-sm"
     >
       <div
@@ -196,13 +201,13 @@ export function DiceRollOverlay({
 
         {roll.rollMode === 'advantage' && roll.advantageSource ? (
           <span className="mt-1 rounded-full bg-[var(--success)]/12 px-2.5 py-0.5 text-[10px] font-medium text-[var(--success)]">
-            Vantagem: {roll.advantageSource}
+            {t('Vantagem:', 'Advantage:', 'Avantage :')} {roll.advantageSource}
           </span>
         ) : null}
 
         {roll.rollMode === 'disadvantage' && (roll.disadvantageSource || roll.advantageSource) ? (
           <span className="mt-1 rounded-full bg-[var(--danger)]/14 px-2.5 py-0.5 text-[10px] font-medium text-[var(--danger)]">
-            Desvantagem: {roll.disadvantageSource ?? roll.advantageSource}
+            {t('Desvantagem:', 'Disadvantage:', 'Désavantage :')} {roll.disadvantageSource ?? roll.advantageSource}
           </span>
         ) : null}
 
@@ -242,7 +247,7 @@ export function DiceRollOverlay({
         <div className="mt-4 min-h-[58px]">
           {phase === 'rolling' ? (
             <p className="text-xs italic text-[var(--text-muted)]">
-              Lançando os dados contra {targetTag} {roll.dc}...
+              {t('Lançando os dados contra', 'Rolling the dice against', 'Lancer des dés contre')} {targetTag} {roll.dc}...
             </p>
           ) : (
             <div className="animate-beat-enter space-y-1.5">
@@ -279,14 +284,14 @@ export function DiceRollOverlay({
                       ? ` ${formatModifier(roll.bonus)}${roll.bonusSource ? ` (${roll.bonusSource})` : ''}`
                       : ''}
                 {roll.exhaustionPenalty && roll.exhaustionPenalty > 0
-                  ? ` − ${roll.exhaustionPenalty} (Exaustão)`
+                  ? ` − ${roll.exhaustionPenalty} (${t('Exaustão', 'Exhaustion', 'Épuisement')})`
                   : ''}{' '}
                 = <strong className="text-[var(--text-primary)]">{roll.total}</strong> vs {targetTag} {roll.dc}
               </div>
 
               {roll.damageFormula && typeof roll.damageTotal === 'number' ? (
                 <div className="font-mono-tech text-[11px] font-semibold text-[#fbbf24]">
-                  Dano ({roll.damageFormula}): {roll.damageTotal}
+                  {t('Dano', 'Damage', 'Dégâts')} ({roll.damageFormula}): {roll.damageTotal}
                 </div>
               ) : null}
 
@@ -300,7 +305,7 @@ export function DiceRollOverlay({
                   className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-[#fbbf24]/50 bg-[#fbbf24]/15 px-3.5 py-2 text-xs font-semibold text-[#fbbf24] transition hover:bg-[#fbbf24]/25"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Gastar Inspiração Heroica ★ · Rerrolar</span>
+                  <span>{t('Gastar Inspiração Heroica ★ · Rerrolar', 'Spend Heroic Inspiration ★ · Reroll', 'Dépenser Inspiration Héroïque ★ · Relancer')}</span>
                 </button>
               ) : null}
             </div>
@@ -308,7 +313,7 @@ export function DiceRollOverlay({
         </div>
 
         <span className="mt-2 text-[10px] text-[var(--text-muted)]">
-          Clique ou Esc para continuar
+          {t('Clique ou Esc para continuar', 'Click or Esc to continue', 'Cliquez ou Échap pour continuer')}
         </span>
       </div>
     </div>

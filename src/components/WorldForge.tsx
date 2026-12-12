@@ -16,7 +16,10 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import {
+  useEffect,
+  useState,
+} from 'react';
 import {
   DND_BACKGROUNDS,
   DND_CLASSES,
@@ -53,6 +56,8 @@ import {
   POINT_BUY_MIN,
   syncSkillLevels,
 } from '../engine/rpgSystem';
+import { getBackgroundText } from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import {
   requestForgeWorld,
   requestPortraitIllustration,
@@ -336,7 +341,7 @@ export function WorldForge({
             creativePrompt.trim() || inspirationInput.trim() || undefined,
         },
         {
-          name: playerName.trim() || 'Viajante',
+          name: playerName.trim() || t('Viajante', 'Traveler', 'Voyageur'),
           occupation: occupation.trim() || themePreset.archetypes[0].label[language],
           traits,
         },
@@ -356,6 +361,12 @@ export function WorldForge({
   const [language, setLanguage] = useState<LanguageId>(settings.language);
   const [responseLength, setResponseLength] = useState<ResponseLength>(settings.responseLength);
   const [livingWorld, setLivingWorld] = useState(settings.livingWorldEnabled);
+
+  useEffect(() => {
+    setLanguage(settings.language);
+  }, [settings.language]);
+
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
 
   const themePreset = WORLD_THEMES[primaryTheme];
   const geminiConnected = shouldUseGemini(settings, apiHealth);
@@ -423,7 +434,7 @@ export function WorldForge({
                 ? ['slow', 'vex']
                 : ['sap', 'topple'],
     );
-    setOccupation(getThemedClassLabel(nextClassId, primaryTheme, useClassicDnd));
+    setOccupation(getThemedClassLabel(nextClassId, primaryTheme, useClassicDnd, false, language));
     // Auto-place Standard Array or Point Buy aligned to class primary stats
     if (statMethod === 'standard') {
       const order: AttributeId[] = [
@@ -539,7 +550,11 @@ export function WorldForge({
 
     if (mode === 'full_world' && promptForMode.length < 3) {
       setAiForgeError(
-        'Escreva uma ideia ou frase de inspiração acima (ou clique em "Me Surpreenda").',
+        t(
+          'Escreva uma ideia ou frase de inspiração acima (ou clique em "Me Surpreenda").',
+          'Write an idea or inspiration prompt above (or click "Surprise Me").',
+          'Écrivez une idée ou une phrase d’inspiration ci-dessus (ou cliquez sur « Surprends-moi »).',
+        ),
       );
       return;
     }
@@ -605,18 +620,32 @@ export function WorldForge({
 
       setLastForgeResult({ engine: res.engineUsed, mode });
       const engineLabel =
-        res.engineUsed === 'gemini' ? 'Gemini IA' : 'Modo Demo';
+        res.engineUsed === 'gemini'
+          ? t('Gemini IA', 'Gemini AI', 'Gemini IA')
+          : t('Modo Demo', 'Demo Mode', 'Mode Démo');
       onNotify?.(
         'memory',
         mode === 'protagonist_only'
-          ? `Protagonista gerado via ${engineLabel}.`
-          : `Universo & Direção Criativa esculpidos via ${engineLabel}.`,
+          ? t(
+              `Protagonista gerado via ${engineLabel}.`,
+              `Protagonist generated via ${engineLabel}.`,
+              `Protagoniste généré via ${engineLabel}.`,
+            )
+          : t(
+              `Universo & Direção Criativa esculpidos via ${engineLabel}.`,
+              `Universe & Creative Direction forged via ${engineLabel}.`,
+              `Univers & Direction créative forgés via ${engineLabel}.`,
+            ),
       );
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Não foi possível gerar com a IA agora.';
+          : t(
+              'Não foi possível gerar com a IA agora.',
+              'Could not generate with AI right now.',
+              'Impossible de générer avec l’IA pour le moment.',
+            );
       setAiForgeError(msg);
       onNotify?.('error', msg);
     } finally {
@@ -647,9 +676,15 @@ export function WorldForge({
       ...prev,
       {
         name,
-        description: newFactionDesc.trim() || 'Força influente em disputa neste mundo.',
+        description:
+          newFactionDesc.trim() ||
+          t(
+            'Força influente em disputa neste mundo.',
+            'Influential power vying for control in this world.',
+            'Force influente en conflit dans ce monde.',
+          ),
         standing: 'neutral',
-        influence: 'Regional',
+        influence: t('Regional', 'Regional', 'Régionale'),
       },
     ]);
     setNewFactionName('');
@@ -814,7 +849,7 @@ export function WorldForge({
       difficulty,
     );
     const finalSkillLabels = finalDnd.skillProficiencies.map((skId) =>
-      getThemedSkillLabel(skId, primaryTheme, useClassicDnd),
+      getThemedSkillLabel(skId, primaryTheme, useClassicDnd, false, language),
     );
 
     const campaign: Campaign = {
@@ -838,11 +873,11 @@ export function WorldForge({
         matureMode,
       },
       player: {
-        name: playerName.trim() || 'Viajante',
+        name: playerName.trim() || t('Viajante', 'Traveler', 'Voyageur'),
         age: Math.max(16, Math.min(999, playerAge || 28)),
         occupation:
           occupation.trim() ||
-          getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd),
+          getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd, false, language),
         portraitUrl,
         portraitEngine,
         level: 1,
@@ -875,7 +910,7 @@ export function WorldForge({
         canonFacts: [
           {
             id: `fact_origin_${now}`,
-            text: `Premissa inicial: ${premise.trim() || themePreset.sparks[language][0].premise}`,
+            text: `${t('Premissa inicial:', 'Opening premise:', 'Prémisse initiale :')} ${premise.trim() || themePreset.sparks[language][0].premise}`,
             turn: 0,
             pinned: true,
           },
@@ -905,14 +940,30 @@ export function WorldForge({
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
-            Forja de Mundo · Passo {step} de 3
+            {t(
+              `Forja de Mundo · Passo ${step} de 3`,
+              `World Forge · Step ${step} of 3`,
+              `Forge du Monde · Étape ${step} sur 3`,
+            )}
           </span>
           <h1 className="font-display mt-1 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {step === 1
-              ? 'Esculpa o Universo & Atmosfera'
+              ? t(
+                  'Esculpa o Universo & Atmosfera',
+                  'Sculpt the Universe & Atmosphere',
+                  'Sculptez l’Univers & l’Atmosphère',
+                )
               : step === 2
-                ? 'Dê Vida ao Protagonista'
-                : 'Calibre as Leis do Destino'}
+                ? t(
+                    'Dê Vida ao Protagonista',
+                    'Bring the Protagonist to Life',
+                    'Donnez vie au Protagoniste',
+                  )
+                : t(
+                    'Calibre as Leis do Destino',
+                    'Calibrate the Laws of Fate',
+                    'Calibrez les Lois du Destin',
+                  )}
           </h1>
         </div>
 
@@ -932,7 +983,11 @@ export function WorldForge({
             >
               <span>{n}</span>
               <span className="hidden sm:inline">
-                {n === 1 ? 'Mundo' : n === 2 ? 'Protagonista' : 'Destino'}
+                {n === 1
+                  ? t('Mundo', 'World', 'Monde')
+                  : n === 2
+                    ? t('Protagonista', 'Protagonist', 'Protagoniste')
+                    : t('Destino', 'Fate', 'Destin')}
               </span>
             </button>
           ))}
@@ -951,10 +1006,18 @@ export function WorldForge({
                   <div>
                     <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
                       <Sparkles className="h-3.5 w-3.5" />
-                      Arquiteto Gemini · Criar História a partir da sua Ideia
+                      {t(
+                        'Arquiteto Gemini · Criar História a partir da sua Ideia',
+                        'Gemini Architect · Build a Story from Your Idea',
+                        'Architecte Gemini · Créer l’histoire selon votre idée',
+                      )}
                     </div>
                     <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                      Escreva qualquer ideia, cena, mistura de filmes/jogos ou prompt livre. O Gemini se inspira no que você escreveu para construir mundo, leis, facções, protagonista e o prompt permanente da crônica.
+                      {t(
+                        'Escreva qualquer ideia, cena, mistura de filmes/jogos ou prompt livre. O Gemini se inspira no que você escreveu para construir mundo, leis, facções, protagonista e o prompt permanente da crônica.',
+                        'Write any idea, scene, movie/game mashup, or free prompt. Gemini draws inspiration from your input to craft the world, laws, factions, protagonist, and the permanent chronicle directive.',
+                        'Écrivez n’importe quelle idée, scène, mélange de films/jeux ou prompt libre. Gemini s’en inspire pour bâtir le monde, ses lois, factions, protagoniste et la directive permanente de la chronique.',
+                      )}
                     </p>
                   </div>
 
@@ -968,7 +1031,7 @@ export function WorldForge({
                     >
                       {geminiConnected
                         ? `Gemini (${settings.geminiModel})`
-                        : 'Modo Demo'}
+                        : t('Modo Demo', 'Demo Mode', 'Mode Démo')}
                     </span>
                     {!geminiConnected && onOpenAiSettings ? (
                       <button
@@ -977,7 +1040,7 @@ export function WorldForge({
                         className="inline-flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:brightness-110"
                       >
                         <KeyRound className="h-3 w-3" />
-                        Conectar Gemini
+                        {t('Conectar Gemini', 'Connect Gemini', 'Connecter Gemini')}
                       </button>
                     ) : null}
                   </div>
@@ -990,14 +1053,18 @@ export function WorldForge({
                     setInspirationInput(e.target.value);
                     if (aiForgeError) setAiForgeError(null);
                   }}
-                  placeholder="Ex.: Um mistério noir em um trem que nunca para através de uma nevasca mágica, onde cada vagão é governado por uma família diferente e as memórias servem como passagem..."
+                  placeholder={t(
+                    'Ex.: Um mistério noir em um trem que nunca para através de uma nevasca mágica, onde cada vagão é governado por uma família diferente e as memórias servem como passagem...',
+                    'E.g.: A noir mystery aboard a nonstop train crossing a magical blizzard, where each car is ruled by a rival syndicate and memories act as tickets...',
+                    'Ex. : Un polar noir à bord d’un train sans arrêt traversant un blizzard magique, où chaque wagon est régi par un clan et les souvenirs servent de billets...',
+                  )}
                   className="mt-3 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)]/80 px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
                 />
 
                 {/* Quick Inspiration Chips */}
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] text-[var(--text-muted)]">
-                    Inspirações rápidas:
+                    {t('Inspirações rápidas:', 'Quick sparks:', 'Inspirations rapides :')}
                   </span>
                   {ARCHITECT_SPARKS[language].map((spark) => (
                     <button
@@ -1029,8 +1096,8 @@ export function WorldForge({
                     )}
                     <span>
                       {isForgingWithAi && activeForgeAction === 'full_world'
-                        ? 'Gerando Universo...'
-                        : 'Gerar Mundo & História com IA'}
+                        ? t('Gerando Universo...', 'Generating Universe...', 'Génération de l’univers...')
+                        : t('Gerar Mundo & História com IA', 'Generate World & Story with AI', 'Générer Monde & Histoire IA')}
                     </span>
                   </button>
 
@@ -1045,7 +1112,7 @@ export function WorldForge({
                     ) : (
                       <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" />
                     )}
-                    <span>Expandir / Refinar Lore</span>
+                    <span>{t('Expandir / Refinar Lore', 'Expand / Refine Lore', 'Enrichir / Affiner le Lore')}</span>
                   </button>
 
                   <button
@@ -1059,13 +1126,17 @@ export function WorldForge({
                     ) : (
                       <Dices className="h-3.5 w-3.5 text-[var(--accent)]" />
                     )}
-                    <span>Me Surpreenda</span>
+                    <span>{t('Me Surpreenda', 'Surprise Me', 'Surprends-moi')}</span>
                   </button>
 
                   {inspirationInput.trim().length > 0 &&
                   inspirationInput.trim().length < 3 ? (
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      Escreva pelo menos uma frase curta para gerar a partir da sua ideia.
+                      {t(
+                        'Escreva pelo menos uma frase curta para gerar a partir da sua ideia.',
+                        'Write at least a short phrase to generate from your idea.',
+                        'Écrivez au moins une courte phrase pour générer à partir de votre idée.',
+                      )}
                     </span>
                   ) : null}
                 </div>
@@ -1081,13 +1152,13 @@ export function WorldForge({
                     <div className="flex items-center gap-2 text-[var(--text-primary)]">
                       <Check className="h-4 w-4 text-[var(--accent)]" />
                       <span>
-                        Universo preenchido via{' '}
+                        {t('Universo preenchido via', 'Universe populated via', 'Univers généré via')}{' '}
                         <strong>
                           {lastForgeResult.engine === 'gemini'
                             ? `Gemini (${settings.geminiModel})`
-                            : 'Modo Demo'}
+                            : t('Modo Demo', 'Demo Mode', 'Mode Démo')}
                         </strong>
-                        . Revise abaixo ou comece direto:
+                        . {t('Revise abaixo ou comece direto:', 'Review below or jump straight in:', 'Vérifiez ci-dessous ou lancez directement :')}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1096,7 +1167,7 @@ export function WorldForge({
                         onClick={() => setStep(2)}
                         className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
                       >
-                        Revisar Protagonista →
+                        {t('Revisar Protagonista →', 'Review Protagonist →', 'Revoir le Protagoniste →')}
                       </button>
                       <button
                         type="button"
@@ -1105,7 +1176,7 @@ export function WorldForge({
                         className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold text-[var(--accent-contrast)] hover:brightness-110 disabled:opacity-50"
                       >
                         <Flame className="h-3 w-3" />
-                        Forjar & Jogar Agora
+                        {t('Forjar & Jogar Agora', 'Forge & Play Now', 'Forger & Jouer')}
                       </button>
                     </div>
                   </div>
@@ -1114,7 +1185,11 @@ export function WorldForge({
 
               <div>
                 <label className="mb-3 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Atmosfera Principal (define o tema visual do app)
+                  {t(
+                    'Atmosfera Principal (define o tema visual do app)',
+                    'Primary Atmosphere (sets the visual theme)',
+                    'Atmosphère principale (définit le thème visuel)',
+                  )}
                 </label>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {(Object.keys(WORLD_THEMES) as WorldThemeId[]).map((id) => {
@@ -1153,7 +1228,11 @@ export function WorldForge({
               {/* Hybrid Genre Mix */}
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Misturar Gêneros Secundários (opcional, até 2)
+                  {t(
+                    'Misturar Gêneros Secundários (opcional, até 2)',
+                    'Blend Secondary Genres (optional, up to 2)',
+                    'Mélanger des genres secondaires (optionnel, max. 2)',
+                  )}
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {(Object.keys(WORLD_THEMES) as WorldThemeId[])
@@ -1183,7 +1262,11 @@ export function WorldForge({
                     value={customGenreInput}
                     onChange={(e) => setCustomGenreInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && addCustomGenre()}
-                    placeholder="Ou digite um gênero (ex: Steampunk, Espacial)..."
+                    placeholder={t(
+                      'Ou digite um gênero (ex: Steampunk, Espacial)...',
+                      'Or type a genre (e.g.: Steampunk, Space Opera)...',
+                      'Ou saisissez un genre (ex. : Steampunk, Space Opera)...',
+                    )}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                   <button
@@ -1199,7 +1282,7 @@ export function WorldForge({
               {/* Tone */}
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Tom da Narrativa
+                  {t('Tom da Narrativa', 'Narrative Tone', 'Ton narratif')}
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {themePreset.tones[language].map((t) => (
@@ -1223,7 +1306,11 @@ export function WorldForge({
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Título, Época & Premissa Inicial
+                    {t(
+                      'Título, Época & Premissa Inicial',
+                      'Title, Era & Opening Premise',
+                      'Titre, Époque & Prémisse initiale',
+                    )}
                   </label>
                   <button
                     type="button"
@@ -1231,7 +1318,7 @@ export function WorldForge({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:border-[var(--accent)]"
                   >
                     <Wand2 className="h-3.5 w-3.5" />
-                    Trocar Inspiração
+                    {t('Trocar Inspiração', 'Swap Inspiration', 'Changer d’inspiration')}
                   </button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -1239,14 +1326,14 @@ export function WorldForge({
                     type="text"
                     value={worldTitle}
                     onChange={(e) => setWorldTitle(e.target.value)}
-                    placeholder="Nome da crônica ou mundo..."
+                    placeholder={t('Nome da crônica ou mundo...', 'Chronicle or world name...', 'Nom de la chronique ou du monde...')}
                     className="font-display w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-base text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                   <input
                     type="text"
                     value={era}
                     onChange={(e) => setEra(e.target.value)}
-                    placeholder="Época / Cenário (ex: Era do Eclipse, Ano 2094)..."
+                    placeholder={t('Época / Cenário (ex: Era do Eclipse, Ano 2094)...', 'Era / Setting (e.g.: Age of the Eclipse, Year 2094)...', 'Époque / Cadre (ex. : Ère de l’Éclipse, An 2094)...')}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                 </div>
@@ -1254,7 +1341,11 @@ export function WorldForge({
                   rows={2}
                   value={premise}
                   onChange={(e) => setPremise(e.target.value)}
-                  placeholder="Qual conflito ou incidente inicial coloca sua história em movimento?"
+                  placeholder={t(
+                    'Qual conflito ou incidente inicial coloca sua história em movimento?',
+                    'What inciting conflict sets your story in motion?',
+                    'Quel conflit ou incident initial déclenche votre histoire ?',
+                  )}
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 />
               </div>
@@ -1262,7 +1353,7 @@ export function WorldForge({
               {/* World History & World Laws */}
               <div>
                 <label className="mb-3 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Extensão & Ritmo da Crônica
+                  {t('Extensão & Ritmo da Crônica', 'Chronicle Scope & Pacing', 'Envergure & Rythme de la chronique')}
                 </label>
                 <div className="grid gap-2.5 sm:grid-cols-3">
                   {STORY_PACE_OPTIONS.map((opt) => {
@@ -1294,26 +1385,34 @@ export function WorldForge({
                 <div>
                   <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                     <BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    História & Passado do Mundo
+                    {t('História & Passado do Mundo', 'World History & Past', 'Histoire & Passé du monde')}
                   </label>
                   <textarea
                     rows={4}
                     value={history}
                     onChange={(e) => setHistory(e.target.value)}
-                    placeholder="Como este mundo chegou ao estado atual? Guerras antigas, colapsos, pactos..."
+                    placeholder={t(
+                      'Como este mundo chegou ao estado atual? Guerras antigas, colapsos, pactos...',
+                      'How did this world reach its current state? Past wars, collapses, pacts...',
+                      'Comment ce monde en est-il arrivé là ? Guerres anciennes, effondrements, pactes...',
+                    )}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                 </div>
                 <div>
                   <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                     <Scale className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    Leis do Mundo (Magia, Tech & Preço)
+                    {t('Leis do Mundo (Magia, Tech & Preço)', 'World Laws (Magic, Tech & Cost)', 'Lois du monde (Magie, Tech & Coût)')}
                   </label>
                   <textarea
                     rows={4}
                     value={worldLaws}
                     onChange={(e) => setWorldLaws(e.target.value)}
-                    placeholder="Regras que governam este universo: o que custa usar magia, implantes, armas..."
+                    placeholder={t(
+                      'Regras que governam este universo: o que custa usar magia, implantes, armas...',
+                      'Rules governing this universe: what magic, cybernetics, or weapons cost...',
+                      'Règles gouvernant cet univers : le prix de la magie, des implants, des armes...',
+                    )}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                 </div>
@@ -1323,13 +1422,21 @@ export function WorldForge({
               <div>
                 <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   <Compass className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  Prompt de Direção Criativa (guia permanente da IA durante toda a história)
+                  {t(
+                    'Prompt de Direção Criativa (guia permanente da IA durante toda a história)',
+                    'Creative Direction Prompt (permanent AI guide throughout the story)',
+                    'Prompt de direction créative (guide permanent de l’IA tout au long de l’histoire)',
+                  )}
                 </label>
                 <textarea
                   rows={2}
                   value={creativePrompt}
                   onChange={(e) => setCreativePrompt(e.target.value)}
-                  placeholder="Instruções contínuas de estilo, temas secretos ou reviravoltas que o narrador deve honrar em todos os capítulos (preenchido automaticamente pela IA ou por você)..."
+                  placeholder={t(
+                    'Instruções contínuas de estilo, temas secretos ou reviravoltas que o narrador deve honrar em todos os capítulos...',
+                    'Ongoing instructions for tone, hidden themes, or twists the narrator should honor across chapters...',
+                    'Instructions continues de style, thèmes secrets ou rebondissements que le narrateur doit respecter...',
+                  )}
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 />
               </div>
@@ -1338,7 +1445,11 @@ export function WorldForge({
               <div>
                 <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   <Flag className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  Facções & Poderes em Conflito ({factions.length})
+                  {t(
+                    `Facções & Poderes em Conflito (${factions.length})`,
+                    `Factions & Contending Powers (${factions.length})`,
+                    `Factions & Pouvoirs en conflit (${factions.length})`,
+                  )}
                 </label>
                 <div className="grid gap-2.5 sm:grid-cols-3">
                   {factions.map((fac, idx) => (
@@ -1376,7 +1487,7 @@ export function WorldForge({
                     type="text"
                     value={newFactionName}
                     onChange={(e) => setNewFactionName(e.target.value)}
-                    placeholder="Nova facção (ex: Ordem da Bruma)"
+                    placeholder={t('Nova facção (ex: Ordem da Bruma)', 'New faction (e.g.: Order of the Mist)', 'Nouvelle faction (ex. : Ordre de la Brume)')}
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:col-span-4"
                   />
                   <input
@@ -1384,7 +1495,7 @@ export function WorldForge({
                     value={newFactionDesc}
                     onChange={(e) => setNewFactionDesc(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && addFaction()}
-                    placeholder="O que ela quer ou controla?"
+                    placeholder={t('O que ela quer ou controla?', 'What does it seek or control?', 'Que veut-elle ou contrôle-t-elle ?')}
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:col-span-6"
                   />
                   <button
@@ -1393,7 +1504,7 @@ export function WorldForge({
                     className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] sm:col-span-2"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add</span>
+                    <span>{t('Adicionar', 'Add', 'Ajouter')}</span>
                   </button>
                 </div>
               </div>
@@ -1402,10 +1513,18 @@ export function WorldForge({
               <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--text-primary)]">
-                    Classificação 18+ · Dilemas Maduros & Sem Limites Narrativos
+                    {t(
+                      'Classificação 18+ · Dilemas Maduros & Sem Limites Narrativos',
+                      '18+ Rating · Mature Dilemmas & Unfiltered Storytelling',
+                      'Classification 18+ · Dilemmes matures & Narration libre',
+                    )}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Permite consequências sombrias, temas adultos e escolhas moralmente cinzentas.
+                    {t(
+                      'Permite consequências sombrias, temas adultos e escolhas moralmente cinzentas.',
+                      'Allows dark consequences, mature themes, and morally gray choices.',
+                      'Autorise des conséquences sombres, des thèmes matures et des choix moralement gris.',
+                    )}
                   </p>
                 </div>
                 <input
@@ -1498,7 +1617,11 @@ export function WorldForge({
               <div>
                 <label className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   <Shield className="h-4 w-4 text-[var(--accent)]" />
-                  Dificuldade & Letalidade do Destino
+                  {t(
+                    'Dificuldade & Letalidade do Destino',
+                    'Difficulty & Fate Lethality',
+                    'Difficulté & Létalité du Destin',
+                  )}
                 </label>
                 <div className="space-y-2.5">
                   {DIFFICULTIES.map((d) => {
@@ -1564,11 +1687,15 @@ export function WorldForge({
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Idioma da Narração
+                    {t('Idioma da Narração', 'Narration Language', 'Langue de narration')}
                   </label>
                   <select
                     value={language}
-                    onChange={(e) => setLanguage(e.target.value as LanguageId)}
+                    onChange={(e) => {
+                      const nextLang = e.target.value as LanguageId;
+                      setLanguage(nextLang);
+                      onUpdateSettings({ language: nextLang });
+                    }}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   >
                     <option value="pt-BR">Português (Brasil)</option>
@@ -1579,17 +1706,17 @@ export function WorldForge({
 
                 <div>
                   <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Ritmo dos Textos
+                    {t('Ritmo dos Textos', 'Narrative Length', 'Longueur des scènes')}
                   </label>
                   <select
                     value={responseLength}
                     onChange={(e) => setResponseLength(e.target.value as ResponseLength)}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   >
-                    <option value="short">Direto (1-2 parágrafos)</option>
-                    <option value="normal">Equilibrado (2-3 parágrafos)</option>
-                    <option value="literary">Literário (3-4 parágrafos ricos)</option>
-                    <option value="epic">Épico / Livro (4-6 parágrafos detalhados)</option>
+                    <option value="short">{t('Direto (1-2 parágrafos)', 'Direct (1-2 paragraphs)', 'Direct (1-2 paragraphes)')}</option>
+                    <option value="normal">{t('Equilibrado (2-3 parágrafos)', 'Balanced (2-3 paragraphs)', 'Équilibré (2-3 paragraphes)')}</option>
+                    <option value="literary">{t('Literário (3-4 parágrafos ricos)', 'Literary (3-4 rich paragraphs)', 'Littéraire (3-4 paragraphes riches)')}</option>
+                    <option value="epic">{t('Épico / Livro (4-6 parágrafos detalhados)', 'Epic / Novel (4-6 detailed paragraphs)', 'Épique / Roman (4-6 paragraphes détaillés)')}</option>
                   </select>
                 </div>
               </div>
@@ -1597,10 +1724,14 @@ export function WorldForge({
               <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
                 <div>
                   <div className="text-sm font-medium text-[var(--text-primary)]">
-                    Ativar Pulso de Mundo Vivo
+                    {t('Ativar Pulso de Mundo Vivo', 'Enable Living World Pulse', 'Activer le pouls du monde vivant')}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Se você pausar em uma cena tensa, o mundo continua agindo ao seu redor.
+                    {t(
+                      'Se você pausar em uma cena tensa, o mundo continua agindo ao seu redor.',
+                      'If you pause during a tense scene, the world keeps moving around you.',
+                      'Si vous hésitez dans une scène tendue, le monde continue d’évoluer autour de vous.',
+                    )}
                   </p>
                 </div>
                 <input
@@ -1621,7 +1752,11 @@ export function WorldForge({
               className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>{step === 1 ? 'Voltar ao Santuário' : 'Passo Anterior'}</span>
+              <span>
+                {step === 1
+                  ? t('Voltar ao Santuário', 'Back to Sanctuary', 'Retour au Sanctuaire')
+                  : t('Passo Anterior', 'Previous Step', 'Étape précédente')}
+              </span>
             </button>
 
             {step < 3 ? (
@@ -1630,7 +1765,7 @@ export function WorldForge({
                 onClick={() => setStep((s) => (s + 1) as 2 | 3)}
                 className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-2.5 text-sm font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
               >
-                <span>Próximo Passo</span>
+                <span>{t('Próximo Passo', 'Next Step', 'Étape suivante')}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             ) : (
@@ -1641,7 +1776,11 @@ export function WorldForge({
                 className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-[var(--accent-contrast)] shadow-lg transition hover:brightness-110 disabled:opacity-60"
               >
                 <Flame className="h-4 w-4" />
-                <span>{isSubmitting ? 'Tecendo Abertura...' : 'Forjar & Iniciar Crônica'}</span>
+                <span>
+                  {isSubmitting
+                    ? t('Tecendo Abertura...', 'Weaving Opening...', 'Tissage de l’ouverture...')
+                    : t('Forjar & Iniciar Crônica', 'Forge & Begin Chronicle', 'Forger & Lancer la Chronique')}
+                </span>
               </button>
             )}
           </div>
@@ -1660,7 +1799,7 @@ export function WorldForge({
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-widest text-[var(--accent)]">
                 <span className="inline-flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Dossiê ao Vivo
+                  {t('Dossiê ao Vivo', 'Live Dossier', 'Dossier en direct')}
                 </span>
                 <span>{matureMode ? '18+' : '16+'}</span>
               </div>
@@ -1670,7 +1809,7 @@ export function WorldForge({
                   {era}
                 </div>
                 <h2 className="font-display mt-0.5 text-xl font-semibold text-[var(--text-primary)]">
-                  {worldTitle || 'Sem Título'}
+                  {worldTitle || t('Sem Título', 'Untitled', 'Sans titre')}
                 </h2>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
@@ -1697,7 +1836,7 @@ export function WorldForge({
                   <div className="mt-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-2">
                     <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
                       <Sparkles className="h-3 w-3" />
-                      Inspiração IA ativa
+                      {t('Inspiração IA ativa', 'Active AI Inspiration', 'Inspiration IA active')}
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--text-primary)]">
                       {creativePrompt.trim() || inspirationInput.trim()}
@@ -1733,26 +1872,27 @@ export function WorldForge({
                   )}
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                      {playerName || 'Protagonista'} · {playerAge}
+                      {playerName || t('Protagonista', 'Protagonist', 'Protagoniste')} · {playerAge}
                     </div>
                     <div className="truncate text-xs text-[var(--accent)]">
-                      {getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd)} · {getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd)}
+                      {getThemedClassLabel(dndClassId, primaryTheme, useClassicDnd, false, language)} ·{' '}
+                      {getThemedSpeciesLabel(dndSpeciesId, primaryTheme, useClassicDnd, false, language)}
                     </div>
                     <div className="truncate text-[11px] text-[var(--text-muted)]">
-                      {selectedDndBg.label} · {occupation}
+                      {getBackgroundText(selectedDndBg.id, language).label} · {occupation}
                     </div>
                   </div>
                 </div>
 
                 <div className="font-mono-tech mt-3 flex flex-wrap gap-1.5 text-[11px]">
                   <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-semibold text-emerald-300">
-                    ❤ {previewMaxHp} PV
+                    ❤ {previewMaxHp} {t('PV', 'HP', 'PV')}
                   </span>
                   <span className="rounded-md border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 font-semibold text-sky-300">
-                    🛡 CA {previewAc}
+                    🛡 {t('CA', 'AC', 'CA')} {previewAc}
                   </span>
                   <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--text-secondary)]">
-                    D&D 5.2 · Nv.1
+                    D&D 5.2 · {t('Nv.1', 'Lv.1', 'Nv.1')}
                   </span>
                 </div>
 
@@ -1762,19 +1902,23 @@ export function WorldForge({
                       key={sk}
                       className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
                     >
-                      ● {getThemedSkillLabel(sk, primaryTheme, useClassicDnd)}
+                      ● {getThemedSkillLabel(sk, primaryTheme, useClassicDnd, false, language)}
                     </span>
                   ))}
                 </div>
 
                 <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-                  <span className="font-medium text-[var(--text-primary)]">Equipamento Inicial:</span>{' '}
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {t('Equipamento Inicial:', 'Starting Gear:', 'Équipement de départ :')}
+                  </span>{' '}
                   {starterItem.name}
                 </div>
               </div>
 
               <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-xs">
-                <span className="text-[var(--text-muted)]">Dificuldade</span>
+                <span className="text-[var(--text-muted)]">
+                  {t('Dificuldade', 'Difficulty', 'Difficulté')}
+                </span>
                 <span className="font-mono-tech font-semibold text-[var(--accent)]">
                   {DIFFICULTIES.find((d) => d.id === difficulty)?.subtitle[language]}
                 </span>

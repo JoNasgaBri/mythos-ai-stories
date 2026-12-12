@@ -46,6 +46,7 @@ import {
   computeSavingThrowModifier,
   isDndRuleset,
 } from '../engine/dnd52Rules';
+import { pickLang } from '../i18n/pure';
 import type {
   ActionIntent,
   ActionRisk,
@@ -135,6 +136,7 @@ interface StoryStageProps {
   onOpenEditProtagonist?: () => void;
   onOpenLevelUpModal?: () => void;
   onOpenRespec?: () => void;
+  onOpenPartyBuild?: (npcId?: string) => void;
   onMigrateToDnd52?: () => void;
   onResolvePendingSavingThrow?: () => void;
   onRollStoryDeathSave?: () => void;
@@ -239,6 +241,7 @@ export function StoryStage({
   onOpenEditProtagonist,
   onOpenLevelUpModal,
   onOpenRespec,
+  onOpenPartyBuild,
   onMigrateToDnd52,
   onResolvePendingSavingThrow,
   onRollStoryDeathSave,
@@ -263,6 +266,7 @@ export function StoryStage({
   onBackHome,
 }: StoryStageProps) {
   const copy = UI_COPY[language];
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [inputText, setInputText] = useState('');
   const [inputMode, setInputMode] = useState<CommandInputMode>('act');
   const [dicePolicy, setDicePolicy] = useState<DiceRollPolicy>('auto');
@@ -331,10 +335,16 @@ export function StoryStage({
   useEffect(() => {
     if (!queuedSayNpc) return;
     setInputMode('say');
-    setInputText(`Para ${queuedSayNpc.name}: `);
+    setInputText(
+      language === 'en'
+        ? `To ${queuedSayNpc.name}: `
+        : language === 'fr'
+          ? `Pour ${queuedSayNpc.name} : `
+          : `Para ${queuedSayNpc.name}: `,
+    );
     onConsumeQueuedSayNpc?.();
     textareaRef.current?.focus();
-  }, [onConsumeQueuedSayNpc, queuedSayNpc]);
+  }, [language, onConsumeQueuedSayNpc, queuedSayNpc]);
 
   const isEnded =
     campaign.status === 'ended_fallen' || campaign.status === 'ended_victory';
@@ -383,8 +393,12 @@ export function StoryStage({
     if (inputMode === 'direct') {
       const baseText = selectedItem
         ? trimmed
-          ? `${trimmed} (usando ${selectedItem.name})`
-          : `Destacar ${selectedItem.name} na cena`
+          ? `${trimmed} (${t(`usando ${selectedItem.name}`, `using ${selectedItem.name}`, `avec ${selectedItem.name}`)})`
+          : t(
+              `Destacar ${selectedItem.name} na cena`,
+              `Highlight ${selectedItem.name} in the scene`,
+              `Mettre en scène ${selectedItem.name}`,
+            )
         : trimmed;
       setInputText('');
       setSelectedItem(null);
@@ -401,9 +415,21 @@ export function StoryStage({
     const finalPrompt = selectedItem
       ? trimmed
         ? inputMode === 'say'
-          ? `Mostrando ${selectedItem.name}, você diz: "${trimmed}"`
-          : `Usar ${selectedItem.name}: ${trimmed}`
-        : `Usar ${selectedItem.name} na cena atual`
+          ? t(
+              `Mostrando ${selectedItem.name}, você diz: "${trimmed}"`,
+              `Showing ${selectedItem.name}, you say: "${trimmed}"`,
+              `En montrant ${selectedItem.name}, vous dites : « ${trimmed} »`,
+            )
+          : t(
+              `Usar ${selectedItem.name}: ${trimmed}`,
+              `Use ${selectedItem.name}: ${trimmed}`,
+              `Utiliser ${selectedItem.name} : ${trimmed}`,
+            )
+        : t(
+            `Usar ${selectedItem.name} na cena atual`,
+            `Use ${selectedItem.name} in the current scene`,
+            `Utiliser ${selectedItem.name} dans la scène actuelle`,
+          )
       : inputMode === 'say'
         ? formatSayText(trimmed)
         : trimmed;
@@ -438,7 +464,9 @@ export function StoryStage({
   const handleMentionNpcFromHud = (npc: NpcRecord) => {
     setInputMode('say');
     setInputText((prev) =>
-      prev.trim() ? `${prev.trim()} (para ${npc.name})` : `Para ${npc.name}: `,
+      prev.trim()
+        ? `${prev.trim()} (${t(`para ${npc.name}`, `to ${npc.name}`, `pour ${npc.name}`)})`
+        : t(`Para ${npc.name}: `, `To ${npc.name}: `, `Pour ${npc.name} : `),
     );
     onCloseMobileRightHud();
     setRightHudPeek(false);
@@ -447,7 +475,13 @@ export function StoryStage({
 
   const handleTravelFromHud = (loc: LocationRecord) => {
     setInputMode('act');
-    setInputText(`Seguir em direção a ${loc.name}`);
+    setInputText(
+      t(
+        `Seguir em direção a ${loc.name}`,
+        `Head toward ${loc.name}`,
+        `Se diriger vers ${loc.name}`,
+      ),
+    );
     onCloseMobileRightHud();
     setRightHudPeek(false);
     textareaRef.current?.focus();
@@ -579,7 +613,9 @@ export function StoryStage({
                         <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-surface)] via-transparent to-black/30" />
                         <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-sm">
                           <Maximize2 className="h-3 w-3" />
-                          {entry.imageEngine === 'gemini' ? 'Nano Banana 2.1' : 'Arte Demo'}
+                          {entry.imageEngine === 'gemini'
+                            ? 'Nano Banana 2.1'
+                            : t('Arte Demo', 'Demo Art', 'Art Démo')}
                         </span>
                       </button>
                     ) : null}
@@ -588,7 +624,13 @@ export function StoryStage({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
                           <BookOpen className="h-3.5 w-3.5" />
-                          <span>Prólogo · Crônica do Mundo</span>
+                          <span>
+                            {t(
+                              'Prólogo · Crônica do Mundo',
+                              'Prologue · World Chronicle',
+                              'Prologue · Chronique du Monde',
+                            )}
+                          </span>
                         </span>
                         <div className="flex items-center gap-2">
                           <span className="text-xs text-[var(--text-secondary)]">
@@ -601,7 +643,11 @@ export function StoryStage({
                             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:bg-[var(--bg-elevated)] disabled:opacity-45"
                           >
                             <ImagePlus className="h-3 w-3" />
-                            <span>{entry.imageUrl ? 'Regerar' : 'Ilustrar'}</span>
+                            <span>
+                              {entry.imageUrl
+                                ? t('Regerar', 'Regenerate', 'Régénérer')
+                                : t('Ilustrar', 'Illustrate', 'Illustrer')}
+                            </span>
                           </button>
                         </div>
                       </div>
@@ -619,7 +665,9 @@ export function StoryStage({
                             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                               <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
                                 <Scale className="h-3.5 w-3.5" />
-                                <span>Leis deste Universo</span>
+                                <span>
+                                  {t('Leis deste Universo', 'Laws of this Universe', 'Lois de cet Univers')}
+                                </span>
                               </div>
                               <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                                 {campaign.world.worldLaws}
@@ -631,7 +679,9 @@ export function StoryStage({
                             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                               <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
                                 <Flag className="h-3.5 w-3.5" />
-                                <span>Forças & Facções</span>
+                                <span>
+                                  {t('Forças & Facções', 'Forces & Factions', 'Forces & Factions')}
+                                </span>
                               </div>
                               <ul className="space-y-1 text-xs text-[var(--text-secondary)]">
                                 {campaign.codex.factions.slice(0, 4).map((fac) => (
@@ -683,7 +733,7 @@ export function StoryStage({
                         <div className="flex flex-wrap items-center justify-end gap-1.5 px-1 text-xs">
                           {playerSpeech.recipient ? (
                             <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
-                              Para {playerSpeech.recipient}
+                              {t('Para', 'To', 'Pour')} {playerSpeech.recipient}
                             </span>
                           ) : null}
                           <span className="font-bold text-[var(--accent)]">
@@ -704,7 +754,9 @@ export function StoryStage({
                               <strong className="text-[var(--text-primary)]">
                                 {entry.diceRoll.total}
                               </strong>{' '}
-                              {entry.diceRoll.testKind === 'attack_roll' ? 'vs CA' : 'vs CD'}{' '}
+                              {entry.diceRoll.testKind === 'attack_roll'
+                                ? t('vs CA', 'vs AC', 'vs CA')
+                                : t('vs CD', 'vs DC', 'vs DD')}{' '}
                               {entry.diceRoll.dc}
                             </span>
                             <span
@@ -747,10 +799,10 @@ export function StoryStage({
                       {entry.isDirection ? (
                         <>
                           <Wand2 className="h-3 w-3" />
-                          <span>Direção</span>
+                          <span>{t('Direção', 'Direct', 'Direction')}</span>
                         </>
                       ) : (
-                        '▸ Você'
+                        t('▸ Você', '▸ You', '▸ Vous')
                       )}
                     </span>
                     <div className="space-y-1.5">
@@ -777,7 +829,9 @@ export function StoryStage({
                                 ? ` ${formatModifier(entry.diceRoll.bonus)}${entry.diceRoll.bonusSource ? ` (${entry.diceRoll.bonusSource})` : ''}`
                                 : ''}{' '}
                             = <strong className="text-[var(--text-primary)]">{entry.diceRoll.total}</strong>{' '}
-                            {entry.diceRoll.testKind === 'attack_roll' ? 'vs CA' : 'vs CD'}{' '}
+                            {entry.diceRoll.testKind === 'attack_roll'
+                              ? t('vs CA', 'vs AC', 'vs CA')
+                              : t('vs CD', 'vs DC', 'vs DD')}{' '}
                             {entry.diceRoll.dc}
                           </span>
                           {entry.diceRoll.opposedLabel ? (
@@ -794,13 +848,21 @@ export function StoryStage({
                               }`}
                             >
                               {entry.diceRoll.rollMode === 'disadvantage'
-                                ? `Desvantagem (${entry.diceRoll.advantageSource})`
-                                : `Vantagem (${entry.diceRoll.advantageSource})`}
+                                ? t(
+                                    `Desvantagem (${entry.diceRoll.advantageSource})`,
+                                    `Disadvantage (${entry.diceRoll.advantageSource})`,
+                                    `Désavantage (${entry.diceRoll.advantageSource})`,
+                                  )
+                                : t(
+                                    `Vantagem (${entry.diceRoll.advantageSource})`,
+                                    `Advantage (${entry.diceRoll.advantageSource})`,
+                                    `Avantage (${entry.diceRoll.advantageSource})`,
+                                  )}
                             </span>
                           ) : null}
                           {entry.diceRoll.rerolledWithInspiration ? (
                             <span className="rounded bg-[#fbbf24]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#fbbf24]">
-                              ✦ Inspiração
+                              {t('✦ Inspiração', '✦ Inspiration', '✦ Inspiration')}
                             </span>
                           ) : null}
                           <span
@@ -832,7 +894,9 @@ export function StoryStage({
                   >
                     <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[var(--warning)]">
                       <Flame className="h-3.5 w-3.5" />
-                      <span>Pulso do Mundo Vivo</span>
+                      <span>
+                        {t('Pulso do Mundo Vivo', 'Living World Pulse', 'Pouls du Monde Vivant')}
+                      </span>
                     </div>
                     <p className="font-prose text-[var(--text-secondary)]">{entry.text}</p>
                   </div>
@@ -882,7 +946,7 @@ export function StoryStage({
                     >
                       <img
                         src={entry.imageUrl}
-                        alt={entry.imageCaption || entry.sceneTitle || 'Cena'}
+                        alt={entry.imageCaption || entry.sceneTitle || t('Cena', 'Scene', 'Scène')}
                         className="h-full w-full object-cover transition duration-500 group-hover/img:scale-[1.03]"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-surface)] via-transparent to-black/25" />
@@ -892,7 +956,9 @@ export function StoryStage({
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] backdrop-blur-sm">
                           <Maximize2 className="h-2.5 w-2.5" />
-                          {entry.imageEngine === 'gemini' ? 'Nano Banana 2.1' : 'Arte Demo'}
+                          {entry.imageEngine === 'gemini'
+                            ? 'Nano Banana 2.1'
+                            : t('Arte Demo', 'Demo Art', 'Art Démo')}
                         </span>
                       </div>
                     </button>
@@ -905,7 +971,7 @@ export function StoryStage({
                         <h2 className="font-display text-sm font-semibold tracking-wider text-[var(--accent)] uppercase">
                           {showSceneHeader
                             ? entry.sceneTitle || campaign.world.title
-                            : `${entry.location || campaign.currentLocation} · Turno ${entry.turn}`}
+                            : `${entry.location || campaign.currentLocation} · ${t('Turno', 'Turn', 'Tour')} ${entry.turn}`}
                         </h2>
                       </div>
                       <div className="flex items-center gap-2">
@@ -924,8 +990,8 @@ export function StoryStage({
                             onClick={() => onToggleSpeakEntry(entry.id, entry.text)}
                             title={
                               speakingEntryId === entry.id
-                                ? 'Parar narração em voz'
-                                : 'Ouvir cena narrada (Gemini 3.8 TTS)'
+                                ? t('Parar narração em voz', 'Stop voice narration', 'Arrêter la narration vocale')
+                                : t('Ouvir cena narrada (Gemini 3.8 TTS)', 'Listen to narrated scene (Gemini 3.8 TTS)', 'Écouter la scène (Gemini 3.8 TTS)')
                             }
                             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-45 ${
                               speakingEntryId === entry.id
@@ -936,7 +1002,7 @@ export function StoryStage({
                             {speakingEntryId === entry.id ? (
                               <>
                                 <Square className="h-3 w-3" />
-                                <span>Parar</span>
+                                <span>{t('Parar', 'Stop', 'Arrêter')}</span>
                               </>
                             ) : (
                               <>
@@ -948,7 +1014,9 @@ export function StoryStage({
                                   }`}
                                 />
                                 <span>
-                                  {loadingSpeechEntryId === entry.id ? '...' : 'Ouvir'}
+                                  {loadingSpeechEntryId === entry.id
+                                    ? '...'
+                                    : t('Ouvir', 'Listen', 'Écouter')}
                                 </span>
                               </>
                             )}
@@ -958,11 +1026,15 @@ export function StoryStage({
                           type="button"
                           disabled={Boolean(illustratingEntryId)}
                           onClick={() => onIllustrateEntry(entry.id)}
-                          title="Gerar ilustração desta cena"
+                          title={t('Gerar ilustração desta cena', 'Generate illustration for this scene', 'Générer une illustration de cette scène')}
                           className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-45"
                         >
                           <ImagePlus className="h-3 w-3" />
-                          <span>{entry.imageUrl ? 'Regerar' : 'Ilustrar'}</span>
+                          <span>
+                            {entry.imageUrl
+                              ? t('Regerar', 'Regenerate', 'Régénérer')
+                              : t('Ilustrar', 'Illustrate', 'Illustrer')}
+                          </span>
                         </button>
                       </div>
                     </header>
@@ -1008,12 +1080,20 @@ export function StoryStage({
                           <button
                             type="button"
                             onClick={onRerollLastTurn}
-                            title="Gastar 1 Ponto de Inspiração BG3 para rerrolar o dado d20 deste turno"
+                            title={t(
+                              'Gastar 1 Ponto de Inspiração BG3 para rerrolar o dado d20 deste turno',
+                              'Spend 1 Inspiration to reroll this turn’s d20',
+                              'Dépenser 1 Inspiration pour relancer le d20 de ce tour',
+                            )}
                             className="inline-flex items-center gap-1 rounded-lg border border-[#fbbf24]/50 bg-[#fbbf24]/12 px-2.5 py-1 text-[11px] font-semibold text-[#fbbf24] transition hover:bg-[#fbbf24]/22"
                           >
                             <Sparkles className="h-3 w-3" />
                             <span>
-                              Rerrolar d20 (Inspiração {campaign.player.inspiration ?? 1})
+                              {t(
+                                `Rerrolar d20 (Inspiração ${campaign.player.inspiration ?? 1})`,
+                                `Reroll d20 (Inspiration ${campaign.player.inspiration ?? 1})`,
+                                `Relancer d20 (Inspiration ${campaign.player.inspiration ?? 1})`,
+                              )}
                             </span>
                           </button>
                         ) : null}
@@ -1021,22 +1101,30 @@ export function StoryStage({
                           <button
                             type="button"
                             onClick={onRegenerateTurn}
-                            title="Gerar uma versão alternativa desta última resposta da IA"
+                            title={t(
+                              'Gerar uma versão alternativa desta última resposta da IA',
+                              'Generate an alternate take of the latest AI response',
+                              'Générer une variante de la dernière réponse IA',
+                            )}
                             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
                           >
                             <RotateCcw className="h-3 w-3" />
-                            <span>Regerar Cena</span>
+                            <span>{t('Regerar Cena', 'Regenerate Scene', 'Régénérer la scène')}</span>
                           </button>
                         ) : null}
                         {canUndo && onUndoTurn ? (
                           <button
                             type="button"
                             onClick={onUndoTurn}
-                            title="Voltar 1 turno instantaneamente (sem perder o progresso anterior)"
+                            title={t(
+                              'Voltar 1 turno instantaneamente (sem perder o progresso anterior)',
+                              'Rewind 1 turn instantly without losing prior progress',
+                              'Revenir 1 tour en arrière sans perdre la progression',
+                            )}
                             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--warning)] hover:text-[var(--warning)]"
                           >
                             <Undo2 className="h-3 w-3" />
-                            <span>Voltar 1 Turno</span>
+                            <span>{t('Voltar 1 Turno', 'Undo 1 Turn', 'Annuler 1 tour')}</span>
                           </button>
                         ) : null}
                       </div>
@@ -1075,10 +1163,11 @@ export function StoryStage({
                     </span>
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                        <span>Salvaguarda Exigida · D&amp;D 5.2</span>
+                        <span>{t('Salvaguarda Exigida · D&D 5.2', 'Saving Throw Required · D&D 5.2', 'Jet de sauvegarde requis · D&D 5.2')}</span>
                         <span>·</span>
                         <span className="font-mono-tech">
-                          {ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} vs CD {campaign.pendingSavingThrow.dc}
+                          {ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]}{' '}
+                          {t('vs CD', 'vs DC', 'vs DD')} {campaign.pendingSavingThrow.dc}
                         </span>
                       </div>
                       <h3 className="font-display mt-0.5 text-sm font-bold text-[var(--text-primary)] sm:text-base">
@@ -1086,9 +1175,17 @@ export function StoryStage({
                       </h3>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
                         {campaign.pendingSavingThrow.failDamageDice
-                          ? `Em falha: ${campaign.pendingSavingThrow.failDamageDice} de dano${campaign.pendingSavingThrow.halfOnSuccess ? ' (metade no sucesso)' : ''}.`
-                          : 'Resista ao efeito antes de agir.'}{' '}
-                        Seu bônus de Salvaguarda:{' '}
+                          ? t(
+                              `Em falha: ${campaign.pendingSavingThrow.failDamageDice} de dano${campaign.pendingSavingThrow.halfOnSuccess ? ' (metade no sucesso)' : ''}.`,
+                              `On fail: ${campaign.pendingSavingThrow.failDamageDice} damage${campaign.pendingSavingThrow.halfOnSuccess ? ' (half on save)' : ''}.`,
+                              `En cas d’échec : ${campaign.pendingSavingThrow.failDamageDice} dégâts${campaign.pendingSavingThrow.halfOnSuccess ? ' (moitié si réussi)' : ''}.`,
+                            )
+                          : t(
+                              'Resista ao efeito antes de agir.',
+                              'Resist the effect before acting.',
+                              'Résistez à l’effet avant d’agir.',
+                            )}{' '}
+                        {t('Seu bônus de Salvaguarda:', 'Your Saving Throw bonus:', 'Votre bonus de sauvegarde :')}{' '}
                         <strong className="font-mono-tech text-[var(--accent)]">
                           {formatModifier(
                             computeSavingThrowModifier(
@@ -1110,7 +1207,11 @@ export function StoryStage({
                   >
                     <Dices className="h-4 w-4" />
                     <span>
-                      Rolar Salvaguarda ({ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} CD {campaign.pendingSavingThrow.dc})
+                      {t(
+                        `Rolar Salvaguarda (${ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} CD ${campaign.pendingSavingThrow.dc})`,
+                        `Roll Saving Throw (${ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} DC ${campaign.pendingSavingThrow.dc})`,
+                        `Lancer Sauvegarde (${ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} DD ${campaign.pendingSavingThrow.dc})`,
+                      )}
                     </span>
                   </button>
                 </div>
@@ -1139,10 +1240,18 @@ export function StoryStage({
                     </span>
                     <div>
                       <p className="text-xs font-semibold text-[var(--text-primary)]">
-                        {campaign.actions.length} escolhas disponíveis
+                        {t(
+                          `${campaign.actions.length} escolhas disponíveis`,
+                          `${campaign.actions.length} choices available`,
+                          `${campaign.actions.length} choix disponibles`,
+                        )}
                       </p>
                       <p className="text-[11px] text-[var(--text-secondary)]">
-                        Toque para abrir ou escreva abaixo
+                        {t(
+                          'Toque para abrir ou escreva abaixo',
+                          'Tap to open or type below',
+                          'Touchez pour ouvrir ou écrivez ci-dessous',
+                        )}
                       </p>
                     </div>
                   </div>
@@ -1184,11 +1293,34 @@ export function StoryStage({
                 <div className="flex items-center gap-2.5">
                   <Shield className="h-4 w-4 shrink-0 animate-pulse text-amber-400" />
                   <span>
-                    <strong>Salvaguarda Pendente:</strong> resista a{' '}
-                    <strong className="text-[var(--text-primary)]">
-                      “{campaign.pendingSavingThrow.reason}”
-                    </strong>{' '}
-                    ({ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} vs CD {campaign.pendingSavingThrow.dc}) para continuar.
+                    {language === 'en' ? (
+                      <>
+                        <strong>Pending Save:</strong> resist{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          “{campaign.pendingSavingThrow.reason}”
+                        </strong>{' '}
+                        ({ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} vs DC{' '}
+                        {campaign.pendingSavingThrow.dc}) to continue.
+                      </>
+                    ) : language === 'fr' ? (
+                      <>
+                        <strong>Sauvegarde requise :</strong> résistez à{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          « {campaign.pendingSavingThrow.reason} »
+                        </strong>{' '}
+                        ({ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} vs DD{' '}
+                        {campaign.pendingSavingThrow.dc}) pour continuer.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Salvaguarda Pendente:</strong> resista a{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          “{campaign.pendingSavingThrow.reason}”
+                        </strong>{' '}
+                        ({ATTRIBUTE_META[campaign.pendingSavingThrow.ability].short[language]} vs CD{' '}
+                        {campaign.pendingSavingThrow.dc}) para continuar.
+                      </>
+                    )}
                   </span>
                 </div>
                 <button
@@ -1198,7 +1330,7 @@ export function StoryStage({
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:brightness-110"
                 >
                   <Dices className="h-3.5 w-3.5" />
-                  Rolar Salvaguarda
+                  {t('Rolar Salvaguarda', 'Roll Save', 'Lancer Sauvegarde')}
                 </button>
               </div>
             ) : campaign.activeWorldEvent ? (
@@ -1211,11 +1343,31 @@ export function StoryStage({
                 <div className="flex items-center gap-2.5">
                   <Zap className="h-4 w-4 shrink-0 animate-pulse" />
                   <span>
-                    <strong>Decisão Obrigatória:</strong> resolva o evento{' '}
-                    <strong className="text-[var(--text-primary)]">
-                      “{campaign.activeWorldEvent.title}”
-                    </strong>{' '}
-                    no chat acima para continuar a história.
+                    {language === 'en' ? (
+                      <>
+                        <strong>Required Decision:</strong> resolve event{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          “{campaign.activeWorldEvent.title}”
+                        </strong>{' '}
+                        above to continue the story.
+                      </>
+                    ) : language === 'fr' ? (
+                      <>
+                        <strong>Décision obligatoire :</strong> résolvez l’événement{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          « {campaign.activeWorldEvent.title} »
+                        </strong>{' '}
+                        ci-dessus pour continuer.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Decisão Obrigatória:</strong> resolva o evento{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          “{campaign.activeWorldEvent.title}”
+                        </strong>{' '}
+                        no chat acima para continuar a história.
+                      </>
+                    )}
                   </span>
                 </div>
                 <button
@@ -1228,7 +1380,7 @@ export function StoryStage({
                   }
                   className="shrink-0 rounded-xl border border-[#fbbf24]/55 bg-[#fbbf24]/18 px-3 py-1.5 text-[11px] font-semibold text-[#fbbf24] transition hover:bg-[#fbbf24]/30"
                 >
-                  Ir para o Evento ↓
+                  {t('Ir para o Evento ↓', 'Go to Event ↓', 'Aller à l’événement ↓')}
                 </button>
               </div>
             ) : isVigorCrisis ? (
@@ -1246,21 +1398,37 @@ export function StoryStage({
                     <div className="flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="font-display text-base font-semibold text-rose-400">
-                          0 PV · Salvaguardas Contra a Morte (D&amp;D 5.2)
+                          {t(
+                            '0 PV · Salvaguardas Contra a Morte (D&D 5.2)',
+                            '0 HP · Death Saving Throws (D&D 5.2)',
+                            '0 PV · Jets de sauvegarde contre la mort (D&D 5.2)',
+                          )}
                         </h3>
                         <div className="font-mono-tech flex items-center gap-3 text-xs font-bold">
                           <span className="text-emerald-400">
-                            Sucessos: {'●'.repeat(campaign.player.dnd.deathSaves.successes)}
+                            {t('Sucessos:', 'Successes:', 'Réussites :')} {'●'.repeat(campaign.player.dnd.deathSaves.successes)}
                             {'○'.repeat(Math.max(0, 3 - campaign.player.dnd.deathSaves.successes))}
                           </span>
                           <span className="text-rose-400">
-                            Falhas: {'✕'.repeat(campaign.player.dnd.deathSaves.failures)}
+                            {t('Falhas:', 'Failures:', 'Échecs :')} {'✕'.repeat(campaign.player.dnd.deathSaves.failures)}
                             {'○'.repeat(Math.max(0, 3 - campaign.player.dnd.deathSaves.failures))}
                           </span>
                         </div>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        Role <strong>1d20 puro (CD 10)</strong>: <strong>3 sucessos</strong> estabilizam você (retoma com 1 PV), <strong>Nat 20</strong> levanta com 1 PV imediatamente, <strong>Nat 1</strong> conta 2 falhas e <strong>3 falhas</strong> selam sua queda.
+                        {language === 'en' ? (
+                          <>
+                            Roll a <strong>flat 1d20 (DC 10)</strong>: <strong>3 successes</strong> stabilize you (revive with 1 HP), <strong>Nat 20</strong> revives immediately with 1 HP, <strong>Nat 1</strong> counts as 2 failures, and <strong>3 failures</strong> seal your fate.
+                          </>
+                        ) : language === 'fr' ? (
+                          <>
+                            Lancez <strong>1d20 pur (DD 10)</strong> : <strong>3 réussites</strong> vous stabilisent (reprise à 1 PV), un <strong>20 nat</strong> vous relève à 1 PV, un <strong>1 nat</strong> compte 2 échecs et <strong>3 échecs</strong> scellent votre chute.
+                          </>
+                        ) : (
+                          <>
+                            Role <strong>1d20 puro (CD 10)</strong>: <strong>3 sucessos</strong> estabilizam você (retoma com 1 PV), <strong>Nat 20</strong> levanta com 1 PV imediatamente, <strong>Nat 1</strong> conta 2 falhas e <strong>3 falhas</strong> selam sua queda.
+                          </>
+                        )}
                       </p>
 
                       <div className="mt-4 flex flex-wrap gap-2">
@@ -1272,7 +1440,13 @@ export function StoryStage({
                             className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:brightness-110 disabled:opacity-50"
                           >
                             <Dices className="h-4 w-4" />
-                            <span>Rolar Salvaguarda contra Morte (1d20 vs CD 10)</span>
+                            <span>
+                              {t(
+                                'Rolar Salvaguarda contra Morte (1d20 vs CD 10)',
+                                'Roll Death Saving Throw (1d20 vs DC 10)',
+                                'Lancer Sauvegarde contre la mort (1d20 vs DD 10)',
+                              )}
+                            </span>
                           </button>
                         ) : null}
 
@@ -1288,7 +1462,7 @@ export function StoryStage({
                           >
                             <Flame className="h-3.5 w-3.5" />
                             <span>
-                              Usar {item.name} ({item.dndStats?.healDice ?? '2d4+2'} PV)
+                              {t('Usar', 'Use', 'Utiliser')} {item.name} ({item.dndStats?.healDice ?? '2d4+2'} {t('PV', 'HP', 'PV')})
                             </span>
                           </button>
                         ))}
@@ -1300,7 +1474,7 @@ export function StoryStage({
                           className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-3.5 py-2.5 text-xs font-medium text-[var(--danger)] transition hover:bg-[var(--danger)]/20 disabled:opacity-50"
                         >
                           <Skull className="h-3.5 w-3.5" />
-                          <span>Aceitar o Destino</span>
+                          <span>{t('Aceitar o Destino', 'Accept Fate', 'Accepter le destin')}</span>
                         </button>
                       </div>
                     </div>
@@ -1312,10 +1486,14 @@ export function StoryStage({
                     </span>
                     <div className="flex-1">
                       <h3 className="font-display text-base font-semibold text-[var(--danger)]">
-                        À Beira do Colapso · Vigor 0
+                        {t('À Beira do Colapso · Vigor 0', 'On the Brink · Vigor 0', 'Au bord du gouffre · Vigueur 0')}
                       </h3>
                       <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        Seu personagem atingiu o limite físico. Role um Teste de Sobrevivência (d20 vs DC {DIFFICULTY_DC[campaign.difficulty]}), consuma um suprimento de emergência ou aceite o desfecho trágico.
+                        {t(
+                          `Seu personagem atingiu o limite físico. Role um Teste de Sobrevivência (d20 vs DC ${DIFFICULTY_DC[campaign.difficulty]}), consuma um suprimento de emergência ou aceite o desfecho trágico.`,
+                          `Your character has reached their physical limit. Roll a Survival Check (d20 vs DC ${DIFFICULTY_DC[campaign.difficulty]}), use an emergency supply, or accept the tragic end.`,
+                          `Votre personnage a atteint sa limite physique. Lancez un test de Survie (d20 vs DD ${DIFFICULTY_DC[campaign.difficulty]}), utilisez une réserve d’urgence ou acceptez cette fin tragique.`,
+                        )}
                       </p>
 
                       <div className="mt-4 flex flex-wrap gap-2">
@@ -1326,7 +1504,9 @@ export function StoryStage({
                           className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:brightness-110 disabled:opacity-50"
                         >
                           <Dices className="h-4 w-4" />
-                          <span>Rolar Teste de Sobrevivência (d20)</span>
+                          <span>
+                            {t('Rolar Teste de Sobrevivência (d20)', 'Roll Survival Check (d20)', 'Lancer test de Survie (d20)')}
+                          </span>
                         </button>
 
                         {consumables.map((item) => (
@@ -1340,7 +1520,7 @@ export function StoryStage({
                             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/15 px-3.5 py-2.5 text-xs font-semibold text-[var(--success)] transition hover:brightness-110 disabled:opacity-50"
                           >
                             <Flame className="h-3.5 w-3.5" />
-                            <span>Usar {item.name} (+30 Vigor)</span>
+                            <span>{t('Usar', 'Use', 'Utiliser')} {item.name} (+30 {t('Vigor', 'Vigor', 'Vigueur')})</span>
                           </button>
                         ))}
 
@@ -1351,7 +1531,7 @@ export function StoryStage({
                           className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-3.5 py-2.5 text-xs font-medium text-[var(--danger)] transition hover:bg-[var(--danger)]/20 disabled:opacity-50"
                         >
                           <Skull className="h-3.5 w-3.5" />
-                          <span>Aceitar o Destino</span>
+                          <span>{t('Aceitar o Destino', 'Accept Fate', 'Accepter le destin')}</span>
                         </button>
                       </div>
                     </div>
@@ -1364,7 +1544,19 @@ export function StoryStage({
                   <div className="mx-2.5 mb-2 flex items-center gap-2 rounded-xl border border-[var(--warning)]/60 bg-[var(--warning)]/12 px-3 py-2 text-xs text-[var(--warning)] md:mx-0 md:mb-3 md:px-4 md:py-2.5">
                     <Zap className="h-4 w-4 shrink-0" />
                     <span>
-                      <strong>Ponto de Ruptura (Tensão 100%):</strong> sua próxima ação desencadeia uma virada climática decisiva na cena!
+                      {language === 'en' ? (
+                        <>
+                          <strong>Breaking Point (Tension 100%):</strong> your next move triggers a decisive narrative climax!
+                        </>
+                      ) : language === 'fr' ? (
+                        <>
+                          <strong>Point de rupture (Tension 100%) :</strong> votre prochaine action déclenche un tournant décisif !
+                        </>
+                      ) : (
+                        <>
+                          <strong>Ponto de Ruptura (Tensão 100%):</strong> sua próxima ação desencadeia uma virada climática decisiva na cena!
+                        </>
+                      )}
                     </span>
                   </div>
                 ) : null}
@@ -1397,10 +1589,14 @@ export function StoryStage({
                   <div data-tour="choices-area" className="mb-3 space-y-1.5">
                     <div className="flex items-center justify-between px-1 text-[11px]">
                       <span className="font-semibold uppercase tracking-wider text-[var(--accent)]">
-                        Suas Escolhas
+                        {t('Suas Escolhas', 'Your Choices', 'Vos choix')}
                       </span>
                       <span className="text-[var(--text-muted)]">
-                        Clique para escolher ou escreva abaixo
+                        {t(
+                          'Clique para escolher ou escreva abaixo',
+                          'Click to choose or write below',
+                          'Cliquez pour choisir ou écrivez ci-dessous',
+                        )}
                       </span>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -1453,7 +1649,7 @@ export function StoryStage({
                                 </span>
                                 {cardCheck.requiresRoll ? (
                                   <span
-                                    title={`${cardCheck.reason || 'Teste de risco'} · ${attrShort} ${formatModifier(cardCheck.attributeMod)}${
+                                    title={`${cardCheck.reason || t('Teste de risco', 'Risk check', 'Test risqué')} · ${attrShort} ${formatModifier(cardCheck.attributeMod)}${
                                       cardCheck.bonusSource
                                         ? ` + ${cardCheck.bonusSource}`
                                         : ''
@@ -1472,10 +1668,14 @@ export function StoryStage({
                                   </span>
                                 ) : (
                                   <span
-                                    title="Avança a história sem rolagem de dado"
+                                    title={t(
+                                      'Avança a história sem rolagem de dado',
+                                      'Advances the story with no dice roll',
+                                      'Fait avancer l’histoire sans jet de dé',
+                                    )}
                                     className="rounded-md bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 text-[9px] font-semibold tracking-normal normal-case text-[var(--success)]"
                                   >
-                                    Livre
+                                    {t('Livre', 'Free', 'Libre')}
                                   </span>
                                 )}
                                 {action.unlockHint ? (
@@ -1494,7 +1694,11 @@ export function StoryStage({
                           <button
                             type="button"
                             onClick={(e) => handleCustomizeAction(e, action)}
-                            title="Editar ação antes de enviar"
+                            title={t(
+                              'Editar ação antes de enviar',
+                              'Edit action before sending',
+                              'Modifier l’action avant l’envoi',
+                            )}
                             className="shrink-0 rounded-md p-1 text-[var(--text-muted)] opacity-60 transition hover:bg-[var(--bg-canvas)] hover:text-[var(--accent)] group-hover:opacity-100"
                           >
                             <Pencil className="h-3 w-3" />
@@ -1517,7 +1721,11 @@ export function StoryStage({
                       <button
                         type="button"
                         onClick={() => setInputMode('act')}
-                        title="Descrever uma ação, movimento, exploração ou combate"
+                        title={t(
+                          'Descrever uma ação, movimento, exploração ou combate',
+                          'Describe an action, movement, exploration, or combat',
+                          'Décrire une action, un déplacement, une exploration ou un combat',
+                        )}
                         className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                           inputMode === 'act'
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
@@ -1526,13 +1734,17 @@ export function StoryStage({
                       >
                         <Compass className="h-3.5 w-3.5" />
                         <span>
-                          {language === 'en' ? 'Act' : 'Agir'}
+                          {t('Agir', 'Act', 'Agir')}
                         </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setInputMode('say')}
-                        title="Falar em diálogo com personagens da cena"
+                        title={t(
+                          'Falar em diálogo com personagens da cena',
+                          'Speak in dialogue with scene characters',
+                          'Parler en dialogue avec les personnages présents',
+                        )}
                         className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                           inputMode === 'say'
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
@@ -1541,17 +1753,17 @@ export function StoryStage({
                       >
                         <MessageSquare className="h-3.5 w-3.5" />
                         <span>
-                          {language === 'en'
-                            ? 'Say'
-                            : language === 'fr'
-                              ? 'Parler'
-                              : 'Falar'}
+                          {t('Falar', 'Say', 'Parler')}
                         </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setInputMode('direct')}
-                        title="Guiar a história como co-autor: mudar linha do tempo, apresentar personagens ou corrigir o cenário (sempre sem dado)"
+                        title={t(
+                          'Guiar a história como co-autor: mudar linha do tempo, apresentar personagens ou corrigir o cenário (sempre sem dado)',
+                          'Direct the story as co-author: adjust timeline, introduce characters, or tweak setting details (no dice roll)',
+                          'Diriger le récit en co-auteur : ajuster la chronologie, introduire des personnages ou adapter le décor (sans dé)',
+                        )}
                         className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                           inputMode === 'direct'
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
@@ -1560,11 +1772,7 @@ export function StoryStage({
                       >
                         <Wand2 className="h-3.5 w-3.5" />
                         <span>
-                          {language === 'en'
-                            ? 'Direct'
-                            : language === 'fr'
-                              ? 'Diriger'
-                              : 'Dirigir'}
+                          {t('Dirigir', 'Direct', 'Diriger')}
                         </span>
                       </button>
                     </div>
@@ -1576,8 +1784,16 @@ export function StoryStage({
                       onClick={cycleDicePolicy}
                       title={
                         inputMode === 'direct'
-                          ? 'Modo Dirigir nunca rola dado — a IA obedece sua direção narrativa'
-                          : 'Clique para alternar: d20 Automático (só quando há risco) → Forçar teste → Sem dado'
+                          ? t(
+                              'Modo Dirigir nunca rola dado — a IA obedece sua direção narrativa',
+                              'Direct mode never rolls dice — the AI follows your narrative cue',
+                              'Le mode Diriger ne lance jamais de dé — l’IA suit votre indication narrative',
+                            )
+                          : t(
+                              'Clique para alternar: d20 Automático (só quando há risco) → Forçar teste → Sem dado',
+                              'Click to cycle: Auto d20 (only on risk) → Force check → No dice',
+                              'Cliquez pour alterner : d20 Auto (si risqué) → Forcer test → Sans dé',
+                            )
                       }
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                         inputMode === 'direct'
@@ -1594,13 +1810,17 @@ export function StoryStage({
                       <Dices className="h-3.5 w-3.5" />
                       <span>
                         {inputMode === 'direct'
-                          ? 'Sem dado · Direção da História'
+                          ? t(
+                              'Sem dado · Direção da História',
+                              'No dice · Story Direction',
+                              'Sans dé · Direction du récit',
+                            )
                           : dicePolicy === 'force'
-                            ? 'd20: Forçar teste'
+                            ? t('d20: Forçar teste', 'd20: Force check', 'd20 : Forcer test')
                             : dicePolicy === 'off'
-                              ? 'Sem dado (Narrativo)'
+                              ? t('Sem dado (Narrativo)', 'No dice (Narrative)', 'Sans dé (Narratif)')
                               : liveAssessment.requiresRoll
-                                ? `Rolará d20 · ${liveAssessment.reason}${
+                                ? `${t('Rolará d20', 'Will roll d20', 'Jet d20')} · ${liveAssessment.reason}${
                                     liveAssessment.attribute
                                       ? ` (${ATTRIBUTE_META[liveAssessment.attribute].short[language]}${
                                           typeof liveAssessment.totalBonus === 'number' &&
@@ -1610,13 +1830,13 @@ export function StoryStage({
                                         })`
                                       : ''
                                   }`
-                                : 'd20 Auto · Sem dado'}
+                                : t('d20 Auto · Sem dado', 'd20 Auto · Free action', 'd20 Auto · Sans dé')}
                       </span>
                     </button>
 
                     {selectedItem ? (
                       <span className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)]">
-                        <span>Item: {selectedItem.name}</span>
+                        <span>{t('Item:', 'Item:', 'Objet :')} {selectedItem.name}</span>
                         <button
                           type="button"
                           onClick={() => setSelectedItem(null)}
@@ -1710,7 +1930,7 @@ export function StoryStage({
           <button
             type="button"
             onClick={onToggleRightHud}
-            title="Recolher Painel Direito (Zen Foco)"
+            title={t('Recolher Painel Direito (Zen Foco)', 'Collapse Right Panel (Zen Focus)', 'Replier le panneau droit (Focus Zen)')}
             className="absolute top-1/2 -left-3 z-20 flex h-12 w-5 -translate-y-1/2 items-center justify-center rounded-l-lg border border-r-0 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-muted)] shadow-md transition hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)]"
           >
             <ChevronRight className="h-3.5 w-3.5" />
@@ -1735,6 +1955,7 @@ export function StoryStage({
             onOpenEditProtagonist={onOpenEditProtagonist}
             onOpenLevelUpModal={onOpenLevelUpModal}
             onOpenRespec={onOpenRespec}
+            onOpenPartyBuild={onOpenPartyBuild}
             onMigrateToDnd52={onMigrateToDnd52}
             onMentionNpc={handleMentionNpcFromHud}
             onTravelLocation={handleTravelFromHud}
@@ -1756,7 +1977,7 @@ export function StoryStage({
               type="button"
               onMouseEnter={() => setRightHudPeek(true)}
               onClick={onToggleRightHud}
-              title="Puxar Painel Direito (Ficha & Mundo)"
+              title={t('Puxar Painel Direito (Ficha & Mundo)', 'Open Right Panel (Sheet & World)', 'Ouvrir le panneau droit (Fiche & Monde)')}
               className="fixed top-1/2 right-0 z-30 flex -translate-y-1/2 flex-col items-center gap-1 rounded-l-xl border border-r-0 border-[var(--border-strong)] bg-[var(--bg-glass)] px-1 py-4 text-[var(--text-muted)] shadow-lg backdrop-blur-xl transition hover:px-1.5 hover:text-[var(--accent)]"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
@@ -1769,7 +1990,7 @@ export function StoryStage({
             >
               <div className="mb-1.5 flex items-center justify-between px-1.5">
                 <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
-                  Ficha & Mundo (Prévia Zen)
+                  {t('Ficha & Mundo (Prévia Zen)', 'Sheet & World (Zen Peek)', 'Fiche & Monde (Aperçu Zen)')}
                 </span>
                 <button
                   type="button"
@@ -1777,11 +1998,11 @@ export function StoryStage({
                     setRightHudPeek(false);
                     onToggleRightHud();
                   }}
-                  title="Fixar Painel Direito em Split"
+                  title={t('Fixar Painel Direito em Split', 'Pin Right Panel Split', 'Épingler le panneau droit')}
                   className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:brightness-110"
                 >
                   <Pin className="h-3 w-3" />
-                  Fixar Split
+                  {t('Fixar Split', 'Pin Split', 'Épingler')}
                 </button>
               </div>
               <div className="min-h-0 flex-1 overflow-hidden">
@@ -1826,6 +2047,10 @@ export function StoryStage({
                     setRightHudPeek(false);
                     onOpenRespec?.();
                   }}
+                  onOpenPartyBuild={(npcId) => {
+                    setRightHudPeek(false);
+                    onOpenPartyBuild?.(npcId);
+                  }}
                   onMigrateToDnd52={() => {
                     setRightHudPeek(false);
                     onMigrateToDnd52?.();
@@ -1865,7 +2090,7 @@ export function StoryStage({
           >
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="font-display text-sm font-semibold text-[var(--accent)]">
-                Mundo, Memória & Ficha
+                {t('Mundo, Memória & Ficha', 'World, Memory & Sheet', 'Monde, Mémoire & Fiche')}
               </span>
               <button
                 type="button"
@@ -1917,6 +2142,10 @@ export function StoryStage({
                   onCloseMobileRightHud();
                   onOpenRespec?.();
                 }}
+                onOpenPartyBuild={(npcId) => {
+                  onCloseMobileRightHud();
+                  onOpenPartyBuild?.(npcId);
+                }}
                 onMigrateToDnd52={() => {
                   onCloseMobileRightHud();
                   onMigrateToDnd52?.();
@@ -1957,14 +2186,16 @@ export function StoryStage({
             </button>
             <img
               src={lightboxImage.url}
-              alt={lightboxImage.caption || 'Ilustração'}
+              alt={lightboxImage.caption || t('Ilustração', 'Illustration', 'Illustration')}
               className="max-h-[80vh] w-full object-contain"
             />
             {lightboxImage.caption ? (
               <div className="flex items-center justify-between border-t border-[var(--border-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">
                 <span>{lightboxImage.caption}</span>
                 <span className="text-[11px] text-[var(--accent)]">
-                  {lightboxImage.engine === 'gemini' ? 'Gemini Nano Banana 2.1' : 'Arte Procedural Demo'}
+                  {lightboxImage.engine === 'gemini'
+                    ? 'Gemini Nano Banana 2.1'
+                    : t('Arte Procedural Demo', 'Procedural Demo Art', 'Art procédural démo')}
                 </span>
               </div>
             ) : null}

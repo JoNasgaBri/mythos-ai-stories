@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DIFFICULTIES, READER_FONT_OPTIONS } from '../data/presets';
+import { pickLang, useI18n } from '../i18n';
 import type { PwaState } from '../hooks/usePwaInstall';
 import type { ApiHealthStatus } from '../services/storyApi';
 import type {
@@ -23,62 +24,75 @@ import type {
   ResponseLength,
 } from '../types/game';
 
-const LENGTH_OPTIONS: Array<{
-  id: ResponseLength;
-  label: string;
-  hint: string;
-}> = [
-  { id: 'short', label: 'Direta', hint: '1–2 parágrafos' },
-  { id: 'normal', label: 'Equilibrada', hint: '2–3 parágrafos' },
-  { id: 'literary', label: 'Literária', hint: '3–4 parágrafos' },
-  { id: 'epic', label: 'Épica', hint: '4–6 parágrafos' },
+const getLengthOptions = (
+  lang: LanguageId,
+): Array<{ id: ResponseLength; label: string; hint: string }> => [
+  { id: 'short', label: pickLang(lang, 'Direta', 'Brief', 'Concis'), hint: pickLang(lang, '1–2 parágrafos', '1–2 paragraphs', '1–2 paragraphes') },
+  { id: 'normal', label: pickLang(lang, 'Equilibrada', 'Balanced', 'Équilibrée'), hint: pickLang(lang, '2–3 parágrafos', '2–3 paragraphs', '2–3 paragraphes') },
+  { id: 'literary', label: pickLang(lang, 'Literária', 'Literary', 'Littéraire'), hint: pickLang(lang, '3–4 parágrafos', '3–4 paragraphs', '3–4 paragraphes') },
+  { id: 'epic', label: pickLang(lang, 'Épica', 'Epic', 'Épique'), hint: pickLang(lang, '4–6 parágrafos', '4–6 paragraphs', '4–6 paragraphes') },
 ];
 
-const STYLE_OPTIONS: Array<{
-  id: NarrativeStyle;
-  label: string;
-  desc: string;
-}> = [
+const getStyleOptions = (
+  lang: LanguageId,
+): Array<{ id: NarrativeStyle; label: string; desc: string }> => [
   {
     id: 'balanced',
-    label: 'Equilibrado',
-    desc: 'Ação, diálogos e descrição na medida.',
+    label: pickLang(lang, 'Equilibrado', 'Balanced', 'Équilibré'),
+    desc: pickLang(lang, 'Ação, diálogos e descrição na medida.', 'Action, dialogue, and description in balance.', 'Action, dialogues et description équilibrés.'),
   },
   {
     id: 'dialogue',
-    label: 'Diálogos & Vínculos',
-    desc: 'Mais conversas, química e NPCs vivos.',
+    label: pickLang(lang, 'Diálogos & Vínculos', 'Dialogue & Bonds', 'Dialogues & Liens'),
+    desc: pickLang(lang, 'Mais conversas, química e NPCs vivos.', 'More conversation, chemistry, and living NPCs.', 'Plus de conversations, alchimie et PNJ vivants.'),
   },
   {
     id: 'cinematic',
-    label: 'Cinematográfico',
-    desc: 'Atmosfera densa, ritmo de livro/série.',
+    label: pickLang(lang, 'Cinematográfico', 'Cinematic', 'Cinématographique'),
+    desc: pickLang(lang, 'Atmosfera densa, ritmo de livro/série.', 'Dense atmosphere with novel/TV drama pacing.', 'Atmosphère dense au rythme roman/série.'),
   },
   {
     id: 'tactical',
-    label: 'RPG Tático',
-    desc: 'Detalhes de preparo, itens e consequências.',
+    label: pickLang(lang, 'RPG Tático', 'Tactical RPG', 'JDR Tactique'),
+    desc: pickLang(lang, 'Detalhes de preparo, itens e consequências.', 'Details on prep, gear, and sharp consequences.', 'Détails sur préparation, objets et conséquences.'),
   },
 ];
 
-const PERSPECTIVE_OPTIONS: Array<{ id: NarrativePerspective; label: string }> = [
-  { id: 'adaptive', label: 'Adaptativa' },
-  { id: 'second', label: '2ª Pessoa (Você)' },
-  { id: 'third', label: '3ª Pessoa' },
+const getPerspectiveOptions = (
+  lang: LanguageId,
+): Array<{ id: NarrativePerspective; label: string }> => [
+  { id: 'adaptive', label: pickLang(lang, 'Adaptativa', 'Adaptive', 'Adaptative') },
+  { id: 'second', label: pickLang(lang, '2ª Pessoa (Você)', '2nd Person (You)', '2e Personne (Vous)') },
+  { id: 'third', label: pickLang(lang, '3ª Pessoa', '3rd Person', '3e Personne') },
 ];
 
-const CUSTOM_PROMPT_PRESETS = [
+const getCustomPromptPresets = (lang: LanguageId) => [
   {
-    label: 'Diálogos Longos',
-    text: 'Escreva cenas desenvolvidas com diálogos naturais entre os personagens usando falas diretas. Deixe os NPCs terem personalidade forte e reações detalhadas.',
+    label: pickLang(lang, 'Diálogos Longos', 'Rich Dialogue', 'Dialogues Riches'),
+    text: pickLang(
+      lang,
+      'Escreva cenas desenvolvidas com diálogos naturais entre os personagens usando falas diretas. Deixe os NPCs terem personalidade forte e reações detalhadas.',
+      'Write rich scenes with natural spoken dialogue between characters using direct lines. Give NPCs strong personalities and detailed reactions.',
+      'Écrivez des scènes riches avec des dialogues naturels directs entre les personnages, donnant aux PNJ une forte personnalité et des réactions détaillées.',
+    ),
   },
   {
-    label: 'Realismo & Preparo',
-    text: 'Mantenha tom pé no chão e realista: detalhe finanças, logística, suprimentos, rotas e consequências reais das escolhas sem apressar os eventos.',
+    label: pickLang(lang, 'Realismo & Preparo', 'Realism & Logistics', 'Réalisme & Logistique'),
+    text: pickLang(
+      lang,
+      'Mantenha tom pé no chão e realista: detalhe finanças, logística, suprimentos, rotas e consequências reais das escolhas sem apressar os eventos.',
+      'Keep a grounded, realistic tone: detail finances, logistics, supplies, routes, and real consequences without rushing events.',
+      'Gardez un ton réaliste et ancré : détaillez finances, logistique, provisions, itinéraires et vraies conséquences sans précipiter les événements.',
+    ),
   },
   {
-    label: 'Estilo Livro Épico',
-    text: 'Use prosa rica estilo romance literário, explorando pensamentos, subtexto emocional, cheiros, luz e tensão crescente em cada parágrafo.',
+    label: pickLang(lang, 'Estilo Livro Épico', 'Epic Novel Style', 'Style Roman Épique'),
+    text: pickLang(
+      lang,
+      'Use prosa rica estilo romance literário, explorando pensamentos, subtexto emocional, cheiros, luz e tensão crescente em cada parágrafo.',
+      'Use rich literary prose exploring inner thoughts, emotional subtext, sensory details, lighting, and rising tension in every paragraph.',
+      'Employez une prose littéraire riche explorant pensées, sous-texte émotionnel, détails sensoriels, lumière et tension croissante.',
+    ),
   },
 ];
 
@@ -107,8 +121,14 @@ export function SettingsDrawer({
   onUpdateSettings,
   onChangeCampaignDifficulty,
 }: SettingsDrawerProps) {
+  const { tr } = useI18n();
   const [tab, setTab] = useState<'ai' | 'game' | 'reading'>(initialTab);
   const [showKey, setShowKey] = useState(false);
+
+  const lengthOptions = getLengthOptions(settings.language);
+  const styleOptions = getStyleOptions(settings.language);
+  const perspectiveOptions = getPerspectiveOptions(settings.language);
+  const customPromptPresets = getCustomPromptPresets(settings.language);
 
   useEffect(() => {
     if (open) {
@@ -120,12 +140,12 @@ export function SettingsDrawer({
 
   const hasLocalKey = Boolean(settings.geminiApiKey.trim());
   const connectionLabel = settings.forceDemoMode
-    ? 'Modo Demo Forçado (Offline)'
+    ? tr('Modo Demo Forçado (Offline)', 'Forced Demo Mode (Offline)', 'Mode Démo Forcé (Hors ligne)')
     : hasLocalKey
-      ? 'Chave Gemini Local Conectada'
+      ? tr('Chave Gemini Local Conectada', 'Local Gemini Key Connected', 'Clé Gemini Locale Connectée')
       : apiHealth.hasServerKey
-        ? 'Chave do Servidor (.env) Ativa'
-        : 'Modo Demo Imersivo (Sem Chave)';
+        ? tr('Chave do Servidor (.env) Ativa', 'Server Key (.env) Active', 'Clé Serveur (.env) Active')
+        : tr('Modo Demo Imersivo (Sem Chave)', 'Immersive Demo Mode (No Key)', 'Mode Démo Immersif (Sans Clé)');
 
   return (
     <div className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
@@ -139,10 +159,10 @@ export function SettingsDrawer({
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div>
             <h2 className="font-display text-lg font-semibold tracking-wide text-[var(--text-primary)]">
-              Ajustes do Motor & Leitura
+              {tr('Ajustes do Motor & Leitura', 'Engine & Reading Settings', 'Réglages Moteur & Lecture')}
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Controle IA, dificuldade em tempo real e tipografia.
+              {tr('Controle IA, dificuldade em tempo real e tipografia.', 'Control AI, live difficulty, and typography.', 'Contrôlez l’IA, la difficulté et la typographie.')}
             </p>
           </div>
           <button
@@ -166,7 +186,7 @@ export function SettingsDrawer({
             }`}
           >
             <Sliders className="h-3.5 w-3.5" />
-            Jogo
+            {tr('Jogo', 'Game', 'Jeu')}
           </button>
           <button
             type="button"
@@ -178,7 +198,7 @@ export function SettingsDrawer({
             }`}
           >
             <Type className="h-3.5 w-3.5" />
-            Leitura
+            {tr('Leitura', 'Reading', 'Lecture')}
           </button>
           <button
             type="button"
@@ -190,7 +210,7 @@ export function SettingsDrawer({
             }`}
           >
             <Cpu className="h-3.5 w-3.5" />
-            Gemini IA
+            {tr('Gemini IA', 'Gemini AI', 'Gemini IA')}
           </button>
         </div>
 
@@ -201,7 +221,7 @@ export function SettingsDrawer({
               <div>
                 <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  Idioma da Crônica
+                  {tr('Idioma da Crônica', 'Chronicle & UI Language', 'Langue du Jeu & Chronique')}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {(
@@ -229,7 +249,7 @@ export function SettingsDrawer({
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Dificuldade & Rigor do Destino
+                  {tr('Dificuldade & Rigor do Destino', 'Difficulty & Fate Severity', 'Difficulté & Sévérité du Destin')}
                 </label>
                 <div className="space-y-2">
                   {DIFFICULTIES.map((diff) => {
@@ -268,7 +288,7 @@ export function SettingsDrawer({
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Extensão da Narração
+                    {tr('Extensão da Narração', 'Narration Length', 'Longueur de Narration')}
                   </label>
                   <button
                     type="button"
@@ -276,11 +296,11 @@ export function SettingsDrawer({
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
                   >
                     <Sparkles className="h-3 w-3" />
-                    Personalizar IA
+                    {tr('Personalizar IA', 'Customize AI', 'Personnaliser IA')}
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  {LENGTH_OPTIONS.map((len) => (
+                  {lengthOptions.map((len) => (
                     <button
                       key={len.id}
                       type="button"
@@ -301,19 +321,23 @@ export function SettingsDrawer({
               <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
                 <div>
                   <div className="text-sm font-medium text-[var(--text-primary)]">
-                    Diretor de Eventos (AI Storyteller)
+                    {tr('Diretor de Eventos (AI Storyteller)', 'Event Director (AI Storyteller)', 'Directeur d’Événements (Storyteller)')}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Gera dilemas inesperados após suas decisões com cooldown de respiro (estilo RimWorld / WebSim).
+                    {tr(
+                      'Gera dilemas inesperados após suas decisões com cooldown de respiro (estilo RimWorld / WebSim).',
+                      'Generates unexpected dilemmas after decisions with breathing cooldown (RimWorld / WebSim style).',
+                      'Génère des dilemmes imprévus après vos décisions avec temps de répit.',
+                    )}
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
-                      { id: 'balanced', label: 'Equilibrado', hint: 'A cada 4–6 turnos' },
-                      { id: 'slow', label: 'Lento & Épico', hint: 'Longa calma + marcos' },
-                      { id: 'chaotic', label: 'Imprevisível', hint: 'Surpresas caóticas' },
-                      { id: 'manual', label: 'Manual', hint: 'Só ao clicar em ⚡' },
+                      { id: 'balanced', label: tr('Equilibrado', 'Balanced', 'Équilibré'), hint: tr('A cada 4–6 turnos', 'Every 4–6 turns', 'Tous les 4–6 tours') },
+                      { id: 'slow', label: tr('Lento & Épico', 'Slow & Epic', 'Lent & Épique'), hint: tr('Longa calma + marcos', 'Long calm + milestones', 'Long calme + jalons') },
+                      { id: 'chaotic', label: tr('Imprevisível', 'Unpredictable', 'Imprévisible'), hint: tr('Surpresas caóticas', 'Chaotic surprises', 'Surprises chaotiques') },
+                      { id: 'manual', label: tr('Manual', 'Manual', 'Manuel'), hint: tr('Só ao clicar em ⚡', 'Only on ⚡ click', 'Seulement via ⚡') },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -332,7 +356,11 @@ export function SettingsDrawer({
                   ))}
                 </div>
                 <p className="text-[10px] text-[var(--text-muted)]">
-                  Quando um evento dispara, ele aparece direto no chat da história e exige que você escolha uma das decisões para continuar.
+                  {tr(
+                    'Quando um evento dispara, ele aparece direto no chat da história e exige que você escolha uma das decisões para continuar.',
+                    'When an event triggers, it appears directly in the story feed and requires your choice to continue.',
+                    'Lorsqu’un événement se déclenche, il apparaît dans le récit et exige un choix pour continuer.',
+                  )}
                 </p>
               </div>
 
@@ -340,10 +368,14 @@ export function SettingsDrawer({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      Nomes Clássicos de D&amp;D 5.2 em Todos os Mundos
+                      {tr('Nomes Clássicos de D&D 5.2 em Todos os Mundos', 'Classic D&D 5.2 Names in All Worlds', 'Noms Classiques D&D 5.2 Partout')}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Desligado (padrão): adapta nomes ao gênero (ex.: Netrunner, Hacking, Medkit). Ligado: exibe sempre os termos clássicos (Mago, Arcanismo, Poção).
+                      {tr(
+                        'Desligado (padrão): adapta nomes ao gênero (ex.: Netrunner, Hacking, Medkit). Ligado: exibe sempre os termos clássicos (Mago, Arcanismo, Poção).',
+                        'Off (default): adapts names to genre (e.g., Netrunner, Hacking, Medkit). On: always shows classic fantasy names (Wizard, Arcana, Potion).',
+                        'Désactivé (défaut) : adapte au genre (Netrunner, Medtech). Activé : affiche toujours les noms classiques (Magicien, Arcanes).',
+                      )}
                     </p>
                   </div>
                   <input
@@ -361,10 +393,14 @@ export function SettingsDrawer({
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      Pulso de Mundo Vivo
+                      {tr('Pulso de Mundo Vivo', 'Living World Pulse', 'Pouls du Monde Vivant')}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      O mundo avança sozinho se você hesitar por tempo demais.
+                      {tr(
+                        'O mundo avança sozinho se você hesitar por tempo demais.',
+                        'The world advances on its own if you linger too long.',
+                        'Le monde progresse de lui-même si vous hésitez trop longtemps.',
+                      )}
                     </p>
                   </div>
                   <input
@@ -379,7 +415,7 @@ export function SettingsDrawer({
                 {settings.livingWorldEnabled ? (
                   <div className="mt-4">
                     <div className="mb-1 flex justify-between text-xs text-[var(--text-secondary)]">
-                      <span>Cadência</span>
+                      <span>{tr('Cadência', 'Interval', 'Cadence')}</span>
                       <span className="font-mono-tech text-[var(--accent)]">
                         {settings.livingWorldSeconds}s
                       </span>
@@ -402,7 +438,7 @@ export function SettingsDrawer({
               {/* App Instalável (PWA) & Tour Interativo */}
               <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Aplicativo & Tutorial Guiado
+                  {tr('Aplicativo & Tutorial Guiado', 'App & Guided Tutorial', 'Application & Tutoriel Guidé')}
                 </label>
 
                 {onStartInteractiveTour ? (
@@ -418,10 +454,10 @@ export function SettingsDrawer({
                       <Compass className="h-4 w-4 shrink-0 text-[#c4b5fd]" />
                       <div>
                         <div className="text-xs font-semibold text-[var(--text-primary)]">
-                          Iniciar Tour Interativo (9 passos)
+                          {tr('Iniciar Tour Interativo (9 passos)', 'Start Interactive Tour (9 steps)', 'Lancer la Visite Guidée (9 étapes)')}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)]">
-                          Destaques ao vivo sobre os botões reais da tela.
+                          {tr('Destaques ao vivo sobre os botões reais da tela.', 'Live highlights over the real interface controls.', 'Mise en avant en direct des commandes à l’écran.')}
                         </div>
                       </div>
                     </div>
@@ -435,13 +471,13 @@ export function SettingsDrawer({
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-[var(--text-primary)]">
                           {pwa.isStandalone
-                            ? 'App Instalado (Modo Tela Cheia)'
-                            : 'Instalar MYTHOS como App (PWA)'}
+                            ? tr('App Instalado (Modo Tela Cheia)', 'App Installed (Full Screen)', 'App Installée (Plein Écran)')
+                            : tr('Instalar MYTHOS como App (PWA)', 'Install MYTHOS as App (PWA)', 'Installer MYTHOS en App (PWA)')}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)]">
                           {pwa.isStandalone
-                            ? 'Leitura offline ativa para crônicas, Codex e Docs.'
-                            : 'Ícone na tela inicial + modo leitura offline.'}
+                            ? tr('Leitura offline ativa para crônicas, Codex e Docs.', 'Offline reading active for chronicles, Codex & Docs.', 'Lecture hors ligne active pour chroniques, Codex et Docs.')
+                            : tr('Ícone na tela inicial + modo leitura offline.', 'Home screen icon + offline reading mode.', 'Icône d’accueil + lecture hors ligne.')}
                         </div>
                       </div>
                     </div>
@@ -459,7 +495,7 @@ export function SettingsDrawer({
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
                       >
                         <Download className="h-3 w-3" />
-                        <span>Instalar</span>
+                        <span>{tr('Instalar', 'Install', 'Installer')}</span>
                       </button>
                     ) : null}
                   </div>
@@ -472,7 +508,7 @@ export function SettingsDrawer({
             <>
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Superfície de Leitura
+                  {tr('Superfície de Leitura', 'Reading Surface', 'Surface de Lecture')}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -484,9 +520,9 @@ export function SettingsDrawer({
                         : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
                     }`}
                   >
-                    <div className="text-sm font-semibold">Escuro Atmosférico</div>
+                    <div className="text-sm font-semibold">{tr('Escuro Atmosférico', 'Atmospheric Dark', 'Sombre Atmosphérique')}</div>
                     <div className="text-xs text-[var(--text-muted)]">
-                      Imersão noturna com brilho sutil
+                      {tr('Imersão noturna com brilho sutil', 'Night immersion with subtle glow', 'Immersion nocturne avec lueur douce')}
                     </div>
                   </button>
                   <button
@@ -498,9 +534,9 @@ export function SettingsDrawer({
                         : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
                     }`}
                   >
-                    <div className="text-sm font-semibold">Papel Editorial</div>
+                    <div className="text-sm font-semibold">{tr('Papel Editorial', 'Editorial Paper', 'Papier Éditorial')}</div>
                     <div className="text-xs text-[var(--text-muted)]">
-                      Leitura limpa estilo livro impresso
+                      {tr('Leitura limpa estilo livro impresso', 'Crisp printed-book reading', 'Lecture claire façon livre imprimé')}
                     </div>
                   </button>
                 </div>
@@ -508,7 +544,7 @@ export function SettingsDrawer({
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Tipografia da História
+                  {tr('Tipografia da História', 'Story Typography', 'Typographie du Récit')}
                 </label>
                 <div className="space-y-2">
                   {READER_FONT_OPTIONS.map((font) => (
@@ -531,7 +567,7 @@ export function SettingsDrawer({
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Estilo de Diálogo & Mensagens
+                  {tr('Estilo de Diálogo & Mensagens', 'Dialogue & Message Style', 'Style des Dialogues & Messages')}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -543,9 +579,9 @@ export function SettingsDrawer({
                         : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    <div className="text-xs font-semibold">Balões & Mensagens</div>
+                    <div className="text-xs font-semibold">{tr('Balões & Mensagens', 'Bubbles & Messages', 'Bulles & Messages')}</div>
                     <p className="mt-0.5 text-[10px] opacity-80">
-                      Falas com retrato/nome e cards de WhatsApp/Rádio.
+                      {tr('Falas com retrato/nome e cards de WhatsApp/Rádio.', 'Speech cards with portrait/name & Radio/Chat.', 'Dialogues avec portrait et cartes Radio/SMS.')}
                     </p>
                   </button>
                   <button
@@ -557,9 +593,9 @@ export function SettingsDrawer({
                         : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    <div className="text-xs font-semibold">Livro Clássico</div>
+                    <div className="text-xs font-semibold">{tr('Livro Clássico', 'Classic Novel', 'Roman Classique')}</div>
                     <p className="mt-0.5 text-[10px] opacity-80">
-                      Texto corrido literário sem balões de fala.
+                      {tr('Texto corrido literário sem balões de fala.', 'Flowing literary prose without speech bubbles.', 'Prose littéraire continue sans bulles.')}
                     </p>
                   </button>
                 </div>
@@ -567,7 +603,7 @@ export function SettingsDrawer({
 
               <div>
                 <div className="mb-2 flex justify-between text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  <span>Tamanho do Texto</span>
+                  <span>{tr('Tamanho do Texto', 'Text Size', 'Taille du Texte')}</span>
                   <span className="font-mono-tech text-[var(--accent)]">
                     {settings.readerFontSize}px
                   </span>
@@ -589,10 +625,10 @@ export function SettingsDrawer({
                 <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                   <div>
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      Animação de Dado d20
+                      {tr('Animação de Dado d20', 'd20 Dice Animation', 'Animation du Dé d20')}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Exibe o d20 girando na tela durante testes de risco.
+                      {tr('Exibe o d20 girando na tela durante testes de risco.', 'Shows rolling 3D-style d20 during risky checks.', 'Affiche le dé d20 à l’écran lors des tests.')}
                     </p>
                   </div>
                   <input
@@ -608,10 +644,14 @@ export function SettingsDrawer({
                 <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                   <div>
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      Auto-ilustrar Novos Locais & Capítulos
+                      {tr('Auto-ilustrar Novos Locais & Capítulos', 'Auto-illustrate New Places & Chapters', 'Auto-illustrer Lieux & Chapitres')}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Gera arte automática quando você entra em um local inédito (usa Nano Banana 2.1 se Gemini ativo).
+                      {tr(
+                        'Gera arte automática quando você entra em um local inédito (usa Nano Banana 2.1 se Gemini ativo).',
+                        'Automatically generates scene art when entering a new place (uses Nano Banana 2.1 when Gemini is active).',
+                        'Génère une illustration automatique à la découverte d’un lieu.',
+                      )}
                     </p>
                   </div>
                   <input
@@ -627,10 +667,10 @@ export function SettingsDrawer({
                 <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                   <div>
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      Efeitos Visuais de Clima & Horário
+                      {tr('Efeitos Visuais de Clima & Horário', 'Weather & Time-of-Day Effects', 'Effets Visuels Météo & Heure')}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Chuva sutil, neblina, neve e tom de luz do dia/noite no fundo da tela.
+                      {tr('Chuva sutil, neblina, neve e tom de luz do dia/noite no fundo da tela.', 'Subtle rain, fog, snow, and day/night lighting in background.', 'Pluie, brouillard, neige et lumière jour/nuit en arrière-plan.')}
                     </p>
                   </div>
                   <input
@@ -647,10 +687,10 @@ export function SettingsDrawer({
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="text-sm font-medium text-[var(--text-primary)]">
-                        Som Ambiente Procedural
+                        {tr('Som Ambiente Procedural', 'Procedural Ambient Audio', 'Ambiance Sonore Procédurale')}
                       </div>
                       <p className="text-xs text-[var(--text-muted)]">
-                        Trilha sonora sutil sintetizada no navegador de acordo com o tema do mundo.
+                        {tr('Trilha sonora sutil sintetizada no navegador de acordo com o tema do mundo.', 'Subtle procedural soundscape synthesized in-browser to match the world theme.', 'Bande-son subtile synthétisée selon le thème du monde.')}
                       </p>
                     </div>
                     <input
@@ -665,7 +705,7 @@ export function SettingsDrawer({
                   {settings.ambientSoundEnabled ? (
                     <div className="mt-3">
                       <div className="mb-1 flex justify-between text-xs text-[var(--text-secondary)]">
-                        <span>Volume do Ambiente</span>
+                        <span>{tr('Volume do Ambiente', 'Ambient Volume', 'Volume Ambiance')}</span>
                         <span className="font-mono-tech text-[var(--accent)]">
                           {Math.round(settings.ambientVolume * 100)}%
                         </span>
@@ -694,20 +734,24 @@ export function SettingsDrawer({
             <>
               <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] p-4">
                 <div className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                  Status do Motor
+                  {tr('Status do Motor', 'Engine Status', 'État du Moteur')}
                 </div>
                 <div className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
                   {connectionLabel}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Sem chave configurada, o MYTHOS roda o <strong>Modo Demo Imersivo</strong> localmente para testar mundos, dados, inventário e temas. Conecte sua chave Gemini para geração infinita real.
+                  {tr(
+                    'Sem chave configurada, o MYTHOS roda o Modo Demo Imersivo localmente para testar mundos, dados, inventário e temas. Conecte sua chave Gemini para geração infinita real.',
+                    'Without an API key, MYTHOS runs Immersive Demo Mode locally so you can test worlds, dice, inventory, and themes. Connect your Gemini key for live endless generation.',
+                    'Sans clé configurée, MYTHOS fonctionne en Mode Démo Immersif local. Connectez votre clé Gemini pour la génération infinie.',
+                  )}
                 </p>
               </div>
 
               <div>
                 <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   <KeyRound className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  Chave Gemini API (Opcional no navegador)
+                  {tr('Chave Gemini API (Opcional no navegador)', 'Gemini API Key (Optional in browser)', 'Clé API Gemini (Optionnelle)')}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -724,17 +768,21 @@ export function SettingsDrawer({
                     onClick={() => setShowKey((s) => !s)}
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                   >
-                    {showKey ? 'Ocultar' : 'Ver'}
+                    {showKey ? tr('Ocultar', 'Hide', 'Masquer') : tr('Ver', 'Show', 'Voir')}
                   </button>
                 </div>
                 <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
-                  Fica salva apenas no seu `localStorage` e é encaminhada pelo bridge local `/api/story/*`. Em produção, prefira `GEMINI_API_KEY` no `.env`.
+                  {tr(
+                    'Fica salva apenas no seu localStorage e é encaminhada pelo bridge local /api/story/*. Em produção, prefira GEMINI_API_KEY no .env.',
+                    'Stored only in your browser localStorage and routed via /api/story/*. In production, prefer GEMINI_API_KEY in .env.',
+                    'Stockée uniquement dans votre localStorage et routée via /api/story/*. En production, préférez GEMINI_API_KEY dans .env.',
+                  )}
                 </p>
               </div>
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Modelo Narrativo Principal
+                  {tr('Modelo Narrativo Principal', 'Primary Narrative Model', 'Modèle Narratif Principal')}
                 </label>
                 <div className="space-y-2">
                   <button
@@ -749,11 +797,11 @@ export function SettingsDrawer({
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-semibold">Gemini 3.8 Flash</span>
                       <span className="rounded bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[10px] text-[var(--accent)]">
-                        Recomendado
+                        {tr('Recomendado', 'Recommended', 'Recommandé')}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      Rápido, fluido e equilibrado para turnos dinâmicos com JSON estruturado.
+                      {tr('Rápido, fluido e equilibrado para turnos dinâmicos com JSON estruturado.', 'Fast, fluid, and balanced for dynamic structured turns.', 'Rapide, fluide et équilibré pour des tours structurés.')}
                     </p>
                   </button>
 
@@ -769,11 +817,11 @@ export function SettingsDrawer({
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-semibold">Gemini 4 Argon</span>
                       <span className="rounded bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                        Diretor Épico
+                        {tr('Diretor Épico', 'Epic Director', 'Directeur Épique')}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      Raciocínio profundo para tramas intrincadas de mistério, política e psicologia.
+                      {tr('Raciocínio profundo para tramas intrincadas de mistério, política e psicologia.', 'Deep reasoning for intricate mystery, politics, and psychology.', 'Raisonnement profond pour intrigues complexes et psychologie.')}
                     </p>
                   </button>
                 </div>
@@ -783,15 +831,15 @@ export function SettingsDrawer({
               <div className="space-y-4 border-t border-[var(--border-subtle)] pt-4">
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Personalização das Respostas da IA
+                  {tr('Personalização das Respostas da IA', 'AI Response Customization', 'Personnalisation des Réponses IA')}
                 </div>
 
                 <div>
                   <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Tamanho das Respostas
+                    {tr('Tamanho das Respostas', 'Response Length', 'Taille des Réponses')}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    {LENGTH_OPTIONS.map((len) => (
+                    {lengthOptions.map((len) => (
                       <button
                         key={len.id}
                         type="button"
@@ -811,10 +859,10 @@ export function SettingsDrawer({
 
                 <div>
                   <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Estilo & Foco da Narração
+                    {tr('Estilo & Foco da Narração', 'Narration Style & Focus', 'Style & Axe de Narration')}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    {STYLE_OPTIONS.map((st) => (
+                    {styleOptions.map((st) => (
                       <button
                         key={st.id}
                         type="button"
@@ -844,10 +892,10 @@ export function SettingsDrawer({
 
                 <div>
                   <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Perspectiva Narrativa
+                    {tr('Perspectiva Narrativa', 'Narrative Perspective', 'Perspective Narrative')}
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
-                    {PERSPECTIVE_OPTIONS.map((p) => (
+                    {perspectiveOptions.map((p) => (
                       <button
                         key={p.id}
                         type="button"
@@ -869,7 +917,7 @@ export function SettingsDrawer({
                 <div>
                   <div className="mb-1.5 flex items-center justify-between">
                     <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                      Instruções Personalizadas do Mestre IA
+                      {tr('Instruções Personalizadas do Mestre IA', 'Custom AI GM Instructions', 'Instructions Libres au MJ IA')}
                     </label>
                     {settings.customAiInstructions.trim() ? (
                       <button
@@ -879,7 +927,7 @@ export function SettingsDrawer({
                         }
                         className="text-[10px] text-[var(--text-muted)] hover:text-[var(--danger)]"
                       >
-                        Limpar
+                        {tr('Limpar', 'Clear', 'Effacer')}
                       </button>
                     ) : null}
                   </div>
@@ -889,11 +937,15 @@ export function SettingsDrawer({
                     onChange={(e) =>
                       onUpdateSettings({ customAiInstructions: e.target.value })
                     }
-                    placeholder="Ex: Escreva respostas longas e detalhadas, dê bastante diálogo aos personagens, não apresse a história e descreva o ambiente com realismo..."
+                    placeholder={tr(
+                      'Ex: Escreva respostas longas e detalhadas, dê bastante diálogo aos personagens, não apresse a história e descreva o ambiente com realismo...',
+                      'E.g.: Write rich detailed scenes, focus on character dialogue, never rush events, and ground environments in realism...',
+                      'Ex. : Écrivez des scènes détaillées avec de vrais dialogues, ne précipitez pas l’intrigue et décrivez les lieux avec réalisme...',
+                    )}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs leading-relaxed text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
                   />
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {CUSTOM_PROMPT_PRESETS.map((preset) => (
+                    {customPromptPresets.map((preset) => (
                       <button
                         key={preset.label}
                         type="button"
@@ -915,9 +967,9 @@ export function SettingsDrawer({
 
               <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
                 <div>
-                  <div className="text-sm font-medium">Forçar Modo Demo</div>
+                  <div className="text-sm font-medium">{tr('Forçar Modo Demo', 'Force Demo Mode', 'Forcer Mode Démo')}</div>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Útil para testar sem consumir tokens da sua chave.
+                    {tr('Útil para testar sem consumir tokens da sua chave.', 'Useful for testing without spending API tokens.', 'Utile pour tester sans consommer vos jetons.')}
                   </p>
                 </div>
                 <input

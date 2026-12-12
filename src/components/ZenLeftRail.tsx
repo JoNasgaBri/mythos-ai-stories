@@ -23,6 +23,7 @@ import {
 import { useState } from 'react';
 import { UI_COPY } from '../data/presets';
 import { getOrgMembers, getOrgRailLabelForTheme } from '../engine/orgSystem';
+import { useI18n } from '../i18n';
 import type { AppSettings, Campaign } from '../types/game';
 
 export type ZenRailMode = 'compact' | 'pinned' | 'hidden';
@@ -97,7 +98,8 @@ export function ZenLeftRail({
   onAdvanceWorldNow,
 }: ZenLeftRailProps) {
   const [hoverPeek, setHoverPeek] = useState(false);
-  const copy = UI_COPY[settings.language];
+  const { language, tr } = useI18n();
+  const copy = UI_COPY[language];
 
   const partyCount = campaign.codex.npcs.filter(
     (n) => n.inParty && n.status === 'alive',
@@ -130,19 +132,19 @@ export function ZenLeftRail({
   const items: RailActionItem[] = [
     {
       id: 'inventory',
-      label: 'Inventário',
-      subtitle: `${campaign.player.inventory.length} itens`,
+      label: tr('Inventário', 'Inventory', 'Inventaire'),
+      subtitle: `${campaign.player.inventory.length} ${tr('itens', 'items', 'objets')}`,
       icon: Shield,
       accent: 'var(--accent)',
       onClick: onOpenInventory,
     },
     {
       id: 'relationships',
-      label: 'Vínculos',
+      label: tr('Vínculos', 'Bonds', 'Liens'),
       subtitle:
         partyCount > 0
-          ? `${partyCount} no grupo`
-          : `${campaign.codex.npcs.length} pessoas`,
+          ? `${partyCount} ${tr('no grupo', 'in party', 'en groupe')}`
+          : `${campaign.codex.npcs.length} ${tr('pessoas', 'NPCs', 'PNJ')}`,
       icon: Heart,
       accent: '#f472b6',
       badge: partyCount > 0 ? partyCount : undefined,
@@ -154,14 +156,14 @@ export function ZenLeftRail({
             id: 'organization',
             label:
               campaign.organization?.name ||
-              getOrgRailLabelForTheme(campaign.world.primaryTheme),
+              getOrgRailLabelForTheme(campaign.world.primaryTheme, language),
             subtitle: campaign.organization
               ? orgReadyOps > 0
-                ? `${orgReadyOps} relatório pronto!`
+                ? `${orgReadyOps} ${tr('relatório pronto!', 'report ready!', 'rapport prêt !')}`
                 : orgActiveOps > 0
-                  ? `${orgActiveOps} op em campo · ${orgMembersCount} memb.`
-                  : `Tier ${campaign.organization.tier} · ${orgMembersCount} memb.`
-              : 'Fundar guilda / facção',
+                  ? `${orgActiveOps} ${tr('op em campo', 'active ops', 'op. en cours')} · ${orgMembersCount} ${tr('memb.', 'mbrs', 'memb.')}`
+                  : `${tr('Tier', 'Tier', 'Rang')} ${campaign.organization.tier} · ${orgMembersCount} ${tr('memb.', 'mbrs', 'memb.')}`
+              : tr('Fundar guilda / facção', 'Found guild / faction', 'Fonder guilde / faction'),
             icon: Crown,
             accent: '#fbbf24',
             badge:
@@ -176,8 +178,11 @@ export function ZenLeftRail({
       : []),
     {
       id: 'rumors',
-      label: 'Rádio & Rumores',
-      subtitle: freshRumors > 0 ? `${freshRumors} boletins` : 'Sintonizar mundo',
+      label: tr('Rádio & Rumores', 'Radio & Rumors', 'Radio & Rumeurs'),
+      subtitle:
+        freshRumors > 0
+          ? `${freshRumors} ${tr('boletins', 'bulletins', 'bulletins')}`
+          : tr('Sintonizar mundo', 'Tune the world', 'Écouter le monde'),
       icon: Radio,
       accent: '#38bdf8',
       badge: freshRumors > 0 ? freshRumors : undefined,
@@ -188,16 +193,16 @@ export function ZenLeftRail({
           {
             id: 'world-event',
             label: campaign.activeWorldEvent
-              ? 'Evento Pendente!'
-              : 'Evento do Mundo',
+              ? tr('Evento Pendente!', 'Pending Event!', 'Événement en cours !')
+              : tr('Evento do Mundo', 'World Event', 'Événement du Monde'),
             subtitle:
               campaign.activeClash?.status === 'active'
-                ? 'Pausado no confronto'
+                ? tr('Pausado no confronto', 'Paused in clash', 'En pause au combat')
                 : isGeneratingEvent
-                  ? 'Gerando dilema...'
+                  ? tr('Gerando dilema...', 'Generating dilemma...', 'Génération...')
                   : campaign.activeWorldEvent
                     ? campaign.activeWorldEvent.title
-                    : 'Disparar dilema vivo',
+                    : tr('Disparar dilema vivo', 'Trigger live dilemma', 'Déclencher un dilemme'),
             icon: Zap,
             accent: '#fbbf24',
             badge: campaign.activeWorldEvent ? 1 : undefined,
@@ -215,12 +220,12 @@ export function ZenLeftRail({
             id: 'clash',
             label:
               campaign.activeClash?.status === 'active'
-                ? 'Confronto Ativo!'
-                : 'Confronto Tático',
+                ? tr('Confronto Ativo!', 'Active Clash!', 'Affrontement Actif !')
+                : tr('Confronto Tático', 'Tactical Clash', 'Affrontement Tactique'),
             subtitle:
               campaign.activeClash?.status === 'active'
-                ? `Rodada ${campaign.activeClash.round} · ${campaign.activeClash.title}`
-                : 'Combate · Fuga · Social · Cerco',
+                ? `${tr('Rodada', 'Round', 'Tour')} ${campaign.activeClash.round} · ${campaign.activeClash.title}`
+                : tr('Combate · Fuga · Social · Cerco', 'Combat · Chase · Social · Siege', 'Combat · Fuite · Social · Siège'),
             icon: Swords,
             accent: '#f87171',
             badge:
@@ -234,27 +239,27 @@ export function ZenLeftRail({
       : []),
     {
       id: 'workbench',
-      label: 'Bancada',
+      label: tr('Bancada', 'Workbench', 'Établi'),
       subtitle:
         vehicleCount > 0
-          ? `${materials} mat · ${vehicleCount} veíc`
-          : `${materials} materiais`,
+          ? `${materials} ${tr('mat', 'mat', 'mat')} · ${vehicleCount} ${tr('veíc', 'veh', 'véh')}`
+          : `${materials} ${tr('materiais', 'materials', 'matériaux')}`,
       icon: Hammer,
       accent: '#fb923c',
       onClick: onOpenWorkbench,
     },
     {
       id: 'base',
-      label: 'Planta da Base',
-      subtitle: `Defesa ${defense}`,
+      label: tr('Planta da Base', 'Base Blueprint', 'Plan de Base'),
+      subtitle: `${tr('Defesa', 'Defense', 'Défense')} ${defense}`,
       icon: Layers,
       accent: '#c084fc',
       onClick: onOpenBaseBlueprint,
     },
     {
       id: 'map',
-      label: 'Mapa Visual',
-      subtitle: `${campaign.codex.locations.length} locais`,
+      label: tr('Mapa Visual', 'Visual Map', 'Carte Visuelle'),
+      subtitle: `${campaign.codex.locations.length} ${tr('locais', 'places', 'lieux')}`,
       icon: MapIcon,
       accent: '#4ade80',
       onClick: onOpenMap,
@@ -263,11 +268,11 @@ export function ZenLeftRail({
       ? [
           {
             id: 'timeline',
-            label: 'Linhas Temporais',
+            label: tr('Linhas Temporais', 'Timelines', 'Lignes Temporelles'),
             subtitle:
               timelineBranchCount > 1
-                ? `${timelineBranchCount} linhas · E Se?`
-                : 'Árvore & E Se?',
+                ? `${timelineBranchCount} ${tr('linhas · E Se?', 'branches · What If?', 'lignes · Et Si ?')}`
+                : tr('Árvore & E Se?', 'Tree & What If?', 'Arbre & Et Si ?'),
             icon: GitBranch,
             accent: '#a78bfa',
             badge: timelineBranchCount > 1 ? timelineBranchCount : undefined,
@@ -280,11 +285,11 @@ export function ZenLeftRail({
       ? [
           {
             id: 'rest',
-            label: 'Descansar',
+            label: tr('Descansar', 'Rest', 'Se Reposer'),
             subtitle:
               campaign.activeClash?.status === 'active'
-                ? 'Indisponível em confronto'
-                : 'Pausa curta / longa',
+                ? tr('Indisponível em confronto', 'Unavailable in clash', 'Indisponible en combat')
+                : tr('Pausa curta / longa', 'Short / Long rest', 'Repos court / long'),
             icon: Flame,
             accent: '#f59e0b',
             disabled: isBusy || campaign.activeClash?.status === 'active',
@@ -385,7 +390,7 @@ export function ZenLeftRail({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
               <span className="truncate text-xs font-semibold text-[var(--accent)]">
-                Saves
+                {tr('Saves', 'Saves', 'Sauves')}
               </span>
               {saveSlotCount > 0 ? (
                 <span className="font-mono-tech rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent)]">
@@ -394,7 +399,7 @@ export function ZenLeftRail({
               ) : null}
             </div>
             <div className="truncate text-[10px] text-[var(--text-muted)]">
-              Pontos salvos & JSON
+              {tr('Pontos salvos & JSON', 'Checkpoints & JSON', 'Jalons & JSON')}
             </div>
           </div>
         ) : null}
@@ -422,7 +427,7 @@ export function ZenLeftRail({
                 <button
                   type="button"
                   onClick={onTogglePulsePause}
-                  title={pulsePaused ? 'Retomar Mundo Vivo' : 'Pausar Mundo Vivo'}
+                  title={pulsePaused ? tr('Retomar Mundo Vivo', 'Resume Living World', 'Reprendre Monde Vivant') : tr('Pausar Mundo Vivo', 'Pause Living World', 'Mettre en Pause')}
                   className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 >
                   {pulsePaused ? (
@@ -478,7 +483,7 @@ export function ZenLeftRail({
             type="button"
             onMouseEnter={() => setHoverPeek(true)}
             onClick={() => onChangeMode('compact')}
-            title="Puxar Barra Lateral Esquerda (Ferramentas RPG)"
+            title={tr('Puxar Barra Lateral Esquerda (Ferramentas RPG)', 'Open Left Sidebar (RPG Tools)', 'Ouvrir Barre Latérale (Outils JDR)')}
             className="fixed top-1/2 left-0 z-30 flex -translate-y-1/2 flex-col items-center gap-1 rounded-r-xl border border-l-0 border-[var(--border-strong)] bg-[var(--bg-glass)] px-1 py-4 text-[var(--text-muted)] shadow-lg backdrop-blur-xl transition hover:px-1.5 hover:text-[var(--accent)]"
           >
             <ChevronRight className="h-3.5 w-3.5" />
@@ -511,7 +516,7 @@ export function ZenLeftRail({
             >
               {isExpanded ? (
                 <span className="pl-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
-                  Atalhos
+                  {tr('Atalhos', 'Shortcuts', 'Raccourcis')}
                 </span>
               ) : null}
               <div className="flex items-center gap-1">
@@ -523,8 +528,8 @@ export function ZenLeftRail({
                   }}
                   title={
                     isPinned
-                      ? 'Modo Zen Compacto (expande ao passar o mouse)'
-                      : 'Fixar barra aberta em Split'
+                      ? tr('Modo Zen Compacto (expande ao passar o mouse)', 'Zen Compact Mode (expand on hover)', 'Mode Zen Compact (déplier au survol)')
+                      : tr('Fixar barra aberta em Split', 'Pin sidebar open', 'Épingler la barre')
                   }
                   className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
                     isPinned
@@ -545,7 +550,7 @@ export function ZenLeftRail({
                       setHoverPeek(false);
                       onChangeMode('hidden');
                     }}
-                    title="Ocultar na borda esquerda (Zen Foco)"
+                    title={tr('Ocultar na borda esquerda (Zen Foco)', 'Hide to left edge (Zen Focus)', 'Masquer au bord gauche (Zen Focus)')}
                     className="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--text-muted)] transition hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                   >
                     <PanelLeftClose className="h-3.5 w-3.5" />
@@ -573,7 +578,7 @@ export function ZenLeftRail({
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
               <div>
                 <div className="font-display text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">
-                  Painel Tático
+                  {tr('Painel Tático', 'Tactical Panel', 'Panneau Tactique')}
                 </div>
                 <div className="truncate text-[11px] text-[var(--text-muted)]">
                   {campaign.world.title}

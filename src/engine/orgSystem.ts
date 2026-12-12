@@ -5,6 +5,7 @@ import type {
   FactionHierarchyStyle,
   FactionRecord,
   FactionTreaty,
+  LanguageId,
   NpcRecord,
   OrganizationArchetype,
   OrganizationState,
@@ -22,23 +23,51 @@ import type {
   VehicleRecord,
   WorldThemeId,
 } from '../types/game';
-import { getAttributeModifier } from './rpgSystem';
-import { computeBondRank } from './bondSystem';
+import { getAttributeModifier } from './rpgSystem.js';
+import { computeBondRank } from './bondSystem.js';
+import { pickLang } from '../i18n/pure.js';
 
-export function getOrgRailLabelForTheme(theme: WorldThemeId): string {
+export function getOrgRailLabelForTheme(
+  theme: WorldThemeId,
+  lang: LanguageId = 'pt-BR',
+): string {
   switch (theme) {
     case 'fantasy':
-      return 'Guilda & Grupo';
+      return lang === 'en'
+        ? 'Guild & Party'
+        : lang === 'fr'
+          ? 'Guilde & Groupe'
+          : 'Guilda & Grupo';
     case 'cyberpunk':
-      return 'Sindicato & Célula';
+      return lang === 'en'
+        ? 'Syndicate & Cell'
+        : lang === 'fr'
+          ? 'Syndicat & Cellule'
+          : 'Sindicato & Célula';
     case 'mystery':
-      return 'Agência & Rede';
+      return lang === 'en'
+        ? 'Agency & Network'
+        : lang === 'fr'
+          ? 'Agence & Réseau'
+          : 'Agência & Rede';
     case 'zombies':
-      return 'Facção & Esquadrão';
+      return lang === 'en'
+        ? 'Faction & Squad'
+        : lang === 'fr'
+          ? 'Faction & Escouade'
+          : 'Facção & Esquadrão';
     case 'apocalyptic':
-      return 'Clã & Comboio';
+      return lang === 'en'
+        ? 'Clan & Convoy'
+        : lang === 'fr'
+          ? 'Clan & Convoi'
+          : 'Clã & Comboio';
     default:
-      return 'Facção & Guilda';
+      return lang === 'en'
+        ? 'Faction & Guild'
+        : lang === 'fr'
+          ? 'Faction & Guilde'
+          : 'Facção & Guilda';
   }
 }
 
@@ -316,7 +345,136 @@ export const ORG_HIERARCHY_STRUCTURE_META: Record<
 
 export function getDefaultRankTitlesForArchetype(
   archetype: OrganizationArchetype,
+  lang: LanguageId = 'pt-BR',
 ): Record<OrgRank, string> {
+  if (lang === 'en') {
+    switch (archetype) {
+      case 'guild':
+        return {
+          leader: 'Grandmaster',
+          commander: 'High Officer',
+          lieutenant: 'Ranked Veteran',
+          specialist: 'Senior Artificer',
+          member: 'Adventurer',
+          recruit: 'Initiate',
+          hired_merc: 'Hired Blade',
+        };
+      case 'syndicate':
+        return {
+          leader: 'Architect / Boss',
+          commander: 'Underboss',
+          lieutenant: 'Sector Capo',
+          specialist: 'Shadow Operative',
+          member: 'Associate',
+          recruit: 'Informant',
+          hired_merc: 'Freelancer',
+        };
+      case 'militia':
+        return {
+          leader: 'General Commander',
+          commander: 'Colonel',
+          lieutenant: 'Captain',
+          specialist: 'Tactical Sergeant',
+          member: 'Trooper',
+          recruit: 'Recruit',
+          hired_merc: 'Contractor',
+        };
+      case 'community':
+        return {
+          leader: 'Coordinator',
+          commander: 'Chief Councilor',
+          lieutenant: 'Shift Leader',
+          specialist: 'Specialist',
+          member: 'Resident',
+          recruit: 'Newcomer',
+          hired_merc: 'Hired Guard',
+        };
+      case 'caravan':
+        return {
+          leader: 'Caravan Master',
+          commander: 'Route First Mate',
+          lieutenant: 'Escort Chief',
+          specialist: 'Navigator / Mechanic',
+          member: 'Outrider',
+          recruit: 'Hand',
+          hired_merc: 'Hired Scout',
+        };
+      default:
+        return {
+          leader: 'Supreme Commander',
+          commander: 'Executive Officer',
+          lieutenant: 'Lieutenant',
+          specialist: 'Specialist',
+          member: 'Operative',
+          recruit: 'Recruit',
+          hired_merc: 'Mercenary',
+        };
+    }
+  }
+  if (lang === 'fr') {
+    switch (archetype) {
+      case 'guild':
+        return {
+          leader: 'Grand Maître',
+          commander: 'Haut Officier',
+          lieutenant: 'Vétéran gradé',
+          specialist: 'Artificier sénior',
+          member: 'Aventurier',
+          recruit: 'Initié',
+          hired_merc: 'Lame à gages',
+        };
+      case 'syndicate':
+        return {
+          leader: 'Architecte / Parrain',
+          commander: 'Bras droit',
+          lieutenant: 'Capo de secteur',
+          specialist: 'Agent de l’ombre',
+          member: 'Associé',
+          recruit: 'Informateur',
+          hired_merc: 'Freelance',
+        };
+      case 'militia':
+        return {
+          leader: 'Commandant général',
+          commander: 'Colonel',
+          lieutenant: 'Capitaine',
+          specialist: 'Sergent tactique',
+          member: 'Soldat',
+          recruit: 'Recrue',
+          hired_merc: 'Contractuel',
+        };
+      case 'community':
+        return {
+          leader: 'Coordinateur',
+          commander: 'Conseiller en chef',
+          lieutenant: 'Chef d’équipe',
+          specialist: 'Spécialiste',
+          member: 'Résident',
+          recruit: 'Nouvel arrivant',
+          hired_merc: 'Garde payé',
+        };
+      case 'caravan':
+        return {
+          leader: 'Maître de caravane',
+          commander: 'Second de route',
+          lieutenant: 'Chef d’escorte',
+          specialist: 'Navigateur / Mécanicien',
+          member: 'Caravanier',
+          recruit: 'Auxiliaire',
+          hired_merc: 'Éclaireur payé',
+        };
+      default:
+        return {
+          leader: 'Commandant suprême',
+          commander: 'Commandant en second',
+          lieutenant: 'Lieutenant',
+          specialist: 'Spécialiste',
+          member: 'Opérateur',
+          recruit: 'Recrue',
+          hired_merc: 'Mercenaire',
+        };
+    }
+  }
   switch (archetype) {
     case 'guild':
       return {
@@ -385,14 +543,36 @@ export function getEffectiveRankTitle(
   org: OrganizationState | undefined,
   rank: OrgRank = 'member',
   customOverride?: string,
+  lang: LanguageId = 'pt-BR',
 ): string {
   if (customOverride?.trim()) return customOverride.trim();
   const custom = org?.hierarchy?.rankTitles?.[rank]?.trim();
   if (custom) return custom;
   if (org?.archetype) {
-    return getDefaultRankTitlesForArchetype(org.archetype)[rank] ?? ORG_RANK_LABELS[rank];
+    return getDefaultRankTitlesForArchetype(org.archetype, lang)[rank] ?? ORG_RANK_LABELS[rank];
   }
-  return ORG_RANK_LABELS[rank];
+  const genericFallback: Record<LanguageId, Record<OrgRank, string>> = {
+    'pt-BR': ORG_RANK_LABELS,
+    en: {
+      leader: 'Leader',
+      commander: 'Commander',
+      lieutenant: 'Officer',
+      specialist: 'Specialist',
+      member: 'Member',
+      recruit: 'Recruit',
+      hired_merc: 'Mercenary',
+    },
+    fr: {
+      leader: 'Chef',
+      commander: 'Commandant',
+      lieutenant: 'Officier',
+      specialist: 'Spécialiste',
+      member: 'Membre',
+      recruit: 'Recrue',
+      hired_merc: 'Mercenaire',
+    },
+  };
+  return genericFallback[lang][rank] ?? ORG_RANK_LABELS[rank];
 }
 
 const PROMOTABLE_LADDER: OrgRank[] = [
@@ -495,6 +675,7 @@ export const FACTION_HIERARCHY_STYLE_META: Record<
 export function resolveFactionHierarchy(
   fac: FactionRecord,
   theme: WorldThemeId = 'fantasy',
+  lang: LanguageId = 'pt-BR',
 ): {
   style: FactionHierarchyStyle;
   leaderTitle: string;
@@ -523,7 +704,38 @@ export function resolveFactionHierarchy(
     }
   }
   const meta = FACTION_HIERARCHY_STYLE_META[style];
-  const ranks = fac.ranks && fac.ranks.length > 0 ? fac.ranks : [...meta.defaultRanks];
+  const localizedStyleMeta: Record<FactionHierarchyStyle, { en: { leader: string; ranks: string[] }; fr: { leader: string; ranks: string[] } }> = {
+    monarchy: {
+      en: { leader: 'Monarch / Sovereign', ranks: ['Subject', 'Squire', 'Knight', 'Baron / Dame', 'Regent', 'Monarch'] },
+      fr: { leader: 'Monarque / Souverain', ranks: ['Sujet', 'Écuyer', 'Chevalier', 'Baron / Dame', 'Régent', 'Monarque'] },
+    },
+    council: {
+      en: { leader: 'Archon / Chancellor', ranks: ['Postulant', 'Associate', 'Envoy', 'Magistrate', 'Councilor', 'Archon'] },
+      fr: { leader: 'Archonte / Chancelier', ranks: ['Postulant', 'Associé', 'Émissaire', 'Magistrat', 'Conseiller', 'Archonte'] },
+    },
+    military: {
+      en: { leader: 'General / Marshal', ranks: ['Recruit', 'Private', 'Sergeant', 'Captain', 'Colonel', 'General'] },
+      fr: { leader: 'Général / Maréchal', ranks: ['Recrue', 'Soldat', 'Sergent', 'Capitaine', 'Colonel', 'Général'] },
+    },
+    syndicate: {
+      en: { leader: 'Kingpin / Architect', ranks: ['Lookout', 'Enforcer', 'Operative', 'Capo', 'Underboss', 'Kingpin'] },
+      fr: { leader: 'Parrain / Architecte', ranks: ['Guetteur', 'Exécuteur', 'Opérateur', 'Capo', 'Bras droit', 'Parrain'] },
+    },
+    guild: {
+      en: { leader: 'Grandmaster', ranks: ['Apprentice', 'Artificer', 'Journeyman', 'Master', 'Grandmaster'] },
+      fr: { leader: 'Grand Maître', ranks: ['Apprenti', 'Artificier', 'Compagnon', 'Maître', 'Grand Maître'] },
+    },
+    cult: {
+      en: { leader: 'High Priest', ranks: ['Neophyte', 'Acolyte', 'Zealot', 'Priest', 'High Priest'] },
+      fr: { leader: 'Grand Prêtre', ranks: ['Néophyte', 'Acolyte', 'Zélote', 'Prêtre', 'Grand Prêtre'] },
+    },
+    corporate: {
+      en: { leader: 'Chief Executive Officer (CEO)', ranks: ['Contractor', 'Analyst', 'Coordinator', 'Manager', 'Director', 'CEO'] },
+      fr: { leader: 'PDG (Directeur Général)', ranks: ['Contractuel', 'Analyste', 'Coordinateur', 'Manager', 'Directeur', 'PDG'] },
+    },
+  };
+  const loc = lang === 'pt-BR' ? null : localizedStyleMeta[style]?.[lang];
+  const ranks = fac.ranks && fac.ranks.length > 0 ? fac.ranks : (loc ? [...loc.ranks] : [...meta.defaultRanks]);
   const playerRankIndex =
     typeof fac.playerRankIndex === 'number'
       ? Math.max(-1, Math.min(ranks.length - 1, fac.playerRankIndex))
@@ -532,8 +744,15 @@ export function resolveFactionHierarchy(
         : -1;
   return {
     style,
-    leaderTitle: fac.leaderTitle?.trim() || meta.defaultLeaderTitle,
-    leaderName: fac.leaderName?.trim() || 'Liderança Central (Não revelada)',
+    leaderTitle: fac.leaderTitle?.trim() || loc?.leader || meta.defaultLeaderTitle,
+    leaderName:
+      fac.leaderName?.trim() ||
+      pickLang(
+        lang,
+        'Liderança Central (Não revelada)',
+        'Central Leadership (Undisclosed)',
+        'Direction centrale (Non révélée)',
+      ),
     ranks,
     playerRankIndex,
   };
@@ -925,6 +1144,7 @@ export interface RosterChemistryReport {
 export function evaluateRosterChemistry(
   org: OrganizationState,
   npcs: NpcRecord[],
+  lang: LanguageId = 'pt-BR',
 ): RosterChemistryReport {
   const members = getOrgMembers(npcs);
   const hierarchy = resolveOrgHierarchy(org);
@@ -944,21 +1164,41 @@ export function evaluateRosterChemistry(
       (m.affinity ?? 0) >= 55,
   );
   if (hasPartnerOrClose.length >= 1) {
+    const names = hasPartnerOrClose.map((m) => m.name).slice(0, 3).join(', ');
     synergies.push(
-      `Núcleo Leal (${hasPartnerOrClose.map((m) => m.name).slice(0, 3).join(', ')}): eleva coesão da equipe (+4 Moral).`,
+      pickLang(
+        lang,
+        `Núcleo Leal (${names}): eleva coesão da equipe (+4 Moral).`,
+        `Loyal Core (${names}): boosts team cohesion (+4 Morale).`,
+        `Noyau loyal (${names}) : renforce la cohésion (+4 Moral).`,
+      ),
     );
     moraleModifier += 4;
   }
 
   if (hierarchy.structure === 'council') {
-    synergies.push('Conselho Colegiado: decisões partilhadas elevam coesão (+5 Moral).');
+    synergies.push(
+      pickLang(
+        lang,
+        'Conselho Colegiado: decisões partilhadas elevam coesão (+5 Moral).',
+        'Collegial Council: shared decisions raise cohesion (+5 Morale).',
+        'Conseil collégial : les décisions partagées renforcent la cohésion (+5 Moral).',
+      ),
+    );
     moraleModifier += 5;
   }
 
   const hasCommander = members.some((m) => m.orgRank === 'commander');
   const divLeaderCount = Object.values(hierarchy.divisionLeaders ?? {}).filter(Boolean).length;
   if (hasCommander || divLeaderCount >= 2) {
-    synergies.push('Cadeia de Comando Clara: oficiais e chefes de divisão organizam a rotina (+3 Moral).');
+    synergies.push(
+      pickLang(
+        lang,
+        'Cadeia de Comando Clara: oficiais e chefes de divisão organizam a rotina (+3 Moral).',
+        'Clear Chain of Command: officers and division heads streamline operations (+3 Morale).',
+        'Chaîne de commandement claire : officiers et chefs structurent la routine (+3 Moral).',
+      ),
+    );
     moraleModifier += 3;
   }
 
@@ -967,7 +1207,12 @@ export function evaluateRosterChemistry(
   );
   if (coveredDivs.size >= 3) {
     synergies.push(
-      `Operação Multidisciplinar (${coveredDivs.size} divisões ativas): sinergia logística (+3 Moral).`,
+      pickLang(
+        lang,
+        `Operação Multidisciplinar (${coveredDivs.size} divisões ativas): sinergia logística (+3 Moral).`,
+        `Multidisciplinary Ops (${coveredDivs.size} active divisions): logistical synergy (+3 Morale).`,
+        `Opérations multidisciplinaires (${coveredDivs.size} divisions actives) : synergie logistique (+3 Moral).`,
+      ),
     );
     moraleModifier += 3;
   }
@@ -980,7 +1225,12 @@ export function evaluateRosterChemistry(
       /(protetor|emp[aá]tic|just|bondos|honest|compass|leal|cuidado)/.test(profileText)
     ) {
       tensions.push(
-        `${m.name} demonstra desconforto com a doutrina Implacável (-3 Moral).`,
+        pickLang(
+          lang,
+          `${m.name} demonstra desconforto com a doutrina Implacável (-3 Moral).`,
+          `${m.name} is uncomfortable with the Ruthless doctrine (-3 Morale).`,
+          `${m.name} montre un malaise face à la doctrine Impitoyable (-3 Moral).`,
+        ),
       );
       moraleModifier -= 3;
     }
@@ -989,18 +1239,35 @@ export function evaluateRosterChemistry(
       (m.orgRank === 'hired_merc' || /(impuls|orgulh|gan[aâ]nc|exigente)/.test(profileText))
     ) {
       tensions.push(
-        `${m.name} reclama das rações racionadas (-2 Moral).`,
+        pickLang(
+          lang,
+          `${m.name} reclama das rações racionadas (-2 Moral).`,
+          `${m.name} complains about strict rations (-2 Morale).`,
+          `${m.name} se plaint des rations strictes (-2 Moral).`,
+        ),
       );
       moraleModifier -= 2;
     }
     if (m.hiddenFlaw && getMemberDuty(m) !== 'captured') {
-      tensions.push(`${m.name} — Atenção ao traço: ${m.hiddenFlaw}.`);
+      tensions.push(
+        pickLang(
+          lang,
+          `${m.name} — Atenção ao traço: ${m.hiddenFlaw}.`,
+          `${m.name} — Watch trait: ${m.hiddenFlaw}.`,
+          `${m.name} — Trait à surveiller : ${m.hiddenFlaw}.`,
+        ),
+      );
     }
   }
 
   if (org.heat >= 70) {
     tensions.push(
-      `Notoriedade Crítica (Heat ${org.heat}%): facções rivais e autoridades estão fechando o cerco (-4 Moral).`,
+      pickLang(
+        lang,
+        `Notoriedade Crítica (Heat ${org.heat}%): facções rivais e autoridades estão fechando o cerco (-4 Moral).`,
+        `Critical Heat (${org.heat}%): rival factions and authorities are closing in (-4 Morale).`,
+        `Notoriété critique (Heat ${org.heat} %) : factions rivales et autorités resserrent l’étau (-4 Moral).`,
+      ),
     );
     moraleModifier -= 4;
   }
@@ -1036,6 +1303,7 @@ export function estimateOperationSuccess(
   squadNpcs: NpcRecord[],
   vehicle?: VehicleRecord | null,
   factions: Campaign['codex']['factions'] = [],
+  lang: LanguageId = 'pt-BR',
 ): OperationEstimate {
   const dc = OP_DIFFICULTY_DC[op.difficulty] ?? 13;
   const hierarchy = resolveOrgHierarchy(org);
@@ -1046,11 +1314,18 @@ export function estimateOperationSuccess(
       dc,
       squadBonus: 0,
       chancePct: 0,
-      ratingLabel: 'Selecione um Esquadrão',
+      ratingLabel: pickLang(lang, 'Selecione um Esquadrão', 'Select a Squad', 'Sélectionner une escouade'),
       ratingColor: '#94a3b8',
       effectiveHours: op.durationHours,
       effectiveTurns: op.durationTurns,
-      notes: ['Escolha de 1 a 3 membros disponíveis para calcular as chances.'],
+      notes: [
+        pickLang(
+          lang,
+          'Escolha de 1 a 3 membros disponíveis para calcular as chances.',
+          'Pick 1 to 3 available members to calculate success odds.',
+          'Choisissez 1 à 3 membres disponibles pour calculer les chances.',
+        ),
+      ],
     };
   }
 
@@ -1074,7 +1349,14 @@ export function estimateOperationSuccess(
   const teamworkBonus = squadNpcs.length >= 3 ? 3 : squadNpcs.length === 2 ? 2 : 0;
   let squadBonus = totalAttrScore + teamworkBonus + highestRankBonus;
   if (highestRankBonus > 0) {
-    notes.push(`+${highestRankBonus} Liderança de Patente no esquadrão`);
+    notes.push(
+      pickLang(
+        lang,
+        `+${highestRankBonus} Liderança de Patente no esquadrão`,
+        `+${highestRankBonus} Squad Rank Leadership`,
+        `+${highestRankBonus} Leadership de grade`,
+      ),
+    );
   }
 
   // Hierarchy structure bonus
@@ -1083,13 +1365,13 @@ export function estimateOperationSuccess(
     (op.kind === 'raid' || op.kind === 'escort' || op.kind === 'contract')
   ) {
     squadBonus += 2;
-    notes.push('+2 Hierarquia Piramidal');
+    notes.push(pickLang(lang, '+2 Hierarquia Piramidal', '+2 Military Pyramid', '+2 Pyramide militaire'));
   } else if (hierarchy.structure === 'cells' && op.kind === 'recon') {
     squadBonus += 2;
-    notes.push('+2 Células Clandestinas');
+    notes.push(pickLang(lang, '+2 Células Clandestinas', '+2 Clandestine Cells', '+2 Cellules secrètes'));
   } else if (hierarchy.structure === 'meritocracy') {
     squadBonus += 1;
-    notes.push('+1 Meritocracia Tática');
+    notes.push(pickLang(lang, '+1 Meritocracia Tática', '+1 Tactical Meritocracy', '+1 Méritocratie tactique'));
   }
 
   // Archetype synergy
@@ -1098,28 +1380,28 @@ export function estimateOperationSuccess(
     (op.kind === 'contract' || op.kind === 'raid' || op.kind === 'escort')
   ) {
     squadBonus += 2;
-    notes.push('+2 Companhia Mercenária');
+    notes.push(pickLang(lang, '+2 Companhia Mercenária', '+2 Mercenary Company', '+2 Compagnie mercenaire'));
   } else if (org.archetype === 'syndicate' && op.kind === 'recon') {
     squadBonus += 2;
-    notes.push('+2 Rede Clandestina');
+    notes.push(pickLang(lang, '+2 Rede Clandestina', '+2 Covert Syndicate', '+2 Réseau clandestin'));
   } else if (org.archetype === 'guild' && op.kind === 'scavenge') {
     squadBonus += 2;
-    notes.push('+2 Guilda de Exploração');
+    notes.push(pickLang(lang, '+2 Guilda de Exploração', '+2 Explorers Guild', '+2 Guilde d’exploration'));
   }
 
   // Conduct policy bonus
   if (org.policies.conduct === 'ruthless' && (op.kind === 'raid' || op.kind === 'contract')) {
     squadBonus += 2;
-    notes.push('+2 Doutrina Implacável');
+    notes.push(pickLang(lang, '+2 Doutrina Implacável', '+2 Ruthless Doctrine', '+2 Doctrine impitoyable'));
   }
 
   // Morale modifier
   if (org.morale >= 75) {
     squadBonus += 1;
-    notes.push('+1 Moral Alta');
+    notes.push(pickLang(lang, '+1 Moral Alta', '+1 High Morale', '+1 Moral élevé'));
   } else if (org.morale <= 30) {
     squadBonus -= 2;
-    notes.push('-2 Moral Baixa');
+    notes.push(pickLang(lang, '-2 Moral Baixa', '-2 Low Morale', '-2 Moral bas'));
   }
 
   // Vehicle bonus (faster + safer extraction)
@@ -1128,9 +1410,23 @@ export function estimateOperationSuccess(
     if (vehicle.fuel >= 15 && vehicle.condition >= 25) {
       squadBonus += 1;
       speedFactor = org.archetype === 'caravan' ? 0.55 : 0.65;
-      notes.push(`+1 & mais rápido (${vehicle.name})`);
+      notes.push(
+        pickLang(
+          lang,
+          `+1 & mais rápido (${vehicle.name})`,
+          `+1 & faster (${vehicle.name})`,
+          `+1 & plus rapide (${vehicle.name})`,
+        ),
+      );
     } else {
-      notes.push(`⚠ ${vehicle.name} com pouco combustível/condição`);
+      notes.push(
+        pickLang(
+          lang,
+          `⚠ ${vehicle.name} com pouco combustível/condição`,
+          `⚠ ${vehicle.name} low fuel/condition`,
+          `⚠ ${vehicle.name} faible carburant/état`,
+        ),
+      );
     }
   }
 
@@ -1144,7 +1440,7 @@ export function estimateOperationSuccess(
     );
   if (hasAlliance) {
     squadBonus += 3;
-    notes.push('+3 Aliança na região');
+    notes.push(pickLang(lang, '+3 Aliança na região', '+3 Regional Alliance', '+3 Alliance régionale'));
   }
 
   // Probability of rolling d20 + squadBonus >= dc
@@ -1154,12 +1450,12 @@ export function estimateOperationSuccess(
 
   const ratingLabel =
     chancePct >= 80
-      ? 'Excelente'
+      ? pickLang(lang, 'Excelente', 'Excellent', 'Excellent')
       : chancePct >= 62
-        ? 'Favorável'
+        ? pickLang(lang, 'Favorável', 'Favorable', 'Favorable')
         : chancePct >= 42
-          ? 'Arriscado'
-          : 'Alto Risco';
+          ? pickLang(lang, 'Arriscado', 'Risky', 'Risqué')
+          : pickLang(lang, 'Alto Risco', 'High Risk', 'Haut risque');
   const ratingColor =
     chancePct >= 80
       ? '#4ade80'
@@ -1205,8 +1501,9 @@ export function resolveOperationDeterministically(
   squadNpcs: NpcRecord[],
   vehicle?: VehicleRecord | null,
   factions: Campaign['codex']['factions'] = [],
+  lang: LanguageId = 'pt-BR',
 ): DeterministicOperationResolution {
-  const est = estimateOperationSuccess(op, org, squadNpcs, vehicle, factions);
+  const est = estimateOperationSuccess(op, org, squadNpcs, vehicle, factions, lang);
   const roll = Math.floor(Math.random() * 20) + 1;
   const total = roll + est.squadBonus;
 
@@ -1278,22 +1575,42 @@ export function resolveOperationDeterministically(
     const unlucky = squadNpcs[Math.floor(Math.random() * squadNpcs.length)];
     if (grade === 'partial' && (op.difficulty === 'high' || op.difficulty === 'extreme')) {
       injuredNpcId = unlucky.id;
-      injuryNote = `Ferimento leve em ${op.targetLocationName}`;
+      injuryNote = pickLang(
+        lang,
+        `Ferimento leve em ${op.targetLocationName}`,
+        `Light wound at ${op.targetLocationName}`,
+        `Blessure légère à ${op.targetLocationName}`,
+      );
     } else if (grade === 'disaster') {
       if (op.kind !== 'rescue' && (op.difficulty === 'high' || op.difficulty === 'extreme')) {
         capturedNpcId = unlucky.id;
         spawnRescueOp = {
           id: `op_rescue_${Date.now()}`,
-          title: `Resgate Urgente: ${unlucky.name}`,
+          title: pickLang(
+            lang,
+            `Resgate Urgente: ${unlucky.name}`,
+            `Urgent Rescue: ${unlucky.name}`,
+            `Sauvetage d’urgence : ${unlucky.name}`,
+          ),
           kind: 'rescue',
-          briefing: `${unlucky.name} foi interceptado(a) e mantido(a) refém em ${op.targetLocationName} após a falha da operação "${op.title}". Monte um esquadrão de extração ou assuma pessoalmente no chat!`,
+          briefing: pickLang(
+            lang,
+            `${unlucky.name} foi interceptado(a) e mantido(a) refém em ${op.targetLocationName} após a falha da operação "${op.title}". Monte um esquadrão de extração ou assuma pessoalmente no chat!`,
+            `${unlucky.name} was intercepted and held hostage at ${op.targetLocationName} after operation "${op.title}" failed. Send an extraction squad or handle it personally in chat!`,
+            `${unlucky.name} a été intercepté(e) et retenu(e) en otage à ${op.targetLocationName} après l’échec de "${op.title}". Envoyez une escouade ou intervenez en personne !`,
+          ),
           targetLocationName: op.targetLocationName,
           targetFactionName: op.targetFactionName,
           difficulty: 'high',
           recommendedAttributes: ['dex', 'str', 'wis'],
           durationHours: 3,
           durationTurns: 2,
-          rewardSummary: `Liberta ${unlucky.name} · +45 Renome · +12 Moral`,
+          rewardSummary: pickLang(
+            lang,
+            `Liberta ${unlucky.name} · +45 Renome · +12 Moral`,
+            `Frees ${unlucky.name} · +45 Renown · +12 Morale`,
+            `Libère ${unlucky.name} · +45 Renom · +12 Moral`,
+          ),
           rewardRenown: 45,
           heatGain: 12,
           status: 'available',
@@ -1301,7 +1618,12 @@ export function resolveOperationDeterministically(
         };
       } else {
         injuredNpcId = unlucky.id;
-        injuryNote = `Ferimento moderado durante retirada de ${op.targetLocationName}`;
+        injuryNote = pickLang(
+          lang,
+          `Ferimento moderado durante retirada de ${op.targetLocationName}`,
+          `Moderate wound during extraction from ${op.targetLocationName}`,
+          `Blessure modérée lors du repli depuis ${op.targetLocationName}`,
+        );
       }
     }
   }
@@ -1312,10 +1634,10 @@ export function resolveOperationDeterministically(
       : undefined;
 
   const gradePt: Record<OrgOperationOutcomeGrade, string> = {
-    critical: 'Sucesso Crítico',
-    success: 'Sucesso',
-    partial: 'Sucesso Parcial',
-    disaster: 'Falha Crítica',
+    critical: pickLang(lang, 'Sucesso Crítico', 'Critical Success', 'Succès critique'),
+    success: pickLang(lang, 'Sucesso', 'Success', 'Succès'),
+    partial: pickLang(lang, 'Sucesso Parcial', 'Partial Success', 'Succès partiel'),
+    disaster: pickLang(lang, 'Falha Crítica', 'Critical Failure', 'Échec critique'),
   };
 
   return {
@@ -1390,9 +1712,10 @@ export function processDailyOrgUpkeep(
   factions: Campaign['codex']['factions'],
   newDay: number,
   currentTurn: number,
+  lang: LanguageId = 'pt-BR',
 ): DailyUpkeepResult {
   const summary = computeDivisionSummary(org, npcs, factions);
-  const chemistry = evaluateRosterChemistry(org, npcs);
+  const chemistry = evaluateRosterChemistry(org, npcs, lang);
 
   const nextSupplies: BaseSupplies = { ...supplies };
   for (const [k, v] of Object.entries(summary.dailyYieldSupplies)) {
@@ -1415,7 +1738,7 @@ export function processDailyOrgUpkeep(
   } else {
     nextSupplies.food = 0;
     moraleDelta -= 12;
-    warnings.push('Faltou comida na base!');
+    warnings.push(pickLang(lang, 'Faltou comida na base!', 'Out of food at base!', 'Pénurie de vivres à la base !'));
   }
 
   // Income vs Mercenary Wages
@@ -1426,7 +1749,7 @@ export function processDailyOrgUpkeep(
     } else {
       nextCurrencyAmount = 0;
       moraleDelta -= 15;
-      warnings.push('Salário de mercenários atrasado!');
+      warnings.push(pickLang(lang, 'Salário de mercenários atrasado!', 'Mercenary wages overdue!', 'Solde des mercenaires en retard !'));
     }
   }
 
@@ -1458,11 +1781,43 @@ export function processDailyOrgUpkeep(
   const nextHeat = Math.max(0, Math.min(100, org.heat - summary.dailyHeatCooling));
 
   const parts: string[] = [
-    `Dia ${newDay}: -${summary.dailyFoodConsumption} Comida`,
+    pickLang(
+      lang,
+      `Dia ${newDay}: -${summary.dailyFoodConsumption} Comida`,
+      `Day ${newDay}: -${summary.dailyFoodConsumption} Food`,
+      `Jour ${newDay} : -${summary.dailyFoodConsumption} Vivres`,
+    ),
   ];
-  if (summary.dailyWagesTotal > 0) parts.push(`-${summary.dailyWagesTotal} salários`);
-  if (summary.dailyYieldCurrency > 0) parts.push(`+${summary.dailyYieldCurrency} renda`);
-  if (healedNames.length > 0) parts.push(`Recuperados: ${healedNames.join(', ')}`);
+  if (summary.dailyWagesTotal > 0) {
+    parts.push(
+      pickLang(
+        lang,
+        `-${summary.dailyWagesTotal} salários`,
+        `-${summary.dailyWagesTotal} wages`,
+        `-${summary.dailyWagesTotal} soldes`,
+      ),
+    );
+  }
+  if (summary.dailyYieldCurrency > 0) {
+    parts.push(
+      pickLang(
+        lang,
+        `+${summary.dailyYieldCurrency} renda`,
+        `+${summary.dailyYieldCurrency} income`,
+        `+${summary.dailyYieldCurrency} revenu`,
+      ),
+    );
+  }
+  if (healedNames.length > 0) {
+    parts.push(
+      pickLang(
+        lang,
+        `Recuperados: ${healedNames.join(', ')}`,
+        `Recovered: ${healedNames.join(', ')}`,
+        `Rétablis : ${healedNames.join(', ')}`,
+      ),
+    );
+  }
   if (warnings.length > 0) parts.push(`⚠ ${warnings.join(' ')}`);
 
   const summaryText = parts.join(' · ');
@@ -1496,12 +1851,13 @@ export function processDailyOrgUpkeep(
 
 export function createStarterOperationsForCampaign(
   campaign: Campaign,
+  lang: LanguageId = 'pt-BR',
 ): OrgOperation[] {
-  const loc = campaign.currentLocation || 'Setor Central';
+  const loc = campaign.currentLocation || pickLang(lang, 'Setor Central', 'Central Sector', 'Secteur central');
   const altLoc =
     campaign.codex.locations.find(
       (l) => l.name.toLowerCase() !== loc.toLowerCase(),
-    )?.name ?? 'Distrito Comercial';
+    )?.name ?? pickLang(lang, 'Distrito Comercial', 'Commercial District', 'Quartier commercial');
   const faction = campaign.codex.factions[0]?.name;
   const now = Date.now();
   const theme = campaign.world.primaryTheme;
@@ -1512,18 +1868,33 @@ export function createStarterOperationsForCampaign(
     {
       id: `op_seed_1_${now}`,
       title: isFantasy
-        ? `Expedição de Abastecimento em ${altLoc}`
-        : `Varredura Logística em ${altLoc}`,
+        ? pickLang(lang, `Expedição de Abastecimento em ${altLoc}`, `Supply Expedition in ${altLoc}`, `Expédition de ravitaillement à ${altLoc}`)
+        : pickLang(lang, `Varredura Logística em ${altLoc}`, `Logistics Sweep in ${altLoc}`, `Ratissage logistique à ${altLoc}`),
       kind: 'scavenge',
       briefing: isFantasy
-        ? `Enviar um esquadrão discreto para coletar provisões, ervas e materiais úteis nos arredores de ${altLoc}.`
-        : `Despachar equipe rápida para comprar/recuperar suprimentos, peças e combustível em ${altLoc} sem chamar atenção.`,
+        ? pickLang(
+            lang,
+            `Enviar um esquadrão discreto para coletar provisões, ervas e materiais úteis nos arredores de ${altLoc}.`,
+            `Send a discreet squad to gather provisions, herbs, and useful materials around ${altLoc}.`,
+            `Envoyer une escouade discrète collecter vivres, herbes et matériaux autour de ${altLoc}.`,
+          )
+        : pickLang(
+            lang,
+            `Despachar equipe rápida para comprar/recuperar suprimentos, peças e combustível em ${altLoc} sem chamar atenção.`,
+            `Dispatch a fast team to buy/recover supplies, parts, and fuel in ${altLoc} without drawing attention.`,
+            `Envoyer une équipe rapide acheter/récupérer vivres, pièces et carburant à ${altLoc} sans attirer l’attention.`,
+          ),
       targetLocationName: altLoc,
       difficulty: 'low',
       recommendedAttributes: ['wis', 'dex'],
       durationHours: 3,
       durationTurns: 2,
-      rewardSummary: '+3 Materiais · +2 Comida · +20 Renome',
+      rewardSummary: pickLang(
+        lang,
+        '+3 Materiais · +2 Comida · +20 Renome',
+        '+3 Materials · +2 Food · +20 Renown',
+        '+3 Matériaux · +2 Vivres · +20 Renom',
+      ),
       rewardSupplies: { materials: 3, food: 2 },
       rewardRenown: 20,
       heatGain: 4,
@@ -1532,19 +1903,34 @@ export function createStarterOperationsForCampaign(
     {
       id: `op_seed_2_${now}`,
       title: isFantasy
-        ? `Escolta de Caravana pela Rota de ${loc}`
-        : `Contrato de Segurança Privada em ${altLoc}`,
+        ? pickLang(lang, `Escolta de Caravana pela Rota de ${loc}`, `Caravan Escort along ${loc} Road`, `Escorte de caravane sur la route de ${loc}`)
+        : pickLang(lang, `Contrato de Segurança Privada em ${altLoc}`, `Private Security Contract in ${altLoc}`, `Contrat de sécurité privée à ${altLoc}`),
       kind: 'contract',
       briefing: isFantasy
-        ? `Mercadores locais oferecem boa paga em moedas por proteção armada contra saqueadores na estrada.`
-        : `Um contato local precisa de escolta discreta e transporte seguro entre ${loc} e ${altLoc}. Bom pagamento garantido.`,
+        ? pickLang(
+            lang,
+            `Mercadores locais oferecem boa paga em moedas por proteção armada contra saqueadores na estrada.`,
+            `Local merchants offer solid coin for armed protection against highway raiders.`,
+            `Les marchands locaux offrent une bonne paie contre une protection armée sur la route.`,
+          )
+        : pickLang(
+            lang,
+            `Um contato local precisa de escolta discreta e transporte seguro entre ${loc} e ${altLoc}. Bom pagamento garantido.`,
+            `A local contact needs discreet escort and safe transport between ${loc} and ${altLoc}. Good pay guaranteed.`,
+            `Un contact local a besoin d’une escorte discrète entre ${loc} et ${altLoc}. Bonne paie garantie.`,
+          ),
       targetLocationName: altLoc,
       targetFactionName: faction,
       difficulty: 'medium',
       recommendedAttributes: ['str', 'con', 'wis'],
       durationHours: 5,
       durationTurns: 3,
-      rewardSummary: '+450 recursos · +1 Munição · +35 Renome',
+      rewardSummary: pickLang(
+        lang,
+        '+450 recursos · +1 Munição · +35 Renome',
+        '+450 currency · +1 Ammo · +35 Renown',
+        '+450 fonds · +1 Munitions · +35 Renom',
+      ),
       rewardCurrency: 450,
       rewardSupplies: { ammo: 1 },
       rewardRenown: 35,
@@ -1554,19 +1940,34 @@ export function createStarterOperationsForCampaign(
     {
       id: `op_seed_3_${now}`,
       title: faction
-        ? `Reconhecimento & Inteligência sobre ${faction}`
-        : `Mapeamento Silencioso de Rotas em ${loc}`,
+        ? pickLang(lang, `Reconhecimento & Inteligência sobre ${faction}`, `Recon & Intel on ${faction}`, `Reconnaissance & Renseignement sur ${faction}`)
+        : pickLang(lang, `Mapeamento Silencioso de Rotas em ${loc}`, `Silent Route Mapping in ${loc}`, `Cartographie silencieuse des routes à ${loc}`),
       kind: 'recon',
       briefing: faction
-        ? `Observar movimentações e contatos ligados a ${faction}, reduzindo a pressão sobre nossa base e coletando informações.`
-        : `Monitorar rádios, rotas secundárias e movimentos suspeitos na região para baixar nossa Notoriedade (Heat).`,
+        ? pickLang(
+            lang,
+            `Observar movimentações e contatos ligados a ${faction}, reduzindo a pressão sobre nossa base e coletando informações.`,
+            `Observe movements and contacts tied to ${faction}, easing pressure on our base and gathering intel.`,
+            `Observer les mouvements et contacts liés à ${faction} pour réduire la pression sur notre base.`,
+          )
+        : pickLang(
+            lang,
+            `Monitorar rádios, rotas secundárias e movimentos suspeitos na região para baixar nossa Notoriedade (Heat).`,
+            `Monitor radios, side roads, and suspicious activity in the region to lower our Heat.`,
+            `Surveiller les fréquences, routes secondaires et mouvements suspects pour réduire notre Notoriété (Heat).`,
+          ),
       targetLocationName: loc,
       targetFactionName: faction,
       difficulty: 'medium',
       recommendedAttributes: ['int', 'dex', 'wis'],
       durationHours: 4,
       durationTurns: 2,
-      rewardSummary: '-12 Heat · +25 Renome · +Inteligência',
+      rewardSummary: pickLang(
+        lang,
+        '-12 Heat · +25 Renome · +Inteligência',
+        '-12 Heat · +25 Renown · +Intel',
+        '-12 Heat · +25 Renom · +Renseignement',
+      ),
       rewardRenown: 25,
       heatGain: 12,
       status: 'available',
@@ -1576,6 +1977,7 @@ export function createStarterOperationsForCampaign(
 
 export function createStarterRecruitsForCampaign(
   campaign: Campaign,
+  lang: LanguageId = 'pt-BR',
 ): OrgRecruitCandidate[] {
   const theme = campaign.world.primaryTheme;
   const now = Date.now();
@@ -1584,49 +1986,61 @@ export function createStarterRecruitsForCampaign(
     return [
       {
         id: `rec_1_${now}`,
-        name: 'Garrick Ferro-Frio',
-        role: 'Veterano de Escudo',
+        name: pickLang(lang, 'Garrick Ferro-Frio', 'Garrick Coldiron', 'Garrick Fer-Froid'),
+        role: pickLang(lang, 'Veterano de Escudo', 'Shield Veteran', 'Vétéran au bouclier'),
         age: 34,
-        height: '1,86 m',
-        personality: 'Pragmático, disciplinado e leal a quem paga em dia.',
-        pitch: 'Servi dez anos em companhias livres. Segure minha paga e nenhum saqueador cruza seu portão.',
+        height: pickLang(lang, '1,86 m', '6ft 1in', '1,86 m'),
+        personality: pickLang(lang, 'Pragmático, disciplinado e leal a quem paga em dia.', 'Pragmatic, disciplined, and loyal to those who pay on time.', 'Pragmatique, discipliné et loyal envers qui paie à temps.'),
+        pitch: pickLang(lang, 'Servi dez anos em companhias livres. Segure minha paga e nenhum saqueador cruza seu portão.', 'Served ten years in free companies. Keep my pay steady and no raider crosses your gate.', 'Dix ans dans les compagnies franches. Assurez ma solde et aucun pillard ne passera votre porte.'),
         recommendedDivision: 'security',
         attributes: { str: 15, dex: 11, con: 14, int: 10, wis: 11, cha: 9 },
-        skills: ['Espada & Escudo', 'Vigilância', 'Tática de Formação'],
-        traits: ['Veterano', 'Disciplinado'],
-        visibleFlaw: 'Exige pagamento pontual (odeia atrasos)',
+        skills: [
+          pickLang(lang, 'Espada & Escudo', 'Sword & Shield', 'Épée & Bouclier'),
+          pickLang(lang, 'Vigilância', 'Watchfulness', 'Vigilance'),
+          pickLang(lang, 'Tática de Formação', 'Formation Tactics', 'Tactique de formation'),
+        ],
+        traits: [pickLang(lang, 'Veterano', 'Veteran', 'Vétéran'), pickLang(lang, 'Disciplinado', 'Disciplined', 'Discipliné')],
+        visibleFlaw: pickLang(lang, 'Exige pagamento pontual (odeia atrasos)', 'Demands punctual pay (hates late wages)', 'Exige une paie ponctuelle (déteste les retards)'),
         hireCost: 260,
         dailyWage: 35,
       },
       {
         id: `rec_2_${now}`,
-        name: 'Lyra das Ervas',
-        role: 'Boticária & Cirurgiã de Campo',
+        name: pickLang(lang, 'Lyra das Ervas', 'Lyra of the Herbs', 'Lyra des Herbes'),
+        role: pickLang(lang, 'Boticária & Cirurgiã de Campo', 'Apothecary & Field Surgeon', 'Apothicaire & Chirurgienne'),
         age: 27,
-        height: '1,66 m',
-        personality: 'Calma sob pressão, empática e meticulosa.',
-        pitch: 'Mantenho seus feridos de pé e preparo tônicos com metade dos insumos usuais.',
+        height: pickLang(lang, '1,66 m', '5ft 5in', '1,66 m'),
+        personality: pickLang(lang, 'Calma sob pressão, empática e meticulosa.', 'Calm under pressure, empathetic, and meticulous.', 'Calme sous pression, empathique et méticuleuse.'),
+        pitch: pickLang(lang, 'Mantenho seus feridos de pé e preparo tônicos com metade dos insumos usuais.', 'I keep your wounded standing and brew tonics with half the usual herbs.', 'Je maintiens vos blessés debout et prépare des toniques avec moitié moins d’ingrédients.'),
         recommendedDivision: 'medical',
         attributes: { str: 9, dex: 12, con: 11, int: 14, wis: 15, cha: 12 },
-        skills: ['Medicina de Campo', 'Alquimia', 'Percepção'],
-        traits: ['Empática', 'Mãos Firmes'],
-        visibleFlaw: 'Recusa missões de crueldade gratuita',
+        skills: [
+          pickLang(lang, 'Medicina de Campo', 'Field Medicine', 'Médecine de terrain'),
+          pickLang(lang, 'Alquimia', 'Alchemy', 'Alchimie'),
+          pickLang(lang, 'Percepção', 'Perception', 'Perception'),
+        ],
+        traits: [pickLang(lang, 'Empática', 'Empathetic', 'Empathique'), pickLang(lang, 'Mãos Firmes', 'Steady Hands', 'Mains sûres')],
+        visibleFlaw: pickLang(lang, 'Recusa missões de crueldade gratuita', 'Refuses wanton cruelty missions', 'Refuse les missions de cruauté gratuite'),
         hireCost: 220,
         dailyWage: 25,
       },
       {
         id: `rec_3_${now}`,
         name: 'Vesper',
-        role: 'Batedor & Arrombador',
+        role: pickLang(lang, 'Batedor & Arrombador', 'Scout & Lockpick', 'Éclaireur & Crocheteur'),
         age: 24,
-        height: '1,73 m',
-        personality: 'Irônico, observador e rápido para desaparecer.',
-        pitch: 'Sei entrar onde ninguém entra e sair antes que acendam as tochas.',
+        height: pickLang(lang, '1,73 m', '5ft 8in', '1,73 m'),
+        personality: pickLang(lang, 'Irônico, observador e rápido para desaparecer.', 'Ironic, observant, and quick to vanish.', 'Ironique, observateur et prompt à disparaître.'),
+        pitch: pickLang(lang, 'Sei entrar onde ninguém entra e sair antes que acendam as tochas.', 'I slip in where no one else can and vanish before they light the torches.', 'J’entre là où nul n’entre et je sors avant qu’ils n’allument les torches.'),
         recommendedDivision: 'intel',
         attributes: { str: 10, dex: 15, con: 11, int: 13, wis: 13, cha: 11 },
-        skills: ['Furtividade', 'Arrombamento', 'Reconhecimento'],
-        traits: ['Silencioso', 'Olho Clínico'],
-        visibleFlaw: 'Desconfia de autoridade rígida',
+        skills: [
+          pickLang(lang, 'Furtividade', 'Stealth', 'Discrétion'),
+          pickLang(lang, 'Arrombamento', 'Lockpicking', 'Crochetage'),
+          pickLang(lang, 'Reconhecimento', 'Recon', 'Reconnaissance'),
+        ],
+        traits: [pickLang(lang, 'Silencioso', 'Silent', 'Silencieux'), pickLang(lang, 'Olho Clínico', 'Keen Eye', 'Œil avisé')],
+        visibleFlaw: pickLang(lang, 'Desconfia de autoridade rígida', 'Distrusts rigid authority', 'Se méfie de l’autorité rigide'),
         hireCost: 240,
         dailyWage: 30,
       },
@@ -1637,48 +2051,60 @@ export function createStarterRecruitsForCampaign(
     {
       id: `rec_1_${now}`,
       name: 'Hector Alvarez',
-      role: 'Mecânico Pesado & Logística',
+      role: pickLang(lang, 'Mecânico Pesado & Logística', 'Heavy Mechanic & Logistics', 'Mécanicien lourd & Logistique'),
       age: 38,
-      height: '1,79 m',
-      personality: 'Direto, confiável e obcecado por motores e geradores.',
-      pitch: 'Se tiver oficina e ferramentas, mantenho sua frota rodando e transformo sucata em blindagem.',
+      height: pickLang(lang, '1,79 m', '5ft 10in', '1,79 m'),
+      personality: pickLang(lang, 'Direto, confiável e obcecado por motores e geradores.', 'Blunt, reliable, and obsessed with engines and generators.', 'Direct, fiable et obsédé par les moteurs et générateurs.'),
+      pitch: pickLang(lang, 'Se tiver oficina e ferramentas, mantenho sua frota rodando e transformo sucata em blindagem.', 'Give me a workshop and tools and I keep your fleet running and turn scrap into armor.', 'Donnez-moi un atelier et je garde votre flotte en marche en transformant la ferraille en blindage.'),
       recommendedDivision: 'logistics',
       attributes: { str: 13, dex: 13, con: 13, int: 15, wis: 11, cha: 10 },
-      skills: ['Mecânica Diesel', 'Serralheria', 'Elétrica de Base'],
-      traits: ['Engenhoso', 'Firme'],
-      visibleFlaw: 'Fica irritado quando desperdiçam combustível',
+      skills: [
+        pickLang(lang, 'Mecânica Diesel', 'Diesel Mechanics', 'Mécanique diesel'),
+        pickLang(lang, 'Serralheria', 'Metalworking', 'Serrurerie'),
+        pickLang(lang, 'Elétrica de Base', 'Base Electrical', 'Électricité de base'),
+      ],
+      traits: [pickLang(lang, 'Engenhoso', 'Resourceful', 'Ingénieux'), pickLang(lang, 'Firme', 'Steady', 'Solide')],
+      visibleFlaw: pickLang(lang, 'Fica irritado quando desperdiçam combustível', 'Gets irritable when fuel is wasted', 'S’agace quand on gaspille du carburant'),
       hireCost: 320,
       dailyWage: 40,
     },
     {
       id: `rec_2_${now}`,
-      name: 'Dra. Camila Duarte',
-      role: 'Paramédica de Trauma',
+      name: pickLang(lang, 'Dra. Camila Duarte', 'Dr. Camila Duarte', 'Dre Camila Duarte'),
+      role: pickLang(lang, 'Paramédica de Trauma', 'Trauma Paramedic', 'Médecin urgentiste'),
       age: 31,
-      height: '1,68 m',
-      personality: 'Empática, serena e incansável em emergências.',
-      pitch: 'Trabalhei sete anos em pronto-socorro. Se alguém voltar baleado ou ferido, eu salvo.',
+      height: pickLang(lang, '1,68 m', '5ft 6in', '1,68 m'),
+      personality: pickLang(lang, 'Empática, serena e incansável em emergências.', 'Empathetic, calm, and tireless in emergencies.', 'Empathique, sereine et infatigable en urgence.'),
+      pitch: pickLang(lang, 'Trabalhei sete anos em pronto-socorro. Se alguém voltar baleado ou ferido, eu salvo.', 'Seven years in the ER. If someone comes back shot or wounded, I save them.', 'Sept ans aux urgences. Si quelqu’un revient blessé ou touché par balle, je le sauve.'),
       recommendedDivision: 'medical',
       attributes: { str: 9, dex: 12, con: 12, int: 14, wis: 15, cha: 13 },
-      skills: ['Traumatologia', 'Triagem', 'Farmacologia'],
-      traits: ['Protetora', 'Sangue-Frio'],
-      visibleFlaw: 'Desaprova doutrina Implacável',
+      skills: [
+        pickLang(lang, 'Traumatologia', 'Trauma Care', 'Traumatologie'),
+        pickLang(lang, 'Triagem', 'Triage', 'Triage'),
+        pickLang(lang, 'Farmacologia', 'Pharmacology', 'Pharmacologie'),
+      ],
+      traits: [pickLang(lang, 'Protetora', 'Protective', 'Protectrice'), pickLang(lang, 'Sangue-Frio', 'Cool-Headed', 'Sang-froid')],
+      visibleFlaw: pickLang(lang, 'Desaprova doutrina Implacável', 'Disapproves of Ruthless doctrine', 'Désapprouve la doctrine impitoyable'),
       hireCost: 280,
       dailyWage: 35,
     },
     {
       id: `rec_3_${now}`,
       name: 'Dante "Ghost" Mercer',
-      role: 'Ex-Fuzileiro / Segurança Privada',
+      role: pickLang(lang, 'Ex-Fuzileiro / Segurança Privada', 'Ex-Marine / Private Security', 'Ex-Marine / Sécurité privée'),
       age: 35,
-      height: '1,88 m',
-      personality: 'Frio, profissional e focado em perímetro e extração.',
-      pitch: 'Faço escolta, treino sua guarda e lidero operações de risco — contrato claro, sem drama.',
+      height: pickLang(lang, '1,88 m', '6ft 2in', '1,88 m'),
+      personality: pickLang(lang, 'Frio, profissional e focado em perímetro e extração.', 'Cold, professional, and focused on perimeter & extraction.', 'Froid, professionnel et axé sur le périmètre et l’extraction.'),
+      pitch: pickLang(lang, 'Faço escolta, treino sua guarda e lidero operações de risco — contrato claro, sem drama.', 'I run escorts, drill your guard, and lead high-risk ops — clear contract, no drama.', 'J’assure les escortes, j’entraîne vos gardes et je mène les opérations à risque — contrat clair, sans drame.'),
       recommendedDivision: 'security',
       attributes: { str: 15, dex: 14, con: 14, int: 11, wis: 12, cha: 9 },
-      skills: ['Tática Urbana', 'Armas Longas', 'Contra-Emboscada'],
-      traits: ['Veterano', 'Disciplinado'],
-      visibleFlaw: 'Cobra salário alto e sai se atrasar',
+      skills: [
+        pickLang(lang, 'Tática Urbana', 'Urban Tactics', 'Tactique urbaine'),
+        pickLang(lang, 'Armas Longas', 'Long Arms', 'Armes longues'),
+        pickLang(lang, 'Contra-Emboscada', 'Counter-Ambush', 'Contre-embuscade'),
+      ],
+      traits: [pickLang(lang, 'Veterano', 'Veteran', 'Vétéran'), pickLang(lang, 'Disciplinado', 'Disciplined', 'Discipliné')],
+      visibleFlaw: pickLang(lang, 'Cobra salário alto e sai se atrasar', 'Charges high pay and walks if overdue', 'Demande un gros salaire et part si en retard'),
       hireCost: 420,
       dailyWage: 65,
     },

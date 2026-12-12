@@ -1,4 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { I18nProvider, pickLang } from './i18n';
+import {
+  getBondRankText,
+  getCampInteractionText,
+  getClashArchetypeText,
+  getConditionText,
+  getFactionHierarchyText,
+  getFactionTreatyText,
+  getFeatText,
+  getLocalizedSupplyLabel,
+  getOrgDivisionText,
+  getOrgOutpostText,
+  getRomanceText,
+  getSubclassText,
+} from './i18n/catalogLocalizers';
 import { BaseBlueprintModal } from './components/BaseBlueprintModal';
 import { CharacterInventoryModal } from './components/CharacterInventoryModal';
 import { ChapterBanner } from './components/ChapterBanner';
@@ -41,7 +56,6 @@ import {
 } from './engine/timelineSystem';
 import {
   buildClashRollModifiers,
-  CLASH_ARCHETYPE_META,
   convertChaseToCombat,
   extractClashChoreographyBeats,
   hydrateClashState,
@@ -62,8 +76,6 @@ import {
   createStarterRecruitsForCampaign,
   demoteOrgRank,
   estimateOperationSuccess,
-  FACTION_HIERARCHY_STYLE_META,
-  FACTION_TREATY_META,
   getEffectiveRankTitle,
   ORG_DIVISION_META,
   ORG_OUTPOST_SPECIALTY_META,
@@ -77,8 +89,6 @@ import {
   enrichItemDefaults,
 } from './engine/itemSystem';
 import {
-  BOND_RANK_META,
-  CAMP_INTERACTION_META,
   computeBondRank,
   inferEffectiveRomanceStatus,
   resolveCompanionPersonalArc,
@@ -111,7 +121,10 @@ import {
   computeMaxHpForRuleset,
   computeNpcArmorClass,
   computeNpcMaxHpForRuleset,
+  ensureCompanionDndSheet,
   getDifficultyBalance,
+  getThemedClassLabel,
+  getThemedSkillLabel,
   getXpDeltaForRuleset,
   hydrateDnd5eSheetFromLegacy,
   isDndRuleset,
@@ -136,6 +149,7 @@ import {
   getSupplyMetaForTheme,
   inferItemStorage,
   isVehicleLikeItem,
+  vehiclesMatchName,
   MAX_LEVEL,
   MAX_PARTY_SIZE,
   MAX_SHORT_RESTS_PER_DAY,
@@ -299,6 +313,11 @@ export function App() {
   const [clockOpen, setClockOpen] = useState(false);
   const [restModalOpen, setRestModalOpen] = useState(false);
   const [charInventoryOpen, setCharInventoryOpen] = useState(false);
+  const [charInventoryFocusId, setCharInventoryFocusId] = useState<string | null>(null);
+  const openCharacterInventory = (characterId?: string) => {
+    setCharInventoryFocusId(characterId ?? 'player');
+    setCharInventoryOpen(true);
+  };
   const [editProtagonistOpen, setEditProtagonistOpen] = useState(false);
   const [baseBlueprintOpen, setBaseBlueprintOpen] = useState(false);
   const [relationshipsOpen, setRelationshipsOpen] = useState(false);
@@ -348,7 +367,7 @@ export function App() {
   const [isGeneratingBossArt, setIsGeneratingBossArt] = useState(false);
   const [isFinishingClash, setIsFinishingClash] = useState(false);
   const [levelUpModalOpen, setLevelUpModalOpen] = useState(false);
-  const [respecModalOpen, setRespecModalOpen] = useState(false);
+  const [respecTarget, setRespecTarget] = useState<'player' | string | null>(null);
   const [lastArenaTurnSnapshot, setLastArenaTurnSnapshot] = useState<{
     campSnapshot: Campaign;
     payload: ClashActionPayload;
@@ -400,6 +419,11 @@ export function App() {
   const turnAbortRef = useRef<AbortController | null>(null);
   const pulseSecondsRef = useRef(settings.livingWorldSeconds);
   pulseSecondsRef.current = pulseSecondsLeft;
+
+  const tr = useCallback(
+    (pt: string, en: string, fr: string) => pickLang(settings.language, pt, en, fr),
+    [settings.language],
+  );
 
   const cancelActiveTurnRequest = useCallback(() => {
     turnSeqRef.current += 1;
@@ -498,12 +522,32 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
+    root.lang = settings.language;
     root.setAttribute('data-world-theme', effectiveTheme);
     root.setAttribute('data-color-mode', settings.colorMode);
     root.style.setProperty('--reader-font', settings.readerFont);
     root.style.setProperty('--reader-size', `${settings.readerFontSize}px`);
+    document.title = pickLang(
+      settings.language,
+      'MYTHOS — Crônicas Vivas com IA',
+      'MYTHOS — Living AI Chronicles',
+      'MYTHOS — Chroniques Vivantes par IA',
+    );
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute(
+        'content',
+        pickLang(
+          settings.language,
+          'MYTHOS — RPG narrativo vivo com IA, Atlas Híbrido, Guilda, Linhas Temporais E Se?, Sync QR Code e modo leitura offline.',
+          'MYTHOS — Living AI tabletop RPG with Hybrid Atlas, Guilds, What If? Timelines, QR Sync & offline reader mode.',
+          'MYTHOS — JDR narratif vivant par IA avec Atlas Hybride, Guildes, Lignes Temporelles, Sync QR et mode hors-ligne.',
+        ),
+      );
+    }
   }, [
     effectiveTheme,
+    settings.language,
     settings.colorMode,
     settings.readerFont,
     settings.readerFontSize,
@@ -568,6 +612,12 @@ export function App() {
       }
       return next;
     });
+    if (patch.language && activeCampaignRef.current && activeCampaignRef.current.language !== patch.language) {
+      const updated = { ...activeCampaignRef.current, language: patch.language };
+      activeCampaignRef.current = updated;
+      setActiveCampaign(updated);
+      void saveCampaignAsync(updated).then(setCampaigns);
+    }
   }, []);
 
   const persistActiveCampaign = useCallback((next: Campaign) => {
@@ -643,23 +693,23 @@ export function App() {
           });
           if (nextChapter > camp.currentChapter) {
             triggerChapterBanner(
-              `Arco ${nextArcNumber} · Novo Livro`,
-              `Capítulo ${nextChapter}`,
+              `${tr('Arco', 'Act', 'Acte')} ${nextArcNumber} · ${tr('Novo Livro', 'New Book', 'Nouveau Livre')}`,
+              `${tr('Capítulo', 'Chapter', 'Chapitre')} ${nextChapter}`,
               chapterRes.title,
             );
           }
           pushToast(
             'journal',
             manual
-              ? `Capítulo registrado: ${chapterRes.title}`
-              : `Crônica atualizada: ${chapterRes.title}`,
+              ? `${tr('Capítulo registrado:', 'Chapter recorded:', 'Chapitre enregistré :')} ${chapterRes.title}`
+              : `${tr('Crônica atualizada:', 'Chronicle updated:', 'Chronique mise à jour :')} ${chapterRes.title}`,
           );
         }
       } catch (err) {
         if (manual) {
           pushToast(
             'error',
-            err instanceof Error ? err.message : 'Erro ao resumir crônica.',
+            err instanceof Error ? err.message : tr('Erro ao resumir crônica.', 'Failed to summarize chronicle.', 'Erreur lors du résumé de la chronique.'),
           );
         }
       } finally {
@@ -672,6 +722,7 @@ export function App() {
       persistActiveCampaign,
       pushToast,
       settings,
+      tr,
       triggerChapterBanner,
     ],
   );
@@ -726,18 +777,18 @@ export function App() {
 
         pushToast(
           outcome === 'fallen' ? 'crisis' : 'save',
-          `Epílogo gerado: ${res.title}`,
+          `${tr('Epílogo gerado:', 'Epilogue generated:', 'Épilogue généré :')} ${res.title}`,
         );
       } catch (err) {
         pushToast(
           'error',
-          err instanceof Error ? err.message : 'Erro ao gerar epílogo.',
+          err instanceof Error ? err.message : tr('Erro ao gerar epílogo.', 'Failed to generate epilogue.', 'Erreur lors de la génération de l’épilogue.'),
         );
       } finally {
         setIsBusy(false);
       }
     },
-    [apiHealth, persistActiveCampaign, pushToast, settings],
+    [apiHealth, persistActiveCampaign, pushToast, settings, tr],
   );
 
   const handleIllustrateEntry = useCallback(
@@ -774,17 +825,17 @@ export function App() {
           coverImageUrl: res.dataUrl,
           entries: updatedEntries,
         });
-        pushToast('info', `Ilustração gerada: ${res.caption}`);
+        pushToast('info', `${tr('Ilustração gerada:', 'Illustration generated:', 'Illustration générée :')} ${res.caption}`);
       } catch (err) {
         pushToast(
           'error',
-          err instanceof Error ? err.message : 'Falha ao ilustrar cena.',
+          err instanceof Error ? err.message : tr('Falha ao ilustrar cena.', 'Failed to illustrate scene.', 'Échec de l’illustration de la scène.'),
         );
       } finally {
         setIllustratingEntryId(null);
       }
     },
-    [apiHealth, illustratingEntryId, persistActiveCampaign, pushToast, settings],
+    [apiHealth, illustratingEntryId, persistActiveCampaign, pushToast, settings, tr],
   );
 
   const handleGeneratePortrait = useCallback(async () => {
@@ -817,17 +868,17 @@ export function App() {
             portraitEngine: res.engineUsed,
           },
         });
-        pushToast('info', `Retrato atualizado: ${camp.player.name}`);
+        pushToast('info', `${tr('Retrato atualizado:', 'Portrait updated:', 'Portrait mis à jour :')} ${camp.player.name}`);
       }
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao gerar retrato.',
+        err instanceof Error ? err.message : tr('Falha ao gerar retrato.', 'Failed to generate portrait.', 'Échec de la génération du portrait.'),
       );
     } finally {
       setIsGeneratingPortrait(false);
     }
-  }, [apiHealth, isGeneratingPortrait, persistActiveCampaign, pushToast, settings]);
+  }, [apiHealth, isGeneratingPortrait, persistActiveCampaign, pushToast, settings, tr]);
 
   const handleStartForgedCampaign = async (draft: Campaign) => {
     stopSpeechPlayback();
@@ -840,7 +891,7 @@ export function App() {
     setPulseSecondsLeft(settings.livingWorldSeconds);
     setPulsePaused(false);
     triggerChapterBanner(
-      'Prólogo · Crônica do Mundo',
+      tr('Prólogo · Crônica do Mundo', 'Prologue · World Chronicle', 'Prologue · Chronique du Monde'),
       draft.world.title,
       draft.world.era,
     );
@@ -850,12 +901,16 @@ export function App() {
       const { nextPlayer, deltas: playerDeltas } = applyStateChanges(
         draft.player,
         response.stateChanges,
+        0,
+        { ruleset: draft.ruleset, difficulty: draft.difficulty, lang: settings.language },
       );
       const { nextCodex, deltas: codexDeltas } = applyCodexChanges(
         draft.codex,
         response.location,
         0,
         response.stateChanges,
+        draft.ruleset,
+        settings.language,
       );
       const allDeltas = [...playerDeltas, ...codexDeltas];
       const nextActions = toTacticalActions(response.actions);
@@ -868,7 +923,7 @@ export function App() {
         role: 'prologue',
         turn: 0,
         chapter: 0,
-        sceneTitle: `Prólogo · ${draft.world.title}`,
+        sceneTitle: `${tr('Prólogo', 'Prologue', 'Prologue')} · ${draft.world.title}`,
         location: draft.world.era,
         mood: draft.world.tone,
         text: prologueText,
@@ -916,7 +971,7 @@ export function App() {
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Erro ao iniciar a crônica.',
+        err instanceof Error ? err.message : tr('Erro ao iniciar a crônica.', 'Failed to start chronicle.', 'Erreur au démarrage de la chronique.'),
       );
     } finally {
       setIsBusy(false);
@@ -929,6 +984,7 @@ export function App() {
     setLastTurnMeta(null);
     const demo = ensureCampaignTimeline(
       createInstantDemoCampaign(settings.language),
+      settings.language,
     );
     const originNode = demo.timeline?.nodes[0];
     if (originNode) {
@@ -943,11 +999,11 @@ export function App() {
     setPulsePaused(false);
     setView('stage');
     triggerChapterBanner(
-      'Prólogo · Crônica do Mundo',
+      tr('Prólogo · Crônica do Mundo', 'Prologue · World Chronicle', 'Prologue · Chronique du Monde'),
       demo.world.title,
       demo.world.era,
     );
-    pushToast('save', `Crônica aberta: ${demo.world.title}`);
+    pushToast('save', `${tr('Crônica aberta:', 'Chronicle opened:', 'Chronique ouverte :')} ${demo.world.title}`);
   };
 
   const handleStartFreeformStory = (
@@ -1005,7 +1061,46 @@ export function App() {
               effectTag: 'Bonds & Mystery',
             },
           ]
-        : [
+        : lang === 'fr'
+          ? [
+              {
+                id: `ff_1_${now}`,
+                label: 'Ville moderne, 1 semaine avant une épidémie mystérieuse — préparer des vivres et protéger mes proches.',
+                intent: 'survival',
+                risk: 'safe',
+                requiresRoll: false,
+                attribute: 'wis',
+                effectTag: 'Pré-Apocalypse',
+              },
+              {
+                id: `ff_2_${now}`,
+                label: 'Royaume de fantasy avec guildes, donjons inexplorés, entraînement et compagnons.',
+                intent: 'bold',
+                risk: 'safe',
+                requiresRoll: false,
+                attribute: 'str',
+                effectTag: 'Donjon JDR',
+              },
+              {
+                id: `ff_3_${now}`,
+                label: 'Métropole cyberpunk néo-noire où je gravis les échelons de la rue aux syndicats.',
+                intent: 'stealth',
+                risk: 'safe',
+                requiresRoll: false,
+                attribute: 'dex',
+                effectTag: 'Cyberpunk',
+              },
+              {
+                id: `ff_4_${now}`,
+                label: 'Mystère urbain axé sur les relations, les secrets et les dilemmes moraux.',
+                intent: 'diplomatic',
+                risk: 'safe',
+                requiresRoll: false,
+                attribute: 'cha',
+                effectTag: 'Liens & Mystère',
+              },
+            ]
+          : [
             {
               id: `ff_1_${now}`,
               label: 'Cidade moderna, 1 semana antes de um surto misterioso — quero me preparar, levantar dinheiro e proteger alguém próximo.',
@@ -1067,24 +1162,26 @@ export function App() {
       progressionMode: 'xp',
       freeformMode: true,
       world: {
-        title: lang === 'en' ? 'New Freeform Chronicle' : 'Nova História Livre',
+        title: pickLang(lang, 'Nova História Livre', 'New Freeform Chronicle', 'Nouvelle Histoire Libre'),
         primaryTheme: theme,
-        genres: [lang === 'en' ? 'Freeform' : 'Livre'],
-        tone: lang === 'en' ? 'Adaptive' : 'Adaptativo',
-        era: lang === 'en' ? 'Defined in Session Zero' : 'Definida na conversa',
-        history:
-          lang === 'en'
-            ? 'Open canvas shaped collaboratively by the player from turn one.'
-            : 'Tela em branco moldada em colaboração com o jogador desde a primeira mensagem.',
+        genres: [pickLang(lang, 'Livre', 'Freeform', 'Libre')],
+        tone: pickLang(lang, 'Adaptativo', 'Adaptive', 'Adaptatif'),
+        era: pickLang(lang, 'Definida na conversa', 'Defined in Session Zero', 'Définie en Session Zéro'),
+        history: pickLang(
+          lang,
+          'Tela em branco moldada em colaboração com o jogador desde a primeira mensagem.',
+          'Open canvas shaped collaboratively by the player from turn one.',
+          'Toile vierge façonnée en collaboration avec le joueur dès le premier message.',
+        ),
         worldLaws: '',
         premise: '',
         storyPace: 'endless',
         matureMode: true,
       },
       player: {
-        name: lang === 'en' ? 'Protagonist' : 'Protagonista',
+        name: pickLang(lang, 'Protagonista', 'Protagonist', 'Protagoniste'),
         age: 25,
-        occupation: lang === 'en' ? 'To be defined' : 'A definir na história',
+        occupation: pickLang(lang, 'A definir na história', 'To be defined', 'À définir en jeu'),
         level: 1,
         xp: 0,
         xpToNextLevel: getXpDeltaForRuleset(1, 'dnd5e_2024'),
@@ -1116,8 +1213,8 @@ export function App() {
       difficulty,
       language: lang,
       currentChapter: 1,
-      currentLocation: lang === 'en' ? 'Session Zero' : 'Sessão Zero',
-      currentMood: lang === 'en' ? 'Open Horizon' : 'Horizonte Aberto',
+      currentLocation: pickLang(lang, 'Sessão Zero', 'Session Zero', 'Session Zéro'),
+      currentMood: pickLang(lang, 'Horizonte Aberto', 'Open Horizon', 'Horizon Ouvert'),
       turnCount: 0,
       journalEntryCount: 0,
       entries: [
@@ -1126,12 +1223,14 @@ export function App() {
           role: 'narrator',
           turn: 0,
           chapter: 1,
-          sceneTitle:
-            lang === 'en'
-              ? 'Session Zero · Craft Your Story'
-              : 'Sessão Zero · Sua História Sem Limites',
-          location: lang === 'en' ? 'Open Canvas' : 'Início Livre',
-          mood: lang === 'en' ? 'Collaborative' : 'Colaborativo',
+          sceneTitle: pickLang(
+            lang,
+            'Sessão Zero · Sua História Sem Limites',
+            'Session Zero · Craft Your Story',
+            'Session Zéro · Votre Histoire Sans Limites',
+          ),
+          location: pickLang(lang, 'Início Livre', 'Open Canvas', 'Départ Libre'),
+          mood: pickLang(lang, 'Colaborativo', 'Collaborative', 'Collaboratif'),
           text: openingText,
           timestamp: now,
         },
@@ -1140,13 +1239,13 @@ export function App() {
       worldClock: defaultWorldClockForTheme(theme, lang),
       stronghold: defaultStrongholdForTheme(
         theme,
-        lang === 'en' ? 'Initial Refuge' : 'Refúgio Inicial',
+        pickLang(lang, 'Refúgio Inicial', 'Initial Refuge', 'Refuge Initial'),
         lang,
       ),
       engineUsed: shouldUseGemini(settings, apiHealth) ? 'gemini' : 'demo',
     };
 
-    const seededFreeform = ensureCampaignTimeline(freeformCampaign);
+    const seededFreeform = ensureCampaignTimeline(freeformCampaign, lang);
     const originNode = seededFreeform.timeline?.nodes[0];
     if (originNode) {
       originNode.hasSnapshot = true;
@@ -1164,9 +1263,9 @@ export function App() {
     setPulsePaused(false);
     setView('stage');
     triggerChapterBanner(
-      'Sessão Zero · História Livre',
+      pickLang(lang, 'Sessão Zero · História Livre', 'Session Zero · Freeform Story', 'Session Zéro · Histoire Libre'),
       freeformCampaign.world.title,
-      'Escreva sua ideia ou escolha uma semente abaixo',
+      pickLang(lang, 'Escreva sua ideia ou escolha uma semente abaixo', 'Write your idea or pick a spark below', 'Écrivez votre idée ou choisissez un point de départ'),
     );
   };
 
@@ -1190,9 +1289,9 @@ export function App() {
       setCampaigns(updated);
       if (openImmediately) {
         handleOpenCampaign(received);
-        pushToast('save', `Crônica recebida e aberta: ${received.world.title}`);
+        pushToast('save', `${tr('Crônica recebida e aberta:', 'Chronicle received and opened:', 'Chronique reçue et ouverte :')} ${received.world.title}`);
       } else {
-        pushToast('save', `Crônica recebida e salva na estante: ${received.world.title}`);
+        pushToast('save', `${tr('Crônica recebida e salva na estante:', 'Chronicle received and saved:', 'Chronique reçue et enregistrée :')} ${received.world.title}`);
       }
     });
   };
@@ -1210,6 +1309,7 @@ export function App() {
       const { nextCampaign, node, keepSnapshotIds } = appendTimelineNode(camp, {
         ...opts,
         hasSnapshot: true,
+        lang: settings.language,
       });
       const snapshotRecord = buildCleanTimelineSnapshot(nextCampaign, node.id);
       void saveTimelineSnapshotAsync(snapshotRecord).then(() =>
@@ -1217,7 +1317,7 @@ export function App() {
       );
       return nextCampaign;
     },
-    [],
+    [settings.language],
   );
 
   const handleBranchFromTimelineNode = async (params: {
@@ -1244,6 +1344,7 @@ export function App() {
         exactSnapshot: snapRecord?.snapshot ?? null,
         branchName: params.branchName,
         branchColor: params.branchColor,
+        lang: settings.language,
       });
 
     await saveTimelineSnapshotAsync(
@@ -1253,15 +1354,27 @@ export function App() {
     setCampaigns(updatedList);
     handleOpenCampaign(branchedCampaign);
     triggerChapterBanner(
-      'Nova Linha Temporal · E Se?',
+      tr('Nova Linha Temporal · E Se?', 'New Timeline Branch · What If?', 'Nouvelle Branche · Et Si ?'),
       branchedCampaign.timeline?.branchName || params.branchName,
       usedExactSnapshot
-        ? `Ramificação exata a partir do Turno ${params.node.turn}`
-        : `Ramificação retroativa a partir do Turno ${params.node.turn}`,
+        ? tr(
+            `Ramificação exata a partir do Turno ${params.node.turn}`,
+            `Exact snapshot branch from Turn ${params.node.turn}`,
+            `Branche exacte depuis le Tour ${params.node.turn}`,
+          )
+        : tr(
+            `Ramificação retroativa a partir do Turno ${params.node.turn}`,
+            `Retroactive branch from Turn ${params.node.turn}`,
+            `Branche rétroactive depuis le Tour ${params.node.turn}`,
+          ),
     );
     pushToast(
       'save',
-      `Linha temporal "${params.branchName}" criada! Original preservada.`,
+      tr(
+        `Linha temporal "${params.branchName}" criada! Original preservada.`,
+        `Timeline branch "${params.branchName}" created! Original preserved.`,
+        `Branche « ${params.branchName} » créée ! L’originale reste intacte.`,
+      ),
     );
   };
 
@@ -1271,10 +1384,14 @@ export function App() {
     const withMark = recordTimelineCheckpoint(current, {
       kind: 'manual_mark',
       title: label,
-      choiceSummary: `Marco manual salvo em ${current.currentLocation} (Turno ${current.turnCount})`,
+      choiceSummary: tr(
+        `Marco manual salvo em ${current.currentLocation} (Turno ${current.turnCount})`,
+        `Manual bookmark saved at ${current.currentLocation} (Turn ${current.turnCount})`,
+        `Repère manuel enregistré à ${current.currentLocation} (Tour ${current.turnCount})`,
+      ),
     });
     persistActiveCampaign(withMark);
-    pushToast('save', `Marco salvo na Árvore: ${label}`);
+    pushToast('save', `${tr('Marco salvo na Árvore:', 'Bookmark saved on Tree:', 'Repère enregistré sur l’Arbre :')} ${label}`);
   };
 
   const handleSwitchTimelineCampaign = (campaignId: string) => {
@@ -1283,7 +1400,7 @@ export function App() {
     handleOpenCampaign(target);
     pushToast(
       'info',
-      `Alternado para: ${target.timeline?.branchName || target.world.title}`,
+      `${tr('Alternado para:', 'Switched to:', 'Basculé vers :')} ${target.timeline?.branchName || target.world.title}`,
     );
   };
 
@@ -1313,6 +1430,7 @@ export function App() {
     // Create a clean demo campaign so first-time visitors can learn on the real live stage
     const demo = ensureCampaignTimeline(
       createInstantDemoCampaign(settings.language),
+      settings.language,
     );
     const originNode = demo.timeline?.nodes[0];
     if (originNode) {
@@ -1353,10 +1471,10 @@ export function App() {
         // ignore
       }
       if (completed) {
-        pushToast('save', 'Tour concluído! Agora o mundo é todo seu.');
+        pushToast('save', tr('Tour concluído! Agora o mundo é todo seu.', 'Tour complete! Now the world is yours.', 'Visite terminée ! Le monde est à vous.'));
       }
     },
-    [pushToast],
+    [pushToast, tr],
   );
 
   const triggerWorldEvent = async (opts?: {
@@ -1403,12 +1521,12 @@ export function App() {
       });
 
       setFocusEventNonce((n) => n + 1);
-      pushToast('crisis', `⚡ Evento no Mundo: ${eventRecord.title}`);
+      pushToast('crisis', `⚡ ${tr('Evento no Mundo:', 'World Event:', 'Événement Mondial :')} ${eventRecord.title}`);
     } catch (err) {
       if (opts?.openImmediately) {
         pushToast(
           'error',
-          err instanceof Error ? err.message : 'Falha ao gerar evento do mundo.',
+          err instanceof Error ? err.message : tr('Falha ao gerar evento do mundo.', 'Failed to generate world event.', 'Échec de génération d’événement.'),
         );
       }
     } finally {
@@ -1473,6 +1591,7 @@ export function App() {
           activeClashBefore,
           options?.clashAction,
           baseAttr,
+          settings.language,
         );
         const partyHelper = findPartyAdvantage(
           clashHints.attribute,
@@ -1505,12 +1624,13 @@ export function App() {
             opposedLabel: clashHints.opposedLabel,
             dcOverride: clashHints.dcOverride,
             weatherType: baseCamp.worldClock?.weatherType,
+            lang: settings.language,
           },
         );
       } else {
         const opposedNpc = detectOpposedNpc(actionText, baseCamp.codex.npcs);
         const opposed = opposedNpc
-          ? evaluateOpposedContest(baseCamp.player, opposedNpc, baseAttr, actionText)
+          ? evaluateOpposedContest(baseCamp.player, opposedNpc, baseAttr, actionText, settings.language)
           : undefined;
         const partyHelper = findPartyAdvantage(
           baseAttr,
@@ -1556,6 +1676,7 @@ export function App() {
             opposedLabel: opposed?.opposedLabel,
             dcOverride: opposed?.opposedDc,
             weatherType: baseCamp.worldClock?.weatherType,
+            lang: settings.language,
           },
         );
       }
@@ -1580,6 +1701,7 @@ export function App() {
             actionText: cleanVisibleText || actionText,
             clashAction: options?.clashAction,
             diceRoll,
+            lang: settings.language,
           })
         : undefined;
 
@@ -1697,6 +1819,7 @@ export function App() {
           hasTrainingStation,
           ruleset: optimisticCampaign.ruleset,
           difficulty: optimisticCampaign.difficulty,
+          lang: settings.language,
         },
       );
       const resolvedLocation =
@@ -1707,6 +1830,7 @@ export function App() {
         nextTurn,
         response.stateChanges,
         optimisticCampaign.ruleset,
+        settings.language,
       );
 
       // Share earned turn/clash XP with active party companions (BG3/D&D 5.2 party leveling)
@@ -1730,7 +1854,7 @@ export function App() {
         for (const u of companionXpRes.leveledUp) {
           pushToast(
             'level',
-            `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts de Atributo` : ''})`,
+            `✨ ${u.name} ${tr('subiu para Nível', 'reached Level', 'passe Niveau')} ${u.newLevel}! (+${u.hpGain} ${tr('PV', 'HP', 'PV')}${u.asiGained > 0 ? ` · +${u.asiGained} ${tr('pts de Atributo', 'Ability pts', 'pts d’Attribut')}` : ''})`,
           );
         }
       }
@@ -1778,14 +1902,14 @@ export function App() {
         if (minutesElapsed >= 60 || at?.setCountdown) {
           extraDeltas.push({
             kind: 'time',
-            label: `Dia ${nextClock.day} · ${formatClockTime(nextClock.hour, nextClock.minute)}`,
+            label: `${tr('Dia', 'Day', 'Jour')} ${nextClock.day} · ${formatClockTime(nextClock.hour, nextClock.minute)}`,
             positive: true,
           });
         }
         if (nextClock.weatherType && nextClock.weatherType !== prevWeather) {
           extraDeltas.push({
             kind: 'time',
-            label: `Clima: ${nextClock.weather}`,
+            label: `${tr('Clima:', 'Weather:', 'Météo :')} ${nextClock.weather}`,
             positive: true,
           });
         }
@@ -1814,14 +1938,14 @@ export function App() {
                 id: `up_ai_${Date.now()}`,
                 name: up.name.trim(),
                 description: up.description?.trim() || '',
-                bonus: up.bonus?.trim() || '+10 Defesa',
+                bonus: up.bonus?.trim() || tr('+10 Defesa', '+10 Defense', '+10 Défense'),
                 builtTurn: nextTurn,
               },
             ],
           };
           extraDeltas.push({
             kind: 'base',
-            label: `Refúgio: +${up.name.trim()}`,
+            label: `${tr('Refúgio:', 'Base:', 'Refuge :')} +${up.name.trim()}`,
             positive: true,
           });
         }
@@ -1841,9 +1965,12 @@ export function App() {
             const rounded = Math.round(delta);
             baseSupplies[k] = Math.max(0, (baseSupplies[k] ?? 0) + rounded);
             changed = true;
+            const supLabel =
+              getLocalizedSupplyLabel(optimisticCampaign.world.primaryTheme, k, settings.language)?.label ??
+              supMeta[k].label;
             extraDeltas.push({
               kind: 'base',
-              label: `${rounded > 0 ? '+' : ''}${rounded} ${supMeta[k].label}`,
+              label: `${rounded > 0 ? '+' : ''}${rounded} ${supLabel}`,
               positive: rounded > 0,
             });
           }
@@ -1857,8 +1984,8 @@ export function App() {
       if (response.stateChanges?.upsertVehicle?.name?.trim()) {
         const uv = response.stateChanges.upsertVehicle;
         const currentVehicles = [...(nextStronghold.vehicles ?? [])];
-        const existingIdx = currentVehicles.findIndex(
-          (v) => v.name.toLowerCase() === uv.name.trim().toLowerCase(),
+        const existingIdx = currentVehicles.findIndex((v) =>
+          vehiclesMatchName(v.name, uv.name.trim()),
         );
         if (existingIdx >= 0) {
           const prevV = currentVehicles[existingIdx];
@@ -1879,7 +2006,7 @@ export function App() {
           currentVehicles.push({
             id: `veh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             name: uv.name.trim(),
-            kind: uv.kind?.trim() || 'Veículo / Transporte',
+            kind: uv.kind?.trim() || tr('Veículo / Transporte', 'Vehicle / Transport', 'Véhicule / Transport'),
             fuel: Math.max(
               0,
               Math.min(100, 80 + Math.round(uv.fuelDelta ?? 0)),
@@ -1892,7 +2019,7 @@ export function App() {
           });
           extraDeltas.push({
             kind: 'base',
-            label: `Garagem: ${uv.name.trim()}`,
+            label: `${tr('Garagem:', 'Garage:', 'Garage :')} ${uv.name.trim()}`,
             positive: true,
           });
         }
@@ -1967,7 +2094,7 @@ export function App() {
           };
           extraDeltas.push({
             kind: 'faction',
-            label: `${sc.recruitNpcToOrg.name.trim()} entrou na organização`,
+            label: `${sc.recruitNpcToOrg.name.trim()} ${tr('entrou na organização', 'joined the organization', 'a rejoint l’organisation')}`,
             positive: true,
           });
         }
@@ -1985,6 +2112,7 @@ export function App() {
             finalCodex.factions,
             nextClock.day,
             nextTurn,
+            settings.language,
           );
           nextOrganization = upkeep.nextOrg;
           finalCodex = { ...finalCodex, npcs: upkeep.nextNpcs };
@@ -1999,8 +2127,8 @@ export function App() {
           extraDeltas.push({
             kind: upkeep.shortageWarning ? 'crisis' : 'base',
             label: upkeep.shortageWarning
-              ? `Organização: ${upkeep.shortageWarning}`
-              : `Balanço Dia ${nextClock.day} (${nextOrganization.name})`,
+              ? `${tr('Organização:', 'Organization:', 'Organisation :')} ${upkeep.shortageWarning}`
+              : `${tr('Balanço Dia', 'Day Summary', 'Bilan Jour')} ${nextClock.day} (${nextOrganization.name})`,
             positive: !upkeep.shortageWarning,
           });
         }
@@ -2008,7 +2136,7 @@ export function App() {
         for (const opTitle of readyOrgOpTitles) {
           extraDeltas.push({
             kind: 'quest',
-            label: `Esquadrão retornou: ${opTitle}`,
+            label: `${tr('Esquadrão retornou:', 'Squad returned:', 'Escouade rentrée :')} ${opTitle}`,
             positive: true,
           });
         }
@@ -2038,7 +2166,7 @@ export function App() {
                     ? deriveRelationshipFromAffinity(nextAff)
                     : n.relationship,
                 injuryNote: u.downed
-                  ? 'Ferido no confronto recente'
+                  ? tr('Ferido no confronto recente', 'Injured in recent clash', 'Blessé dans l’affrontement récent')
                   : n.injuryNote,
               };
             }),
@@ -2096,13 +2224,13 @@ export function App() {
       if (nextStatus === 'crisis_vigor') {
         allDeltas.push({
           kind: 'crisis',
-          label: 'Crise: Vigor Esgotado!',
+          label: tr('Crise: Vigor Esgotado!', 'Crisis: HP Depleted!', 'Crise : Vigueur Épuisée !'),
           positive: false,
         });
       } else if (nextStatus === 'crisis_tension') {
         allDeltas.push({
           kind: 'crisis',
-          label: 'Ponto de Ruptura: Tensão 100%!',
+          label: tr('Ponto de Ruptura: Tensão 100%!', 'Breaking Point: Tension 100%!', 'Point de Rupture : Tension 100 % !'),
           positive: false,
         });
       }
@@ -2153,12 +2281,12 @@ export function App() {
             clashResolution && clashResolution.endedOutcome !== 'active'
               ? `${
                   clashResolution.endedOutcome === 'victory'
-                    ? 'Vitória'
+                    ? tr('Vitória', 'Victory', 'Victoire')
                     : clashResolution.endedOutcome === 'escaped'
-                      ? 'Fuga'
-                      : 'Revés'
+                      ? tr('Fuga', 'Escape', 'Fuite')
+                      : tr('Revés', 'Defeat', 'Revers')
                 }: ${clashResolution.nextClash.title}`
-              : response.sceneTitle || `Turno ${nextTurn}`,
+              : response.sceneTitle || `${tr('Turno', 'Turn', 'Tour')} ${nextTurn}`,
           choiceSummary: cleanVisibleText,
           deltas: allDeltas,
         },
@@ -2169,13 +2297,13 @@ export function App() {
       if (clashResolution && clashResolution.endedOutcome !== 'active') {
         triggerChapterBanner(
           clashResolution.endedOutcome === 'victory'
-            ? 'Confronto Vencido'
+            ? tr('Confronto Vencido', 'Clash Won', 'Affrontement Remporté')
             : clashResolution.endedOutcome === 'escaped'
-              ? 'Fuga Bem-Sucedida'
-              : 'Confronto Encerrado',
+              ? tr('Fuga Bem-Sucedida', 'Clean Escape', 'Fuite Réussie')
+              : tr('Confronto Encerrado', 'Clash Ended', 'Affrontement Terminé'),
           clashResolution.nextClash.title,
           clashResolution.xpBonus > 0
-            ? `+${clashResolution.xpBonus} XP conquistado`
+            ? `+${clashResolution.xpBonus} XP ${tr('conquistado', 'earned', 'gagné')}`
             : clashResolution.nextClash.stakes,
         );
       } else if (
@@ -2193,7 +2321,7 @@ export function App() {
       );
       if (newLocationDiscovered) {
         triggerChapterBanner(
-          'Novo Local Descoberto',
+          tr('Novo Local Descoberto', 'New Location Discovered', 'Nouveau Lieu Découvert'),
           resolvedLocation,
           response.sceneTitle,
         );
@@ -2231,6 +2359,7 @@ export function App() {
           profile: settings.storytellerProfile ?? 'balanced',
           lastActionText: cleanVisibleText,
           dayChanged,
+          lang: settings.language,
         });
         if (storytellerEval.shouldTrigger) {
           void triggerWorldEvent({
@@ -2257,8 +2386,8 @@ export function App() {
       pushToast(
         'error',
         err instanceof Error
-          ? `${err.message} (Mensagem restaurada na barra abaixo.)`
-          : 'Falha ao gerar resposta — sua mensagem foi restaurada na barra abaixo.',
+          ? `${err.message} (${tr('Mensagem restaurada na barra abaixo.', 'Draft restored below.', 'Message restauré ci-dessous.')})`
+          : tr('Falha ao gerar resposta — sua mensagem foi restaurada na barra abaixo.', 'Failed to generate reply — your message was restored below.', 'Échec de génération — votre message a été restauré ci-dessous.'),
       );
     } finally {
       if (mySeq === turnSeqRef.current) {
@@ -2491,7 +2620,7 @@ export function App() {
     setLastTurnMeta(null);
     setSuggestedClash(null);
     persistActiveCampaign(prevSnapshot);
-    pushToast('info', 'Turno desfeito — estado anterior restaurado.');
+    pushToast('info', tr('Turno desfeito — estado anterior restaurado.', 'Turn undone — previous state restored.', 'Tour annulé — état précédent restauré.'));
   };
 
   const handleRegenerateTurn = async () => {
@@ -2521,7 +2650,7 @@ export function App() {
     const preCamp = lastTurnMeta.preTurnSnapshot;
     const currentInsp = preCamp.player.inspiration ?? 1;
     if (currentInsp <= 0) {
-      pushToast('error', 'Sem Pontos de Inspiração disponíveis.');
+      pushToast('error', tr('Sem Pontos de Inspiração disponíveis.', 'No Heroic Inspiration available.', 'Aucune Inspiration disponible.'));
       return;
     }
 
@@ -2548,6 +2677,7 @@ export function App() {
             spentCamp.activeClash,
             lastTurnMeta.clashAction,
             targetAttr,
+            settings.language,
           )
         : undefined;
     const opposedNpc = isClashReroll
@@ -2559,6 +2689,7 @@ export function App() {
           opposedNpc,
           targetAttr,
           lastTurnMeta.actionText,
+          settings.language,
         )
       : undefined;
     const partyHelper = findPartyAdvantage(
@@ -2609,10 +2740,11 @@ export function App() {
         dcOverride: clashHints?.dcOverride ?? opposed?.opposedDc,
         rerolledWithInspiration: true,
         weatherType: spentCamp.worldClock?.weatherType,
+        lang: settings.language,
       },
     );
 
-    pushToast('inspiration', '1 Inspiração gasta · Rerrolando d20!');
+    pushToast('inspiration', tr('1 Inspiração gasta · Rerrolando d20!', '1 Inspiration spent · Rerolling d20!', '1 Inspiration dépensée · Relance du d20 !'));
 
     await executeStoryTurn(
       spentCamp,
@@ -2658,7 +2790,7 @@ export function App() {
           vigorDelta: healAmount,
         },
         camp.turnCount,
-        { ruleset: camp.ruleset },
+        { ruleset: camp.ruleset, difficulty: camp.difficulty, lang: settings.language },
       );
 
       const entry: StoryEntry = {
@@ -2666,10 +2798,14 @@ export function App() {
         role: 'narrator',
         turn: camp.turnCount,
         chapter: camp.currentChapter,
-        sceneTitle: 'Fôlego Recuperado',
+        sceneTitle: tr('Fôlego Recuperado', 'Second Breath', 'Souffle Retrouvé'),
         location: camp.currentLocation,
         mood: camp.currentMood,
-        text: `No limiar da inconsciência, você recorre a **${consumable.name}** (+${healAmount} ${dndMode ? 'PV' : 'Vigor'}). A dor recua o suficiente para que seus joelhos não cedam — você ainda está na luta.`,
+        text: tr(
+          `No limiar da inconsciência, você recorre a **${consumable.name}** (+${healAmount} ${dndMode ? 'PV' : 'Vigor'}). A dor recua o suficiente para que seus joelhos não cedam — você ainda está na luta.`,
+          `On the brink of blacking out, you grab **${consumable.name}** (+${healAmount} ${dndMode ? 'HP' : 'Vigor'}). The pain recedes just enough to keep you standing—you are still in the fight.`,
+          `Au seuil de l’évanouissement, vous utilisez **${consumable.name}** (+${healAmount} ${dndMode ? 'PV' : 'Vigueur'}). La douleur recule juste assez pour vous maintenir debout.`,
+        ),
         deltas,
         isCrisisResolution: true,
         timestamp: Date.now(),
@@ -2681,13 +2817,13 @@ export function App() {
         status: evaluateStatus(nextPlayer.vigor, nextPlayer.tension),
         entries: [...camp.entries, entry],
       });
-      pushToast('vigor', `${consumable.name} usado · +${healAmount} ${dndMode ? 'PV' : 'Vigor'}`);
+      pushToast('vigor', `${consumable.name} ${tr('usado', 'used', 'utilisé')} · +${healAmount} ${dndMode ? tr('PV', 'HP', 'PV') : 'Vigor'}`);
       return;
     }
 
     if (choice === 'survival_roll') {
       const roll = resolveFateCheck(
-        'Lutar para sobreviver ao colapso',
+        tr('Lutar para sobreviver ao colapso', 'Fight to survive collapse', 'Lutter pour survivre à l’effondrement'),
         'survival',
         'high',
         camp.difficulty,
@@ -2698,6 +2834,7 @@ export function App() {
           attributes: getEffectiveAttributes(camp.player),
           skillLevels: camp.player.skillLevels,
           forcedAttribute: 'con',
+          lang: settings.language,
         },
       );
 
@@ -2709,7 +2846,7 @@ export function App() {
         id: `entry_p_surv_${Date.now()}`,
         role: 'player',
         turn: camp.turnCount + 1,
-        text: 'Teste de Sobrevivência à beira do colapso',
+        text: tr('Teste de Sobrevivência à beira do colapso', 'Survival Check at the brink of collapse', 'Test de Survie au bord de l’effondrement'),
         diceRoll: roll,
         timestamp: Date.now(),
       };
@@ -2725,10 +2862,14 @@ export function App() {
           role: 'narrator',
           turn: camp.turnCount + 1,
           chapter: camp.currentChapter,
-          sceneTitle: 'Último Suspiro',
+          sceneTitle: tr('Último Suspiro', 'Final Breath', 'Dernier Soupir'),
           location: camp.currentLocation,
-          mood: 'Silêncio Final',
-          text: `O esforço final não basta. As forças abandonam ${camp.player.name} em ${camp.currentLocation}, e a escuridão fecha a cortina sobre esta jornada.`,
+          mood: tr('Silêncio Final', 'Final Stillness', 'Silence Final'),
+          text: tr(
+            `O esforço final não basta. As forças abandonam ${camp.player.name} em ${camp.currentLocation}, e a escuridão fecha a cortina sobre esta jornada.`,
+            `One final push isn’t enough. Strength leaves ${camp.player.name} in ${camp.currentLocation}, and darkness draws the curtain on this journey.`,
+            `Ce dernier effort ne suffit pas. Les forces abandonnent ${camp.player.name} à ${camp.currentLocation}, et l’obscurité referme ce chapitre.`,
+          ),
           isCrisisResolution: true,
           timestamp: Date.now(),
         };
@@ -2779,7 +2920,7 @@ export function App() {
             addTraits: [...(res.stateChanges.addTraits ?? []), scarTrait],
           },
           nextTurn,
-          { ruleset: optimisticCamp.ruleset },
+          { ruleset: optimisticCamp.ruleset, lang: settings.language },
         );
         const resolvedLoc = res.location || optimisticCamp.currentLocation;
         const { nextCodex, deltas: codexDeltas } = applyCodexChanges(
@@ -2788,6 +2929,7 @@ export function App() {
           nextTurn,
           res.stateChanges,
           optimisticCamp.ruleset,
+          settings.language,
         );
 
         const survivorEntry: StoryEntry = {
@@ -2817,11 +2959,11 @@ export function App() {
           interactionId: res.interactionId ?? optimisticCamp.interactionId,
           engineUsed: res.engineUsed,
         });
-        pushToast('crisis', 'Sobreviveu por um fio! (+25 Vigor)');
+        pushToast('crisis', tr('Sobreviveu por um fio! (+25 Vigor)', 'Survived by a thread! (+25 HP)', 'Survivant in extremis ! (+25 Vigueur)'));
       } catch (err) {
         pushToast(
           'error',
-          err instanceof Error ? err.message : 'Erro no teste de sobrevivência.',
+          err instanceof Error ? err.message : tr('Erro no teste de sobrevivência.', 'Survival check error.', 'Erreur au test de survie.'),
         );
       } finally {
         setIsBusy(false);
@@ -2843,6 +2985,7 @@ export function App() {
       {
         difficulty: camp.difficulty,
         partyNpcs: camp.codex.npcs,
+        lang: settings.language,
       },
     );
     if (settings.diceAnimations) {
@@ -2874,14 +3017,21 @@ export function App() {
         absorbed = applied.absorbed;
         if (applied.hpLost > 0 && nextPlayer.dnd?.concentrationSpellId) {
           const concDc = Math.max(10, Math.floor(applied.hpLost / 2));
-          const cRoll = resolveDndSavingThrow(nextPlayer, 'con', concDc, 'Concentração', {
-            rollMode: nextPlayer.dnd.featIds.includes('war_focus') ? 'advantage' : 'normal',
-            difficulty: camp.difficulty,
-            partyNpcs: camp.codex.npcs,
-          });
+          const cRoll = resolveDndSavingThrow(
+            nextPlayer,
+            'con',
+            concDc,
+            tr('Concentração', 'Concentration', 'Concentration'),
+            {
+              rollMode: nextPlayer.dnd.featIds.includes('war_focus') ? 'advantage' : 'normal',
+              difficulty: camp.difficulty,
+              partyNpcs: camp.codex.npcs,
+              lang: settings.language,
+            },
+          );
           if (cRoll.outcome !== 'success') {
             nextPlayer.dnd.concentrationSpellId = null;
-            concNote = ` · Concentração perdida (CON ${cRoll.total} vs CD ${concDc})`;
+            concNote = ` · ${tr('Concentração perdida', 'Concentration lost', 'Concentration perdue')} (CON ${cRoll.total} vs ${tr('CD', 'DC', 'DD')} ${concDc})`;
           }
         }
       }
@@ -2894,15 +3044,26 @@ export function App() {
     }
 
     const attrShort = ATTRIBUTE_META[pending.ability].short[settings.language];
+    const hpLabel = tr('PV', 'HP', 'PV');
+    const dcLabel = tr('CD', 'DC', 'DD');
+    const condText = pending.failCondition ? getConditionText(pending.failCondition, settings.language).label : '';
     const outcomeSummary = passed
-      ? `PASSOU (${saveRoll.total} vs CD ${pending.dc})${damageTaken > 0 ? ` · metade do dano (−${damageTaken} PV)` : ' · efeito evitado!'}`
-      : `FALHOU (${saveRoll.total} vs CD ${pending.dc})${damageTaken > 0 ? ` · −${damageTaken} PV${absorbed > 0 ? ` (${absorbed} absorvido)` : ''}` : ''}${pending.failCondition ? ` · Condição: ${pending.failCondition}` : ''}`;
+      ? `${tr('PASSOU', 'PASSED', 'RÉUSSI')} (${saveRoll.total} vs ${dcLabel} ${pending.dc})${
+          damageTaken > 0
+            ? ` · ${tr('metade do dano', 'half damage', 'demi-dégâts')} (−${damageTaken} ${hpLabel})`
+            : ` · ${tr('efeito evitado!', 'effect avoided!', 'effet évité !')}`
+        }`
+      : `${tr('FALHOU', 'FAILED', 'ÉCHOUÉ')} (${saveRoll.total} vs ${dcLabel} ${pending.dc})${
+          damageTaken > 0
+            ? ` · −${damageTaken} ${hpLabel}${absorbed > 0 ? ` (${absorbed} ${tr('absorvido', 'absorbed', 'absorbé')})` : ''}`
+            : ''
+        }${pending.failCondition ? ` · ${tr('Condição:', 'Condition:', 'État :')} ${condText}` : ''}`;
 
     const sysEntry: StoryEntry = {
       id: `entry_save_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `Salvaguarda de ${attrShort} contra ${pending.reason}: ${outcomeSummary}${concNote}`,
+      text: `${tr('Salvaguarda de', 'Saving Throw', 'Jet de Sauvegarde')} ${attrShort} (${pending.reason}): ${outcomeSummary}${concNote}`,
       diceRoll: saveRoll,
       timestamp: Date.now(),
     };
@@ -2917,7 +3078,11 @@ export function App() {
     });
     pushToast(
       passed ? 'vigor' : 'crisis',
-      `Salvaguarda ${attrShort}: ${passed ? 'Sucesso!' : `Falhou${damageTaken > 0 ? ` (−${damageTaken} PV)` : ''}`}`,
+      `${tr('Salvaguarda', 'Saving Throw', 'Sauvegarde')} ${attrShort}: ${
+        passed
+          ? tr('Sucesso!', 'Success!', 'Succès !')
+          : `${tr('Falhou', 'Failed', 'Échec')}${damageTaken > 0 ? ` (−${damageTaken} ${hpLabel})` : ''}`
+      }`,
     );
   };
 
@@ -2925,7 +3090,7 @@ export function App() {
     const camp = activeCampaignRef.current;
     if (!camp || !camp.player.dnd || isBusy) return;
 
-    const dsRoll = resolveDndDeathSave(false);
+    const dsRoll = resolveDndDeathSave(false, settings.language);
     if (settings.diceAnimations) {
       setActiveDiceRoll(dsRoll);
     }
@@ -2940,10 +3105,18 @@ export function App() {
       dnd.deathSaves = { successes: 0, failures: 0, stabilized: false };
       dnd.conditions = dnd.conditions.filter((c) => c !== 'unconscious');
       nextStatus = 'active';
-      summary = `✨ 20 NATURAL no Teste Contra a Morte! ${nextPlayer.name} desperta imediatamente com 1 PV!`;
+      summary = tr(
+        `✨ 20 NATURAL no Teste Contra a Morte! ${nextPlayer.name} desperta imediatamente com 1 PV!`,
+        `✨ NATURAL 20 on Death Save! ${nextPlayer.name} wakes up immediately with 1 HP!`,
+        `✨ 20 NATUREL contre la Mort ! ${nextPlayer.name} revient à 1 PV !`,
+      );
     } else if (dsRoll.outcome === 'critical_failure') {
       dnd.deathSaves.failures = Math.min(3, dnd.deathSaves.failures + 2);
-      summary = `💀 1 Natural no Teste Contra a Morte (+2 falhas → ${dnd.deathSaves.failures}/3).`;
+      summary = tr(
+        `💀 1 Natural no Teste Contra a Morte (+2 falhas → ${dnd.deathSaves.failures}/3).`,
+        `💀 Natural 1 on Death Save (+2 failures → ${dnd.deathSaves.failures}/3).`,
+        `💀 1 Naturel contre la Mort (+2 échecs → ${dnd.deathSaves.failures}/3).`,
+      );
     } else if (dsRoll.outcome === 'success') {
       dnd.deathSaves.successes = Math.min(3, dnd.deathSaves.successes + 1);
       if (dnd.deathSaves.successes >= 3) {
@@ -2951,13 +3124,25 @@ export function App() {
         dnd.deathSaves = { successes: 0, failures: 0, stabilized: true };
         dnd.conditions = dnd.conditions.filter((c) => c !== 'unconscious');
         nextStatus = 'active';
-        summary = `💚 3/3 Sucessos no Teste Contra a Morte! ${nextPlayer.name} estabilizou e recobrou o fôlego (1 PV).`;
+        summary = tr(
+          `💚 3/3 Sucessos no Teste Contra a Morte! ${nextPlayer.name} estabilizou e recobrou o fôlego (1 PV).`,
+          `💚 3/3 Death Save Successes! ${nextPlayer.name} stabilized and regained 1 HP.`,
+          `💚 3/3 Succès contre la Mort ! ${nextPlayer.name} se stabilise (1 PV).`,
+        );
       } else {
-        summary = `Teste Contra a Morte: Sucesso (${dsRoll.roll} vs CD 10 · ${dnd.deathSaves.successes}/3 sucessos, ${dnd.deathSaves.failures}/3 falhas).`;
+        summary = tr(
+          `Teste Contra a Morte: Sucesso (${dsRoll.roll} vs CD 10 · ${dnd.deathSaves.successes}/3 sucessos, ${dnd.deathSaves.failures}/3 falhas).`,
+          `Death Save: Success (${dsRoll.roll} vs DC 10 · ${dnd.deathSaves.successes}/3 successes, ${dnd.deathSaves.failures}/3 failures).`,
+          `Jet contre la Mort : Succès (${dsRoll.roll} vs DD 10 · ${dnd.deathSaves.successes}/3 succès, ${dnd.deathSaves.failures}/3 échecs).`,
+        );
       }
     } else {
       dnd.deathSaves.failures = Math.min(3, dnd.deathSaves.failures + 1);
-      summary = `Teste Contra a Morte: Falha (${dsRoll.roll} vs CD 10 · ${dnd.deathSaves.successes}/3 sucessos, ${dnd.deathSaves.failures}/3 falhas).`;
+      summary = tr(
+        `Teste Contra a Morte: Falha (${dsRoll.roll} vs CD 10 · ${dnd.deathSaves.successes}/3 sucessos, ${dnd.deathSaves.failures}/3 falhas).`,
+        `Death Save: Failure (${dsRoll.roll} vs DC 10 · ${dnd.deathSaves.successes}/3 successes, ${dnd.deathSaves.failures}/3 failures).`,
+        `Jet contre la Mort : Échec (${dsRoll.roll} vs DD 10 · ${dnd.deathSaves.successes}/3 succès, ${dnd.deathSaves.failures}/3 échecs).`,
+      );
     }
 
     const sysEntry: StoryEntry = {
@@ -2978,7 +3163,7 @@ export function App() {
     persistActiveCampaign(updatedCamp);
 
     if (dnd.deathSaves.failures >= 3) {
-      pushToast('crisis', '3 falhas no Teste Contra a Morte — a jornada chegou ao fim.');
+      pushToast('crisis', tr('3 falhas no Teste Contra a Morte — a jornada chegou ao fim.', '3 Death Save failures — the journey ends here.', '3 échecs contre la Mort — l’aventure s’achève ici.'));
       await handleGenerateEpilogue('fallen', updatedCamp);
     } else {
       pushToast(nextStatus === 'active' ? 'vigor' : 'info', summary);
@@ -2996,8 +3181,8 @@ export function App() {
     if (payload.subclassId && !dnd.subclassId) {
       dnd.subclassId = payload.subclassId;
       dnd.pendingSubclassChoice = false;
-      const sc = DND_CLASSES[dnd.classId].subclasses.find((s) => s.id === payload.subclassId);
-      if (sc) notes.push(`Subclasse: ${sc.label}`);
+      const scText = getSubclassText(dnd.classId, payload.subclassId, settings.language);
+      if (scText) notes.push(`${tr('Subclasse:', 'Subclass:', 'Sous-classe :')} ${scText.label}`);
     }
 
     if (payload.asiIncreases) {
@@ -3028,11 +3213,12 @@ export function App() {
         !dnd.savingThrowProficiencies.includes(payload.featAbility)
       ) {
         dnd.savingThrowProficiencies.push(payload.featAbility);
-        notes.push(`Salvaguarda ${ATTRIBUTE_META[payload.featAbility].short[settings.language]}`);
+        notes.push(`${tr('Salvaguarda', 'Saving Throw', 'Sauvegarde')} ${ATTRIBUTE_META[payload.featAbility].short[settings.language]}`);
       }
       dnd.pendingAsiOrFeat = Math.max(0, (dnd.pendingAsiOrFeat ?? 0) - 1);
-      const fMeta = DND_FEATS[payload.featId];
-      if (fMeta) notes.push(`Talento: ${fMeta.label}`);
+      if (DND_FEATS[payload.featId]) {
+        notes.push(`${tr('Talento:', 'Feat:', 'Don :')} ${getFeatText(payload.featId, settings.language).label}`);
+      }
     }
 
     if (payload.epicBoonId) {
@@ -3046,8 +3232,9 @@ export function App() {
         );
       }
       dnd.pendingEpicBoon = false;
-      const bMeta = DND_FEATS[payload.epicBoonId];
-      if (bMeta) notes.push(`Dádiva Épica: ${bMeta.label}`);
+      if (DND_FEATS[payload.epicBoonId]) {
+        notes.push(`${tr('Dádiva Épica:', 'Epic Boon:', 'Don Épique :')} ${getFeatText(payload.epicBoonId, settings.language).label}`);
+      }
     }
 
     dnd.classResources = computeClassResourcesForLevel(
@@ -3070,7 +3257,7 @@ export function App() {
       player: nextPlayer,
     });
     setLevelUpModalOpen(false);
-    pushToast('level', `Evolução D&D 5.2 aplicada! ${notes.join(' · ')}`);
+    pushToast('level', `${tr('Evolução D&D 5.2 aplicada!', 'D&D 5.2 level-up applied!', 'Progression D&D 5.2 appliquée !')} ${notes.join(' · ')}`);
   };
 
   const handleConfirmRespec = (payload: RespecPayload) => {
@@ -3102,7 +3289,11 @@ export function App() {
       id: `entry_respec_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `Respec concluído para ${nextPlayer.name}: build redistribuída (${newMax} PV máx · ${dnd.featIds.length} talento(s)).`,
+      text: tr(
+        `Respec concluído para ${nextPlayer.name}: build redistribuída (${newMax} PV máx · ${dnd.featIds.length} talento(s)).`,
+        `Respec complete for ${nextPlayer.name}: build rebuilt (${newMax} Max HP · ${dnd.featIds.length} feat(s)).`,
+        `Réinitialisation terminée pour ${nextPlayer.name} (${newMax} PV max · ${dnd.featIds.length} don(s)).`,
+      ),
       timestamp: Date.now(),
     };
 
@@ -3112,19 +3303,105 @@ export function App() {
       player: nextPlayer,
       entries: [...camp.entries, sysEntry],
     });
-    setRespecModalOpen(false);
-    pushToast('level', 'Respec aplicado! Atributos, perícias e talentos atualizados.');
+    setRespecTarget(null);
+    pushToast('level', tr('Respec aplicado! Atributos, perícias e talentos atualizados.', 'Respec applied! Abilities, skills, and feats updated.', 'Réinitialisation appliquée !'));
+  };
+
+  const handleConfirmNpcRespec = (npcId: string, payload: RespecPayload) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.codex.npcs.find((n) => n.id === npcId);
+    if (!target) return;
+
+    const baseSheet = ensureCompanionDndSheet(target);
+    const nextClassId = payload.classId ?? baseSheet.classId;
+    const nextCls = DND_CLASSES[nextClassId] ?? DND_CLASSES.fighter;
+    const nextBgId = payload.backgroundId ?? baseSheet.backgroundId;
+    const lv = Math.max(1, Math.min(MAX_LEVEL, Math.round(target.level ?? 1)));
+
+    const nextSheet = buildDnd5eSheetFromConfig({
+      classId: nextClassId,
+      speciesId: baseSheet.speciesId,
+      backgroundId: nextBgId,
+      level: lv,
+      attributes: payload.attributes,
+      subclassId: payload.subclassId ?? baseSheet.subclassId,
+      chosenSkills: payload.skillProficiencies,
+      fightingStyleId: baseSheet.fightingStyleId,
+    });
+    nextSheet.featIds = [...payload.featIds];
+    nextSheet.skillProficiencies = [...payload.skillProficiencies];
+    nextSheet.savingThrowProficiencies = [...payload.savingThrowProficiencies];
+    nextSheet.subclassId = payload.subclassId ?? nextSheet.subclassId;
+    nextSheet.classResources = computeClassResourcesForLevel(
+      nextClassId,
+      lv,
+      payload.attributes,
+      baseSheet.classResources,
+      nextSheet.featIds,
+    );
+    nextSheet.pendingSubclassChoice = false;
+    nextSheet.pendingAsiOrFeat = 0;
+    nextSheet.pendingEpicBoon = false;
+    nextSheet.storyAttributeBoons = baseSheet.storyAttributeBoons;
+
+    const updatedNpc = recalculateNpcDerivedStats(
+      {
+        ...target,
+        attributes: { ...payload.attributes },
+        assistAttribute: payload.assistAttribute ?? nextCls.primaryAbilities[0] ?? target.assistAttribute,
+        attributePoints: 0,
+        skills: payload.skillProficiencies.map((s) =>
+          getThemedSkillLabel(s, camp.world.primaryTheme, settings.useClassicDndNames, false, settings.language),
+        ),
+        dnd: nextSheet,
+      },
+      camp.ruleset,
+      camp.difficulty,
+    );
+
+    const npcClassLabel = getThemedClassLabel(nextClassId, camp.world.primaryTheme, settings.useClassicDndNames, false, settings.language);
+    const sysEntry: StoryEntry = {
+      id: `entry_npc_respec_${Date.now()}`,
+      role: 'system',
+      turn: camp.turnCount,
+      text: tr(
+        `Respec concluído para ${target.name} (${npcClassLabel} Nv.${lv}): ${updatedNpc.maxVigor} PV máx · CA ${updatedNpc.armorClass} · ${nextSheet.featIds.length} talento(s).`,
+        `Respec complete for ${target.name} (${npcClassLabel} Lv.${lv}): ${updatedNpc.maxVigor} Max HP · AC ${updatedNpc.armorClass} · ${nextSheet.featIds.length} feat(s).`,
+        `Réinitialisation de ${target.name} (${npcClassLabel} Niv.${lv}) : ${updatedNpc.maxVigor} PV max · CA ${updatedNpc.armorClass} · ${nextSheet.featIds.length} don(s).`,
+      ),
+      timestamp: Date.now(),
+    };
+
+    persistActiveCampaign({
+      ...camp,
+      interactionId: undefined,
+      codex: {
+        ...camp.codex,
+        npcs: camp.codex.npcs.map((n) => (n.id === npcId ? updatedNpc : n)),
+      },
+      entries: [...camp.entries, sysEntry],
+    });
+    setRespecTarget(null);
+    pushToast(
+      'level',
+      tr(
+        `Respec de ${target.name} aplicado! ${npcClassLabel} · CA ${updatedNpc.armorClass} · ${updatedNpc.maxVigor} PV`,
+        `${target.name} respec applied! ${npcClassLabel} · AC ${updatedNpc.armorClass} · ${updatedNpc.maxVigor} HP`,
+        `Build de ${target.name} mis à jour ! ${npcClassLabel} · CA ${updatedNpc.armorClass} · ${updatedNpc.maxVigor} PV`,
+      ),
+    );
   };
 
   const handleMigrateCampaignToDnd52 = async () => {
     const camp = activeCampaignRef.current;
     if (!camp || isDndRuleset(camp) || isBusy) return;
     if (camp.activeClash?.status === 'active') {
-      pushToast('error', 'Conclua o Confronto Tático antes de migrar para D&D 5.2.');
+      pushToast('error', tr('Conclua o Confronto Tático antes de migrar para D&D 5.2.', 'Finish the Tactical Clash before migrating to D&D 5.2.', 'Terminez l’Affrontement Tactique avant de migrer vers D&D 5.2.'));
       return;
     }
 
-    const updatedSlots = await createSaveSlotAsync(camp, 'Backup pré-migração D&D 5.2');
+    const updatedSlots = await createSaveSlotAsync(camp, tr('Backup pré-migração D&D 5.2', 'Pre-D&D 5.2 migration backup', 'Sauvegarde pré-migration D&D 5.2'));
     setSaveSlots(updatedSlots);
 
     const migrated = hydrateDnd5eSheetFromLegacy(camp);
@@ -3132,7 +3409,11 @@ export function App() {
       id: `entry_mig_${Date.now()}`,
       role: 'system',
       turn: migrated.turnCount,
-      text: `Campanha migrada com segurança para D&D 5e (2024 / SRD 5.2)! Backup salvo automaticamente. Herói: ${migrated.player.vigor}/${migrated.player.maxVigor} PV · ${migrated.codex.npcs.length} NPC(s) convertidos proporcionalmente.`,
+      text: tr(
+        `Campanha migrada com segurança para D&D 5e (2024 / SRD 5.2)! Backup salvo automaticamente. Herói: ${migrated.player.vigor}/${migrated.player.maxVigor} PV · ${migrated.codex.npcs.length} NPC(s) convertidos proporcionalmente.`,
+        `Campaign safely migrated to D&D 5e (2024 / SRD 5.2)! Auto-backup saved. Hero: ${migrated.player.vigor}/${migrated.player.maxVigor} HP · ${migrated.codex.npcs.length} NPC(s) converted.`,
+        `Campagne migrée vers D&D 5e (2024 / SRD 5.2) avec sauvegarde auto. Héros : ${migrated.player.vigor}/${migrated.player.maxVigor} PV · ${migrated.codex.npcs.length} PNJ convertis.`,
+      ),
       timestamp: Date.now(),
     };
 
@@ -3143,7 +3424,7 @@ export function App() {
       interactionId: undefined,
       entries: [...migrated.entries, sysEntry],
     });
-    pushToast('level', 'Campanha migrada para D&D 5.2 (2024) com backup automático!');
+    pushToast('level', tr('Campanha migrada para D&D 5.2 (2024) com backup automático!', 'Campaign migrated to D&D 5.2 (2024) with auto-backup!', 'Campagne migrée vers D&D 5.2 (2024) !'));
   };
 
   const handleAdvanceWorld = useCallback(async () => {
@@ -3184,7 +3465,7 @@ export function App() {
         latest.player,
         response.stateChanges,
         latest.turnCount,
-        { ruleset: latest.ruleset },
+        { ruleset: latest.ruleset, lang: settings.language },
       );
       const resolvedLoc = response.location || latest.currentLocation;
       const { nextCodex, deltas: codexDeltas } = applyCodexChanges(
@@ -3193,6 +3474,7 @@ export function App() {
         latest.turnCount,
         response.stateChanges,
         latest.ruleset,
+        settings.language,
       );
       const nextStatus = evaluateStatus(nextPlayer.vigor, nextPlayer.tension);
 
@@ -3235,7 +3517,7 @@ export function App() {
       }
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Erro no Pulso do Mundo Vivo.',
+        err instanceof Error ? err.message : tr('Erro no Pulso do Mundo Vivo.', 'Living World pulse error.', 'Erreur du pouls du Monde Vivant.'),
       );
     } finally {
       if (mySeq === turnSeqRef.current) {
@@ -3314,7 +3596,7 @@ export function App() {
       },
     };
     persistActiveCampaign(updated);
-    pushToast('memory', 'Fato fixado na memória da IA.');
+    pushToast('memory', tr('Fato fixado na memória da IA.', 'Canon fact pinned to AI memory.', 'Fait gravé dans la mémoire de l’IA.'));
   };
 
   const handleRemoveCanonFact = (factId: string) => {
@@ -3344,7 +3626,7 @@ export function App() {
       },
     };
     persistActiveCampaign(updated);
-    pushToast('memory', 'Contexto do mundo atualizado na memória da IA.');
+    pushToast('memory', tr('Contexto do mundo atualizado na memória da IA.', 'World context updated in AI memory.', 'Contexte du monde mis à jour dans l’IA.'));
   };
 
   const handleSpendAttributePoint = (attr: AttributeId) => {
@@ -3382,7 +3664,7 @@ export function App() {
     });
     pushToast(
       'level',
-      `${ATTRIBUTE_META[attr].full[settings.language]} aumentou para ${currentVal + 1}!`,
+      `${ATTRIBUTE_META[attr].full[settings.language]} ${tr('aumentou para', 'increased to', 'passe à')} ${currentVal + 1}!`,
     );
   };
 
@@ -3422,7 +3704,7 @@ export function App() {
         vigor: nextVigor,
       },
     });
-    pushToast('memory', 'Perfil, biometria e atributos atualizados na memória da IA!');
+    pushToast('memory', tr('Perfil, biometria e atributos atualizados na memória da IA!', 'Profile, biometrics & abilities updated in AI memory!', 'Profil, biométrie & attributs mis à jour dans l’IA !'));
   };
 
   const handleToggleEquipItem = (itemId: string) => {
@@ -3442,7 +3724,11 @@ export function App() {
       if (currentAttuned >= 3) {
         pushToast(
           'error',
-          'Limite D&D 5.2 de Sintonia atingido (máx. 3 itens mágicos sintonizados). Desequipe um primeiro.',
+          tr(
+            'Limite D&D 5.2 de Sintonia atingido (máx. 3 itens mágicos sintonizados). Desequipe um primeiro.',
+            'D&D 5.2 Attunement limit reached (max 3 attuned magic items). Unequip one first.',
+            'Limite d’Harmonisation D&D 5.2 atteinte (max 3 objets). Déséquipez-en un d’abord.',
+          ),
         );
         return;
       }
@@ -3498,7 +3784,9 @@ export function App() {
     });
     pushToast(
       'item_add',
-      equipping ? `Equipado: ${target.name}` : `Desequipado: ${target.name}`,
+      equipping
+        ? `${tr('Equipado:', 'Equipped:', 'Équipé :')} ${target.name}`
+        : `${tr('Desequipado:', 'Unequipped:', 'Déséquipé :')} ${target.name}`,
     );
   };
 
@@ -3524,7 +3812,12 @@ export function App() {
         vigor: Math.min(nextMaxVigor, camp.player.vigor),
       },
     });
-    pushToast('item_add', exists ? `Atualizado: ${enriched.name}` : `Forjado/Adicionado: ${enriched.name}`);
+    pushToast(
+      'item_add',
+      exists
+        ? `${tr('Atualizado:', 'Updated:', 'Mis à jour :')} ${enriched.name}`
+        : `${tr('Forjado/Adicionado:', 'Forged/Added:', 'Forgé/Ajouté :')} ${enriched.name}`,
+    );
   };
 
   const handleSellInventoryItem = (itemId: string, qty = 1) => {
@@ -3546,7 +3839,7 @@ export function App() {
       { ...camp.player, inventory: nextInventory },
       camp.difficulty,
     );
-    const currencyLabel = camp.player.currency?.label ?? 'Ouro';
+    const currencyLabel = camp.player.currency?.label ?? tr('Ouro', 'Gold', 'Or');
     persistActiveCampaign({
       ...camp,
       player: {
@@ -3560,7 +3853,14 @@ export function App() {
         },
       },
     });
-    pushToast('currency', `Vendido ${target.name}${count > 1 ? ` (x${count})` : ''} por +${goldEarned} ${currencyLabel}`);
+    pushToast(
+      'currency',
+      tr(
+        `Vendido ${target.name}${count > 1 ? ` (x${count})` : ''} por +${goldEarned} ${currencyLabel}`,
+        `Sold ${target.name}${count > 1 ? ` (x${count})` : ''} for +${goldEarned} ${currencyLabel}`,
+        `Vendu ${target.name}${count > 1 ? ` (x${count})` : ''} pour +${goldEarned} ${currencyLabel}`,
+      ),
+    );
   };
 
   const handleDropInventoryItem = (itemId: string, all = false) => {
@@ -3589,7 +3889,7 @@ export function App() {
         vigor: Math.min(nextMaxVigor, camp.player.vigor),
       },
     });
-    pushToast('item_remove', `Descartado: ${target.name}`);
+    pushToast('item_remove', `${tr('Descartado:', 'Dropped:', 'Jeté :')} ${target.name}`);
   };
 
   const handleSplitInventoryItem = (itemId: string) => {
@@ -3613,7 +3913,7 @@ export function App() {
       ...camp,
       player: { ...camp.player, inventory: nextInventory },
     });
-    pushToast('info', `Pilha dividida: ${target.name} (${rem} + ${half})`);
+    pushToast('info', `${tr('Pilha dividida:', 'Stack split:', 'Pile divisée :')} ${target.name} (${rem} + ${half})`);
   };
 
   const handleUseItemCharge = (itemId: string) => {
@@ -3629,7 +3929,11 @@ export function App() {
       id: `entry_charge_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `⚡ Você ativou 1 carga de ${target.name}${target.dndStats?.spellGranted ? ` (${target.dndStats.spellGranted})` : ''}. Restantes: ${nextCharges}/${target.maxCharges ?? target.charges}.`,
+      text: tr(
+        `⚡ Você ativou 1 carga de ${target.name}${target.dndStats?.spellGranted ? ` (${target.dndStats.spellGranted})` : ''}. Restantes: ${nextCharges}/${target.maxCharges ?? target.charges}.`,
+        `⚡ Activated 1 charge of ${target.name}${target.dndStats?.spellGranted ? ` (${target.dndStats.spellGranted})` : ''}. Remaining: ${nextCharges}/${target.maxCharges ?? target.charges}.`,
+        `⚡ 1 charge activée sur ${target.name}${target.dndStats?.spellGranted ? ` (${target.dndStats.spellGranted})` : ''}. Restantes : ${nextCharges}/${target.maxCharges ?? target.charges}.`,
+      ),
       timestamp: Date.now(),
     };
     persistActiveCampaign({
@@ -3637,7 +3941,10 @@ export function App() {
       player: { ...camp.player, inventory: nextInventory },
       entries: [...camp.entries, sysEntry],
     });
-    pushToast('info', `${target.name}: ${nextCharges} carga(s) restante(s)`);
+    pushToast(
+      'info',
+      `${target.name}: ${nextCharges} ${tr('carga(s) restante(s)', 'charge(s) left', 'charge(s) restante(s)')}`,
+    );
   };
 
   const handleTogglePartyMember = (npcId: string) => {
@@ -3651,7 +3958,14 @@ export function App() {
     ).length;
 
     if (!target.inParty && currentPartyCount >= MAX_PARTY_SIZE) {
-      pushToast('error', `Seu grupo já está cheio (${MAX_PARTY_SIZE}/${MAX_PARTY_SIZE}).`);
+      pushToast(
+        'error',
+        tr(
+          `Seu grupo já está cheio (${MAX_PARTY_SIZE}/${MAX_PARTY_SIZE}).`,
+          `Your party is already full (${MAX_PARTY_SIZE}/${MAX_PARTY_SIZE}).`,
+          `Votre groupe est déjà complet (${MAX_PARTY_SIZE}/${MAX_PARTY_SIZE}).`,
+        ),
+      );
       return;
     }
 
@@ -3673,8 +3987,16 @@ export function App() {
     pushToast(
       'bond',
       joining
-        ? `${target.name} entrou no grupo! (Vantagem 2×d20 em ${attrLabel})`
-        : `${target.name} saiu do grupo.`,
+        ? tr(
+            `${target.name} entrou no grupo! (Vantagem 2×d20 em ${attrLabel})`,
+            `${target.name} joined the party! (Advantage 2×d20 on ${attrLabel})`,
+            `${target.name} a rejoint le groupe ! (Avantage 2×d20 en ${attrLabel})`,
+          )
+        : tr(
+            `${target.name} saiu do grupo.`,
+            `${target.name} left the party.`,
+            `${target.name} a quitté le groupe.`,
+          ),
     );
   };
 
@@ -3698,12 +4020,12 @@ export function App() {
             ),
           },
         });
-        pushToast('npc', `Retrato gerado para ${npc.name}`);
+        pushToast('npc', `${tr('Retrato gerado para', 'Portrait generated for', 'Portrait généré pour')} ${npc.name}`);
       }
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao gerar retrato do NPC.',
+        err instanceof Error ? err.message : tr('Falha ao gerar retrato do NPC.', 'Failed to generate NPC portrait.', 'Échec de génération du portrait.'),
       );
     } finally {
       setGeneratingNpcPortraitId(null);
@@ -3758,7 +4080,14 @@ export function App() {
         npcs: nextNpcs,
       },
     });
-    pushToast('bond', `Ficha de ${target.name} salva e recalculada na memória da IA!`);
+    pushToast(
+      'bond',
+      tr(
+        `Ficha de ${target.name} salva e recalculada na memória da IA!`,
+        `${target.name}’s sheet saved and recalculated in AI memory!`,
+        `Fiche de ${target.name} enregistrée et recalculée dans l’IA !`,
+      ),
+    );
   };
 
   const handleSpendCompanionAttributePoint = (npcId: string, attr: AttributeId) => {
@@ -3769,7 +4098,7 @@ export function App() {
 
     const baseAttrs = target.attributes ?? defaultNpcAttributes(target.assistAttribute ?? 'wis');
     if ((baseAttrs[attr] ?? 10) >= NATURAL_ATTRIBUTE_CAP) {
-      pushToast('info', `${ATTRIBUTE_META[attr].full[settings.language]} já atingiu o teto natural (${NATURAL_ATTRIBUTE_CAP}).`);
+      pushToast('info', `${ATTRIBUTE_META[attr].full[settings.language]} ${tr('já atingiu o teto natural', 'already reached the natural cap', 'a déjà atteint le plafond naturel')} (${NATURAL_ATTRIBUTE_CAP}).`);
       return;
     }
 
@@ -3795,7 +4124,7 @@ export function App() {
     });
     pushToast(
       'level',
-      `${target.name}: +1 em ${ATTRIBUTE_META[attr].full[settings.language]} (${updated.attributes?.[attr]})!`,
+      `${target.name}: +1 ${tr('em', 'in', 'en')} ${ATTRIBUTE_META[attr].full[settings.language]} (${updated.attributes?.[attr]})!`,
     );
   };
 
@@ -3816,7 +4145,7 @@ export function App() {
       const u = res.leveledUp[0];
       pushToast(
         'level',
-        `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts de Atributo` : ''})`,
+        `✨ ${u.name} ${tr('subiu para Nível', 'reached Level', 'passe Niveau')} ${u.newLevel}! (+${u.hpGain} ${tr('PV', 'HP', 'PV')}${u.asiGained > 0 ? ` · +${u.asiGained} ${tr('pts de Atributo', 'Ability pts', 'pts d’Attribut')}` : ''})`,
       );
     } else if (npc) {
       pushToast('xp', `${npc.name}: +${res.xpAwardedPerNpc} XP`);
@@ -3853,7 +4182,14 @@ export function App() {
         npcs: camp.codex.npcs.map((n) => (n.id === npcId ? synced : n)),
       },
     });
-    pushToast('level', `${target.name} sincronizado para Nível ${targetLv} (${synced.maxVigor} PV · CA ${synced.armorClass})!`);
+    pushToast(
+      'level',
+      tr(
+        `${target.name} sincronizado para Nível ${targetLv} (${synced.maxVigor} PV · CA ${synced.armorClass})!`,
+        `${target.name} synced to Level ${targetLv} (${synced.maxVigor} HP · AC ${synced.armorClass})!`,
+        `${target.name} synchronisé au Niveau ${targetLv} (${synced.maxVigor} PV · CA ${synced.armorClass}) !`,
+      ),
+    );
   };
 
   const handleEquipItemToNpc = (npcId: string, itemId: string) => {
@@ -3916,7 +4252,21 @@ export function App() {
         npcs: camp.codex.npcs.map((n) => (n.id === npcId ? updatedNpc : n)),
       },
     });
-    pushToast('item_add', `${item.name} equipado em ${npc.name} (CA ${updatedNpc.armorClass} · Ataque +${updatedNpc.attackBonus})!`);
+    const transferredFromHero = Boolean(rawItem.equipped && rawItem.quantity <= 1);
+    pushToast(
+      'item_add',
+      transferredFromHero
+        ? tr(
+            `${item.name} transferido de ${camp.player.name} para ${npc.name} (CA ${updatedNpc.armorClass} · Ataque +${updatedNpc.attackBonus})!`,
+            `${item.name} transferred from ${camp.player.name} to ${npc.name} (AC ${updatedNpc.armorClass} · Attack +${updatedNpc.attackBonus})!`,
+            `${item.name} transféré de ${camp.player.name} à ${npc.name} (CA ${updatedNpc.armorClass} · Attaque +${updatedNpc.attackBonus}) !`,
+          )
+        : tr(
+            `${item.name} equipado em ${npc.name} (CA ${updatedNpc.armorClass} · Ataque +${updatedNpc.attackBonus})!`,
+            `${item.name} equipped on ${npc.name} (AC ${updatedNpc.armorClass} · Attack +${updatedNpc.attackBonus})!`,
+            `${item.name} équipé sur ${npc.name} (CA ${updatedNpc.armorClass} · Attaque +${updatedNpc.attackBonus}) !`,
+          ),
+    );
   };
 
   const handleUnequipItemFromNpc = (npcId: string, gearItemId: string) => {
@@ -3956,7 +4306,7 @@ export function App() {
         npcs: camp.codex.npcs.map((n) => (n.id === npcId ? updatedNpc : n)),
       },
     });
-    pushToast('item_add', `${gear.name} devolvido de ${npc.name} à mochila.`);
+    pushToast('item_add', tr(`${gear.name} devolvido de ${npc.name} à mochila.`, `${gear.name} returned from ${npc.name} to bag.`, `${gear.name} récupéré de ${npc.name} dans le sac.`));
   };
 
   const handleGiftItemToNpc = (npcId: string, itemId: string) => {
@@ -3999,12 +4349,18 @@ export function App() {
             affinity: nextAffinity,
             relationship: nextRelationship,
             stance: nextAffinity >= 15 ? ('ally' as const) : n.stance,
-            currentMood: matchedLike ? 'Encantada(o)' : 'Grata(o)',
+            currentMood: matchedLike
+              ? tr('Encantada(o)', 'Delighted', 'Ravi(e)')
+              : tr('Grata(o)', 'Grateful', 'Reconnaissant(e)'),
             bondMemories: [
               ...(n.bondMemories ?? []),
               {
                 turn: camp.turnCount,
-                text: `Presenteou com ${item.name}${matchedLike ? ' (adorou!)' : ''} (+${gain} afinidade).`,
+                text: tr(
+                  `Presenteou com ${item.name}${matchedLike ? ' (adorou!)' : ''} (+${gain} afinidade).`,
+                  `Gifted ${item.name}${matchedLike ? ' (loved it!)' : ''} (+${gain} affinity).`,
+                  `A reçu ${item.name}${matchedLike ? ' (adoré !)' : ''} (+${gain} affinité).`,
+                ),
                 approved: true,
               },
             ].slice(-15),
@@ -4016,7 +4372,11 @@ export function App() {
       id: `entry_gift_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `Você presenteou ${npc.name} com ${item.name}. Afinidade +${gain}${matchedLike ? ' (Bônus de gosto pessoal!)' : ''}.`,
+      text: tr(
+        `Você presenteou ${npc.name} com ${item.name}. Afinidade +${gain}${matchedLike ? ' (Bônus de gosto pessoal!)' : ''}.`,
+        `You gifted ${item.name} to ${npc.name}. Affinity +${gain}${matchedLike ? ' (Favorite match bonus!)' : ''}.`,
+        `Vous avez offert ${item.name} à ${npc.name}. Affinité +${gain}${matchedLike ? ' (Bonus coup de cœur !)' : ''}.`,
+      ),
       timestamp: Date.now(),
     };
 
@@ -4035,7 +4395,11 @@ export function App() {
     });
     pushToast(
       'bond',
-      `${npc.name} adorou ${item.name}! (+${gain} afinidade)`,
+      tr(
+        `${npc.name} adorou ${item.name}! (+${gain} afinidade)`,
+        `${npc.name} loved ${item.name}! (+${gain} affinity)`,
+        `${npc.name} a apprécié ${item.name} ! (+${gain} affinité)`,
+      ),
     );
   };
 
@@ -4066,7 +4430,7 @@ export function App() {
     if (!npc) return;
 
     const narrate = options?.narrate ?? true;
-    const arc = resolveCompanionPersonalArc(npc, camp.world.primaryTheme);
+    const arc = resolveCompanionPersonalArc(npc, camp.world.primaryTheme, settings.language);
     const prevRank = computeBondRank(npc);
     const prevAff = npc.affinity ?? 0;
 
@@ -4085,7 +4449,15 @@ export function App() {
           wantsCampTalk: false,
           lastCampTalkTurn: camp.turnCount,
           bondMemories: [
-            { turn: camp.turnCount, text: 'Treinou em dupla com você (+120 XP, +5 afinidade).', approved: true },
+            {
+              turn: camp.turnCount,
+              text: tr(
+                'Treinou em dupla com você (+120 XP, +5 afinidade).',
+                'Trained together with you (+120 XP, +5 affinity).',
+                'S’est entraîné(e) avec vous (+120 XP, +5 affinité).',
+              ),
+              approved: true,
+            },
             ...(n.bondMemories ?? []),
           ].slice(0, 15),
         };
@@ -4097,9 +4469,9 @@ export function App() {
       });
       if (xpRes.leveledUp.length > 0) {
         const u = xpRes.leveledUp[0];
-        pushToast('level', `✨ ${u.name} subiu para Nível ${u.newLevel} no treino! (+${u.hpGain} PV)`);
+        pushToast('level', `✨ ${u.name} ${tr('subiu para Nível', 'reached Level', 'passe Niveau')} ${u.newLevel}! (+${u.hpGain} ${tr('PV', 'HP', 'PV')})`);
       } else {
-        pushToast('bond', `${npc.name}: Treino em dupla (+${xpRes.xpAwardedPerNpc} XP · +5 Afinidade)`);
+        pushToast('bond', `${npc.name}: ${tr('Treino em dupla', 'Sparring', 'Entraînement')} (+${xpRes.xpAwardedPerNpc} XP · +5 ${tr('Afinidade', 'Affinity', 'Affinité')})`);
       }
       return;
     }
@@ -4191,7 +4563,7 @@ export function App() {
 
     pushToast(
       'bond',
-      `${npc.name}: ${CAMP_INTERACTION_META[kind].short} (+${affGain} afinidade${nextRank > prevRank ? ` · Rank ${nextRank}!` : ''})`,
+      `${npc.name}: ${getCampInteractionText(kind, settings.language).short} (+${affGain} ${tr('afinidade', 'affinity', 'affinité')}${nextRank > prevRank ? ` · Rank ${nextRank}!` : ''})`,
     );
 
     if (narrate) {
@@ -4230,7 +4602,7 @@ export function App() {
           bondMemories: [
             {
               turn: camp.turnCount,
-              text: `Status afetivo alterado para: ${ROMANCE_STATUS_META[nextStatus].label}.`,
+              text: `${tr('Status afetivo alterado para:', 'Relationship status set to:', 'Statut affectif défini sur :')} ${getRomanceText(nextStatus, settings.language).label}.`,
               approved: nextStatus !== 'broken',
             },
             ...(n.bondMemories ?? []),
@@ -4249,7 +4621,11 @@ export function App() {
           bondMemories: [
             {
               turn: camp.turnCount,
-              text: `Soube do seu compromisso exclusivo com ${npc.name} (−18 afinidade).`,
+              text: tr(
+                `Soube do seu compromisso exclusivo com ${npc.name} (−18 afinidade).`,
+                `Learned of your exclusive commitment to ${npc.name} (−18 affinity).`,
+                `A appris votre engagement exclusif avec ${npc.name} (−18 affinité).`,
+              ),
               approved: false,
             },
             ...(n.bondMemories ?? []),
@@ -4263,13 +4639,14 @@ export function App() {
       ...camp,
       codex: { ...camp.codex, npcs: nextNpcs },
     });
+    const romLabel = getRomanceText(nextStatus, settings.language).label;
     if (existingExclusive) {
       pushToast(
         'crisis',
-        `${npc.name}: ${ROMANCE_STATUS_META[nextStatus].label} · ${existingExclusive.name} reagiu com ciúmes (−18 afinidade)!`,
+        `${npc.name}: ${romLabel} · ${existingExclusive.name} ${tr('reagiu com ciúmes (−18 afinidade)!', 'reacted with jealousy (−18 affinity)!', 'a réagi avec jalousie (−18 affinité) !')}`,
       );
     } else {
-      pushToast('bond', `${npc.name}: ${ROMANCE_STATUS_META[nextStatus].label}`);
+      pushToast('bond', `${npc.name}: ${romLabel}`);
     }
   };
 
@@ -4279,7 +4656,7 @@ export function App() {
     const npc = camp.codex.npcs.find((n) => n.id === npcId);
     if (!npc) return;
 
-    const arc = resolveCompanionPersonalArc(npc, camp.world.primaryTheme);
+    const arc = resolveCompanionPersonalArc(npc, camp.world.primaryTheme, settings.language);
     if (arc.stage === 'locked' || arc.stage === 'secret_known') {
       handleBondInteraction(npcId, 'loyalty_request', { narrate: false });
       return;
@@ -4331,7 +4708,7 @@ export function App() {
       });
       pushToast(
         'quest',
-        `🏆 Arco de ${npc.name} concluído! Rank ${rank} (${BOND_RANK_META[rank].title}) · +15 Afinidade`,
+        `🏆 ${tr('Arco de', 'Arc complete:', 'Arc de')} ${npc.name} ${tr('concluído!', 'done!', 'terminé !')} Rank ${rank} (${getBondRankText(rank, settings.language).title}) · +15 ${tr('Afinidade', 'Affinity', 'Affinité')}`,
       );
     }
   };
@@ -4364,11 +4741,11 @@ export function App() {
         ...latest,
         rumors: [...freshItems, ...(latest.rumors ?? [])].slice(0, 12),
       });
-      pushToast('info', `${freshItems.length} novos boletins captados em ${res.channelName}!`);
+      pushToast('info', `${freshItems.length} ${tr('novos boletins captados em', 'new bulletins picked up on', 'nouveaux bulletins captés sur')} ${res.channelName}!`);
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao captar boletins do mundo.',
+        err instanceof Error ? err.message : tr('Falha ao captar boletins do mundo.', 'Failed to catch world bulletins.', 'Échec de réception des bulletins.'),
       );
     } finally {
       setIsFetchingRumors(false);
@@ -4401,7 +4778,7 @@ export function App() {
         ],
       },
     });
-    pushToast('quest', `Missão adicionada: ${title}`);
+    pushToast('quest', `${tr('Missão adicionada:', 'Quest added:', 'Quête ajoutée :')} ${title}`);
   };
 
   const handleInvestigateRumor = (rumor: WorldRumorItem) => {
@@ -4517,7 +4894,7 @@ export function App() {
         },
         { xpGain: res.xpGain },
         latest.turnCount,
-        { ruleset: latest.ruleset },
+        { ruleset: latest.ruleset, difficulty: latest.difficulty, lang: settings.language },
       );
       const nextMaxVigor = computeMaxHpForRuleset(latest.ruleset, craftedPlayer);
 
@@ -4525,7 +4902,7 @@ export function App() {
         id: `entry_craft_${Date.now()}`,
         role: 'system',
         turn: latest.turnCount,
-        text: `Bancada: ${res.narrativeLog}`,
+        text: `${tr('Bancada:', 'Workbench:', 'Établi :')} ${res.narrativeLog}`,
         timestamp: Date.now(),
       };
 
@@ -4552,13 +4929,13 @@ export function App() {
       pushToast(
         'base',
         res.upgradedVehicle
-          ? `Veículo modificado: ${res.upgradedVehicle.name} (+${res.xpGain} XP)`
-          : `Item aprimorado: ${res.upgradedItem?.name ?? 'Equipamento'} (+${res.xpGain} XP)`,
+          ? `${tr('Veículo modificado:', 'Vehicle upgraded:', 'Véhicule amélioré :')} ${res.upgradedVehicle.name} (+${res.xpGain} XP)`
+          : `${tr('Item aprimorado:', 'Item upgraded:', 'Objet amélioré :')} ${res.upgradedItem?.name ?? tr('Equipamento', 'Gear', 'Équipement')} (+${res.xpGain} XP)`,
       );
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao processar projeto na bancada.',
+        err instanceof Error ? err.message : tr('Falha ao processar projeto na bancada.', 'Failed to craft project at workbench.', 'Échec de l’artisanat à l’établi.'),
       );
     } finally {
       setIsCrafting(false);
@@ -4582,11 +4959,11 @@ export function App() {
     if (stronghold.upgrades.some((u) => u.id === bp.id)) return;
     const currentAmount = camp.player.currency?.amount ?? 0;
     if (currentAmount < bp.cost) {
-      pushToast('error', `Recursos insuficientes (${bp.cost} ${camp.player.currency?.label ?? 'Ouro'}).`);
+      pushToast('error', `${tr('Recursos insuficientes', 'Insufficient resources', 'Ressources insuffisantes')} (${bp.cost} ${camp.player.currency?.label ?? tr('Ouro', 'Gold', 'Or')}).`);
       return;
     }
 
-    const lang = camp.language;
+    const lang = settings.language;
     const builtUpgrade = {
       id: bp.id,
       name: bp.name[lang],
@@ -4605,7 +4982,11 @@ export function App() {
       id: `entry_base_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `Refúgio fortalecido: ${builtUpgrade.name} instalado (${builtUpgrade.bonus}).`,
+      text: tr(
+        `Refúgio fortalecido: ${builtUpgrade.name} instalado (${builtUpgrade.bonus}).`,
+        `Base fortified: ${builtUpgrade.name} built (${builtUpgrade.bonus}).`,
+        `Refuge fortifié : ${builtUpgrade.name} installé (${builtUpgrade.bonus}).`,
+      ),
       timestamp: Date.now(),
     };
 
@@ -4621,7 +5002,7 @@ export function App() {
       },
       entries: [...camp.entries, systemEntry],
     });
-    pushToast('base', `Construído no Refúgio: ${builtUpgrade.name}`);
+    pushToast('base', `${tr('Construído no Refúgio:', 'Built at Base:', 'Construit au Refuge :')} ${builtUpgrade.name}`);
   };
 
   /* ============================================================================
@@ -4638,8 +5019,8 @@ export function App() {
     if (!camp) return;
 
     const currentDay = camp.worldClock?.day ?? 1;
-    const starterOps = createStarterOperationsForCampaign(camp);
-    const starterRecruits = createStarterRecruitsForCampaign(camp);
+    const starterOps = createStarterOperationsForCampaign(camp, settings.language);
+    const starterRecruits = createStarterRecruitsForCampaign(camp, settings.language);
     const initialMorale = payload.archetype === 'community' ? 80 : 70;
 
     const newOrg: OrganizationState = {
@@ -4696,7 +5077,7 @@ export function App() {
       id: `entry_org_found_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `👑 Organização fundada: ${payload.name} — “${payload.motto}”.`,
+      text: `👑 ${tr('Organização fundada:', 'Organization founded:', 'Organisation fondée :')} ${payload.name} — “${payload.motto}”.`,
       timestamp: Date.now(),
     };
 
@@ -4711,7 +5092,11 @@ export function App() {
           ...camp.codex.canonFacts,
           {
             id: `fact_org_${Date.now()}`,
-            text: `${camp.player.name} fundou a organização "${payload.name}" (${payload.motto}).`,
+            text: tr(
+              `${camp.player.name} fundou a organização "${payload.name}" (${payload.motto}).`,
+              `${camp.player.name} founded "${payload.name}" (${payload.motto}).`,
+              `${camp.player.name} a fondé « ${payload.name} » (${payload.motto}).`,
+            ),
             turn: camp.turnCount,
             pinned: true,
           },
@@ -4719,7 +5104,7 @@ export function App() {
       },
       entries: [...camp.entries, sysEntry],
     });
-    pushToast('faction', `Organização fundada: ${payload.name}!`);
+    pushToast('faction', `${tr('Organização fundada:', 'Organization founded:', 'Organisation fondée :')} ${payload.name}!`);
   };
 
   const handleUpdateOrgPolicies = (patch: Partial<OrgPolicies>) => {
@@ -4733,7 +5118,7 @@ export function App() {
         policies: { ...camp.organization.policies, ...patch },
       },
     });
-    pushToast('info', 'Leis internas da organização atualizadas.');
+    pushToast('info', tr('Leis internas da organização atualizadas.', 'Organization policies updated.', 'Lois internes mises à jour.'));
   };
 
   const handleAssignOrgDivision = (npcId: string, division: OrgDivisionId) => {
@@ -4751,7 +5136,7 @@ export function App() {
         ),
       },
     });
-    pushToast('info', `${target.name} alocado(a) em ${ORG_DIVISION_META[division].short}.`);
+    pushToast('info', `${target.name} ${tr('alocado(a) em', 'assigned to', 'affecté(e) à')} ${getOrgDivisionText(division, settings.language).short}.`);
   };
 
   const handlePromoteDemoteMember = (
@@ -4772,8 +5157,8 @@ export function App() {
       pushToast(
         'info',
         direction === 'promote'
-          ? `${target.name} já ocupa a patente máxima disponível para oficiais.`
-          : `${target.name} já está na patente inicial.`,
+          ? `${target.name} ${tr('já ocupa a patente máxima disponível para oficiais.', 'already holds the highest officer rank.', 'occupe déjà le plus haut grade d’officier.')}`
+          : `${target.name} ${tr('já está na patente inicial.', 'is already at the entry rank.', 'est déjà au grade initial.')}`,
       );
       return;
     }
@@ -4786,7 +5171,7 @@ export function App() {
         : 0;
     const affDelta = direction === 'promote' ? 5 : -4;
     const nextAff = Math.max(-100, Math.min(100, (target.affinity ?? 0) + affDelta));
-    const rankTitle = getEffectiveRankTitle(camp.organization, nextRank);
+    const rankTitle = getEffectiveRankTitle(camp.organization, nextRank, undefined, settings.language);
 
     persistActiveCampaign({
       ...camp,
@@ -4815,7 +5200,11 @@ export function App() {
             day: camp.worldClock?.day ?? 1,
             turn: camp.turnCount,
             kind: 'hierarchy' as const,
-            text: `${target.name} ${direction === 'promote' ? 'promovido(a)' : 'rebaixado(a)'} para ${rankTitle}.`,
+            text: `${target.name} ${
+              direction === 'promote'
+                ? tr('promovido(a) para', 'promoted to', 'promu(e)')
+                : tr('rebaixado(a) para', 'demoted to', 'rétrogradé(e)')
+            } ${rankTitle}.`,
           },
           ...camp.organization.historyLog,
         ].slice(0, 24),
@@ -4823,7 +5212,7 @@ export function App() {
     });
     pushToast(
       direction === 'promote' ? 'level' : 'info',
-      `${target.name} → ${rankTitle}${direction === 'promote' ? ' (+5 Afinidade)' : ''}`,
+      `${target.name} → ${rankTitle}${direction === 'promote' ? ` (+5 ${tr('Afinidade', 'Affinity', 'Affinité')})` : ''}`,
     );
   };
 
@@ -4858,7 +5247,7 @@ export function App() {
         ].slice(0, 24),
       },
     });
-    pushToast('info', 'Hierarquia da organização atualizada!');
+    pushToast('info', tr('Hierarquia da organização atualizada!', 'Organization hierarchy updated!', 'Hiérarchie de l’organisation mise à jour !'));
   };
 
   const handleInviteNpcToOrg = (npcId: string, division: OrgDivisionId) => {
@@ -4893,13 +5282,13 @@ export function App() {
             day: camp.worldClock?.day ?? 1,
             turn: camp.turnCount,
             kind: 'recruit' as const,
-            text: `${target.name} juntou-se à organização (${ORG_DIVISION_META[division].short}).`,
+            text: `${target.name} ${tr('juntou-se à organização', 'joined the organization', 'a rejoint l’organisation')} (${getOrgDivisionText(division, settings.language).short}).`,
           },
           ...camp.organization.historyLog,
         ].slice(0, 24),
       },
     });
-    pushToast('npc', `${target.name} entrou para ${camp.organization.name}!`);
+    pushToast('npc', `${target.name} ${tr('entrou para', 'joined', 'a rejoint')} ${camp.organization.name}!`);
   };
 
   const handleDismissOrgMember = (npcId: string) => {
@@ -4919,7 +5308,7 @@ export function App() {
         ),
       },
     });
-    pushToast('info', `${target.name} foi dispensado(a) da organização.`);
+    pushToast('info', `${target.name} ${tr('foi dispensado(a) da organização.', 'was dismissed from the organization.', 'a quitté l’organisation.')}`);
   };
 
   const handleRefreshOrgRecruits = async () => {
@@ -4942,11 +5331,11 @@ export function App() {
           recruitPool: pool,
         },
       });
-      pushToast('npc', `${pool.length} novos candidatos disponíveis para recrutamento!`);
+      pushToast('npc', `${pool.length} ${tr('novos candidatos disponíveis para recrutamento!', 'new candidates ready for recruitment!', 'nouveaux candidats prêts au recrutement !')}`);
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao buscar candidatos.',
+        err instanceof Error ? err.message : tr('Falha ao buscar candidatos.', 'Failed to fetch candidates.', 'Échec de recherche de candidats.'),
       );
     } finally {
       setIsLoadingOrgRecruits(false);
@@ -4962,7 +5351,7 @@ export function App() {
         : candidate.hireCost;
     const currentAmount = camp.player.currency?.amount ?? 0;
     if (currentAmount < cost) {
-      pushToast('error', `Recursos insuficientes (${cost} ${camp.player.currency?.label ?? 'Ouro'}).`);
+      pushToast('error', `${tr('Recursos insuficientes', 'Insufficient funds', 'Fonds insuffisants')} (${cost} ${camp.player.currency?.label ?? tr('Ouro', 'Gold', 'Or')}).`);
       return;
     }
 
@@ -4988,7 +5377,7 @@ export function App() {
       age: candidate.age,
       height: candidate.height,
       personality: candidate.personality,
-      currentMood: 'Pronto para o serviço',
+      currentMood: tr('Pronto para o serviço', 'Ready for duty', 'Prêt au service'),
       level: recruitLevel,
       vigor: maxHp,
       maxVigor: maxHp,
@@ -5001,7 +5390,7 @@ export function App() {
       bondMemories: [
         {
           turn: camp.turnCount,
-          text: `Recrutado(a) para ${camp.organization.name}.`,
+          text: `${tr('Recrutado(a) para', 'Recruited into', 'Recruté(e) dans')} ${camp.organization.name}.`,
           approved: true,
         },
       ],
@@ -5041,13 +5430,13 @@ export function App() {
             day: camp.worldClock?.day ?? 1,
             turn: camp.turnCount,
             kind: 'recruit' as const,
-            text: `Recrutado(a): ${candidate.name} (${candidate.role}) por ${cost} ${camp.player.currency?.label ?? 'Ouro'}.`,
+            text: `${tr('Recrutado(a):', 'Recruited:', 'Recruté(e) :')} ${candidate.name} (${candidate.role}) (${cost} ${camp.player.currency?.label ?? tr('Ouro', 'Gold', 'Or')}).`,
           },
           ...camp.organization.historyLog,
         ].slice(0, 24),
       },
     });
-    pushToast('npc', `${candidate.name} recrutado(a) para ${camp.organization.name}!`);
+    pushToast('npc', `${candidate.name} ${tr('recrutado(a) para', 'recruited to', 'recruté(e) dans')} ${camp.organization.name}!`);
   };
 
   const handleRefreshOrgOperations = async () => {
@@ -5077,11 +5466,11 @@ export function App() {
           operations: [...preserved, ...fresh],
         },
       });
-      pushToast('quest', `${fresh.length} novas operações disponíveis no Quadro!`);
+      pushToast('quest', `${fresh.length} ${tr('novas operações disponíveis no Quadro!', 'new operations posted on the Board!', 'nouvelles opérations sur le Tableau !')}`);
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao gerar contratos.',
+        err instanceof Error ? err.message : tr('Falha ao gerar contratos.', 'Failed to generate contracts.', 'Échec de génération des contrats.'),
       );
     } finally {
       setIsLoadingOrgOps(false);
@@ -5161,7 +5550,7 @@ export function App() {
     });
     pushToast(
       'quest',
-      `Esquadrão despachado para ${op.targetLocationName} (${est.effectiveHours}h / ${est.effectiveTurns}t)!`,
+      `${tr('Esquadrão despachado para', 'Squad dispatched to', 'Escouade envoyée à')} ${op.targetLocationName} (${est.effectiveHours}h / ${est.effectiveTurns}t)!`,
     );
   };
 
@@ -5185,6 +5574,7 @@ export function App() {
         squadNpcs,
         vehicle,
         camp.codex.factions,
+        settings.language,
       );
 
       const injuredNpc = squadNpcs.find((n) => n.id === det.injuredNpcId);
@@ -5254,7 +5644,7 @@ export function App() {
       for (const u of opXpRes.leveledUp) {
         pushToast(
           'level',
-          `✨ ${u.name} subiu para Nível ${u.newLevel} em missão! (+${u.hpGain} PV)`,
+          `✨ ${u.name} ${tr('subiu para Nível', 'reached Level', 'passe Niveau')} ${u.newLevel} ${tr('em missão!', 'on mission!', 'en mission !')} (+${u.hpGain} ${tr('PV', 'HP', 'PV')})`,
         );
       }
 
@@ -5320,7 +5710,11 @@ export function App() {
         id: `entry_op_res_${Date.now()}`,
         role: 'system',
         turn: latest.turnCount,
-        text: `📋 Relatório de Esquadrão (${op.title}): ${det.rollSummary}${det.currencyDelta > 0 ? ` · +${det.currencyDelta} ${latest.player.currency?.label ?? 'Ouro'}` : ''} · +${det.renownGain} Renome.`,
+        text: `📋 ${tr('Relatório de Esquadrão', 'Squad Debrief', 'Rapport d’Escouade')} (${op.title}): ${det.rollSummary}${
+          det.currencyDelta > 0
+            ? ` · +${det.currencyDelta} ${latest.player.currency?.label ?? tr('Ouro', 'Gold', 'Or')}`
+            : ''
+        } · +${det.renownGain} ${tr('Renome', 'Renown', 'Renommée')}.`,
         timestamp: Date.now(),
       };
 
@@ -5373,14 +5767,14 @@ export function App() {
       });
 
       if (det.spawnRescueOp) {
-        pushToast('crisis', `⚠ ${capturedNpc?.name} foi capturado(a)! Missão de Resgate aberta!`);
+        pushToast('crisis', `⚠ ${capturedNpc?.name} ${tr('foi capturado(a)! Missão de Resgate aberta!', 'was captured! Rescue mission opened!', 'a été capturé(e) ! Mission de Sauvetage ouverte !')}`);
       } else {
-        pushToast('quest', `Operação resolvida: ${op.title} (+${det.renownGain} Renome)`);
+        pushToast('quest', `${tr('Operação resolvida:', 'Operation resolved:', 'Opération résolue :')} ${op.title} (+${det.renownGain} ${tr('Renome', 'Renown', 'Renommée')})`);
       }
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao gerar relatório da operação.',
+        err instanceof Error ? err.message : tr('Falha ao gerar relatório da operação.', 'Failed to generate operation report.', 'Échec du rapport d’opération.'),
       );
     } finally {
       setResolvingOrgOpId(null);
@@ -5433,7 +5827,7 @@ export function App() {
       curSupplies.materials < specMeta.claimCostMaterials ||
       curCurrency < specMeta.claimCostCurrency
     ) {
-      pushToast('error', 'Materiais ou recursos insuficientes para reivindicar este posto.');
+      pushToast('error', tr('Materiais ou recursos insuficientes para reivindicar este posto.', 'Insufficient materials or funds to claim this outpost.', 'Matériaux ou fonds insuffisants pour revendiquer cet avant-poste.'));
       return;
     }
 
@@ -5479,13 +5873,13 @@ export function App() {
             day: camp.worldClock?.day ?? 1,
             turn: camp.turnCount,
             kind: 'outpost' as const,
-            text: `Posto Avançado estabelecido em ${loc.name} (${specMeta.label}).`,
+            text: `${tr('Posto Avançado estabelecido em', 'Outpost established at', 'Avant-poste établi à')} ${loc.name} (${getOrgOutpostText(specialty, settings.language).label}).`,
           },
           ...camp.organization.historyLog,
         ].slice(0, 24),
       },
     });
-    pushToast('location', `Posto Avançado reivindicado: ${loc.name}!`);
+    pushToast('location', `${tr('Posto Avançado reivindicado:', 'Outpost claimed:', 'Avant-poste revendiqué :')} ${loc.name}!`);
   };
 
   const handleReleaseOrgOutpost = (outpostId: string) => {
@@ -5498,7 +5892,7 @@ export function App() {
         outposts: camp.organization.outposts.filter((o) => o.id !== outpostId),
       },
     });
-    pushToast('info', 'Posto avançado desmobilizado.');
+    pushToast('info', tr('Posto avançado desmobilizado.', 'Outpost decommissioned.', 'Avant-poste démantelé.'));
   };
 
   const handleSetFactionTreaty = (factionId: string, treaty: FactionTreaty) => {
@@ -5514,6 +5908,7 @@ export function App() {
           ? ('hostile' as const)
           : fac.standing;
 
+    const treatyLabel = getFactionTreatyText(treaty, settings.language).label;
     persistActiveCampaign({
       ...camp,
       interactionId: undefined,
@@ -5535,13 +5930,13 @@ export function App() {
             day: camp.worldClock?.day ?? 1,
             turn: camp.turnCount,
             kind: 'diplomacy' as const,
-            text: `${fac.name}: status diplomático alterado para ${FACTION_TREATY_META[treaty].label}.`,
+            text: `${fac.name}: ${tr('status diplomático alterado para', 'diplomatic status set to', 'statut diplomatique passé à')} ${treatyLabel}.`,
           },
           ...camp.organization.historyLog,
         ].slice(0, 24),
       },
     });
-    pushToast('faction', `${fac.name}: ${FACTION_TREATY_META[treaty].label}`);
+    pushToast('faction', `${fac.name}: ${treatyLabel}`);
   };
 
   const handleUpdateFactionHierarchy = (
@@ -5563,14 +5958,14 @@ export function App() {
         ),
       },
     });
-    pushToast('faction', `Hierarquia de ${fac.name} atualizada.`);
+    pushToast('faction', `${tr('Hierarquia de', 'Hierarchy updated:', 'Hiérarchie de')} ${fac.name}${tr(' atualizada.', '', ' mise à jour.')}`);
   };
 
   const handleCreateFaction = (draft: Omit<FactionRecord, 'id'>) => {
     const camp = activeCampaignRef.current;
     if (!camp || !draft.name.trim()) return;
     const style = draft.hierarchyStyle ?? 'guild';
-    const styleMeta = FACTION_HIERARCHY_STYLE_META[style];
+    const styleMeta = getFactionHierarchyText(style, settings.language);
     const created: FactionRecord = {
       ...draft,
       id: `fac_${Date.now().toString(36)}`,
@@ -5587,15 +5982,25 @@ export function App() {
         factions: [created, ...camp.codex.factions],
       },
     });
-    pushToast('faction', `Facção registrada: ${created.name}`);
+    pushToast('faction', `${tr('Facção registrada:', 'Faction registered:', 'Faction enregistrée :')} ${created.name}`);
   };
 
   const handleNegotiateFactionInChat = (faction: FactionRecord) => {
     const camp = activeCampaignRef.current;
     if (!camp) return;
-    const orgPart = camp.organization ? ` em nome de ${camp.organization.name}` : '';
+    const orgPart = camp.organization
+      ? tr(
+          ` em nome de ${camp.organization.name}`,
+          ` on behalf of ${camp.organization.name}`,
+          ` au nom de ${camp.organization.name}`,
+        )
+      : '';
     void handleSendAction(
-      `Busco contato diplomático com representantes de ${faction.name}${orgPart} para negociar um acordo ou aliviar tensões na região.`,
+      tr(
+        `Busco contato diplomático com representantes de ${faction.name}${orgPart} para negociar um acordo ou aliviar tensões na região.`,
+        `I seek diplomatic contact with representatives of ${faction.name}${orgPart} to negotiate an agreement or ease regional tensions.`,
+        `Je cherche un contact diplomatique avec les représentants de ${faction.name}${orgPart} pour négocier un accord ou apaiser les tensions dans la région.`,
+      ),
       'diplomatic',
       'low',
       false,
@@ -5661,15 +6066,23 @@ export function App() {
       pushToast(
         'info',
         geo.isRealWorld
-          ? `Mapa Real sincronizado: ${mappedCount} locais posicionados em ${geo.realWorldRegion}.`
-          : `Atlas organizado: ${geo.locations.length} locais agrupados por região em ${geo.realWorldRegion}.`,
+          ? tr(
+              `Mapa Real sincronizado: ${mappedCount} locais posicionados em ${geo.realWorldRegion}.`,
+              `Real Map synced: ${mappedCount} places pinned in ${geo.realWorldRegion}.`,
+              `Carte Réelle synchronisée : ${mappedCount} lieux placés à ${geo.realWorldRegion}.`,
+            )
+          : tr(
+              `Atlas organizado: ${geo.locations.length} locais agrupados por região em ${geo.realWorldRegion}.`,
+              `Atlas organized: ${geo.locations.length} places grouped by region in ${geo.realWorldRegion}.`,
+              `Atlas organisé : ${geo.locations.length} lieux regroupés par région dans ${geo.realWorldRegion}.`,
+            ),
       );
     } catch (err) {
       pushToast(
         'error',
         err instanceof Error
           ? err.message
-          : 'Não foi possível sincronizar o GPS do Atlas.',
+          : tr('Não foi possível sincronizar o GPS do Atlas.', 'Could not sync Atlas GPS.', 'Impossible de synchroniser le GPS de l’Atlas.'),
       );
     } finally {
       setIsSyncingMapGeo(false);
@@ -5693,13 +6106,13 @@ export function App() {
           customArtMapUrl: art.dataUrl,
         },
       });
-      pushToast('info', 'Arte cartográfica do mundo gerada com sucesso!');
+      pushToast('info', tr('Arte cartográfica do mundo gerada com sucesso!', 'World cartography art generated!', 'Carte illustrée générée avec succès !'));
     } catch (err) {
       pushToast(
         'error',
         err instanceof Error
           ? err.message
-          : 'Falha ao gerar arte cartográfica do mapa.',
+          : tr('Falha ao gerar arte cartográfica do mapa.', 'Failed to generate map artwork.', 'Échec de génération de la carte illustrée.'),
       );
     } finally {
       setIsGeneratingMapArt(false);
@@ -5721,7 +6134,7 @@ export function App() {
         locations: nextLocations,
       },
     });
-    pushToast('info', `Marcador "${target.name}" removido do Atlas.`);
+    pushToast('info', `${tr('Marcador', 'Pin', 'Marqueur')} "${target.name}" ${tr('removido do Atlas.', 'removed from Atlas.', 'supprimé de l’Atlas.')}`);
   };
 
   const handleConsumeItemNow = (itemId: string) => {
@@ -5735,13 +6148,18 @@ export function App() {
 
     if (activeClash && dndMode && camp.player.dnd) {
       if (activeClash.bonusActionUsed) {
-        pushToast('error', 'Ação Bônus já usada nesta rodada D&D 5.2!');
+        pushToast('error', tr('Ação Bônus já usada nesta rodada D&D 5.2!', 'Bonus Action already used this D&D 5.2 round!', 'Action bonus déjà utilisée ce tour D&D 5.2 !'));
         return;
       }
-      const res = executeDnd52BonusAction(camp, activeClash, {
-        kind: 'potion',
-        item: target,
-      });
+      const res = executeDnd52BonusAction(
+        camp,
+        activeClash,
+        {
+          kind: 'potion',
+          item: target,
+        },
+        settings.language,
+      );
       if (!res) return;
       persistActiveCampaign({
         ...camp,
@@ -5769,7 +6187,11 @@ export function App() {
     if (activeClash && activeClash.bonusItemUsedRound === activeClash.round) {
       pushToast(
         'error',
-        'Ação Bônus já usada nesta rodada do confronto (máx. 1 consumível/rodada).',
+        tr(
+          'Ação Bônus já usada nesta rodada do confronto (máx. 1 consumível/rodada).',
+          'Bonus Action already used this clash round (max 1 consumable/round).',
+          'Action bonus déjà utilisée ce tour d’affrontement (max 1 consommable/tour).',
+        ),
       );
       return;
     }
@@ -5793,7 +6215,7 @@ export function App() {
         ...(healAmount > 0 ? { vigorDelta: healAmount } : {}),
       },
       camp.turnCount,
-      { ruleset: camp.ruleset, difficulty: camp.difficulty },
+      { ruleset: camp.ruleset, difficulty: camp.difficulty, lang: settings.language },
     );
     const nextPlayer =
       tempGain > 0 && consumedPlayer.dnd
@@ -5811,16 +6233,26 @@ export function App() {
             }
           : consumedPlayer;
 
-    const unitLabel = dndMode ? 'PV' : 'Vigor';
+    const unitLabel = dndMode ? tr('PV', 'HP', 'PV') : tr('Vigor', 'Stamina', 'Vigueur');
     const effectParts: string[] = [];
     if (healAmount > 0) effectParts.push(`+${healAmount} ${unitLabel}`);
-    if (tempGain > 0) effectParts.push(`+${tempGain} PV Temp`);
-    const effectSummary = effectParts.join(' · ') || 'Efeito aplicado';
+    if (tempGain > 0) effectParts.push(`+${tempGain} ${tr('PV Temp', 'Temp HP', 'PV Temp')}`);
+    const effectSummary = effectParts.join(' · ') || tr('Efeito aplicado', 'Effect applied', 'Effet appliqué');
     const sysEntry: StoryEntry = {
       id: `entry_use_${Date.now()}`,
       role: 'system',
       turn: camp.turnCount,
-      text: `Você consumiu ${target.name} (${effectSummary})${activeClash ? ' como Ação Bônus no confronto.' : '.'}`,
+      text: activeClash
+        ? tr(
+            `Você consumiu ${target.name} (${effectSummary}) como Ação Bônus no confronto.`,
+            `You consumed ${target.name} (${effectSummary}) as a Bonus Action in the clash.`,
+            `Vous avez consommé ${target.name} (${effectSummary}) en Action bonus dans l’affrontement.`,
+          )
+        : tr(
+            `Você consumiu ${target.name} (${effectSummary}).`,
+            `You consumed ${target.name} (${effectSummary}).`,
+            `Vous avez consommé ${target.name} (${effectSummary}).`,
+          ),
       timestamp: Date.now(),
     };
     persistActiveCampaign({
@@ -5834,7 +6266,7 @@ export function App() {
     });
     pushToast(
       'vigor',
-      `${target.name} usado · ${effectSummary}${activeClash ? ' (Ação Bônus)' : ''}`,
+      `${target.name} ${tr('usado', 'used', 'utilisé')} · ${effectSummary}${activeClash ? tr(' (Ação Bônus)', ' (Bonus Action)', ' (Action bonus)') : ''}`,
     );
   };
 
@@ -5851,7 +6283,7 @@ export function App() {
       const latest = activeCampaignRef.current;
       if (!latest || latest.id !== camp.id) return;
 
-      const hydrated = hydrateClashState(latest, initRes);
+      const hydrated = hydrateClashState(latest, initRes, settings.language);
       const withMark = recordTimelineCheckpoint(
         {
           ...latest,
@@ -5859,8 +6291,8 @@ export function App() {
         },
         {
           kind: 'manual_mark',
-          title: `Início de Confronto: ${hydrated.title}`,
-          choiceSummary: `${CLASH_ARCHETYPE_META[hydrated.archetype].label} · ${hydrated.objective}`,
+          title: `${tr('Início de Confronto:', 'Clash Started:', 'Début d’affrontement :')} ${hydrated.title}`,
+          choiceSummary: `${getClashArchetypeText(hydrated.archetype, settings.language).label} · ${hydrated.objective}`,
         },
       );
       setSuggestedClash(null);
@@ -5875,7 +6307,9 @@ export function App() {
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao iniciar confronto tático.',
+        err instanceof Error
+          ? err.message
+          : tr('Falha ao iniciar confronto tático.', 'Failed to start tactical clash.', 'Échec du démarrage de l’affrontement tactique.'),
       );
     } finally {
       setIsStartingClash(false);
@@ -5919,9 +6353,9 @@ export function App() {
     const camp = activeCampaignRef.current;
     const clash = camp?.activeClash;
     if (!camp || !clash || clash.status !== 'active') return;
-    const res = executeDnd52FreeMove(camp, clash, zone);
+    const res = executeDnd52FreeMove(camp, clash, zone, settings.language);
     if (!res) {
-      pushToast('error', 'Deslocamento já usado neste turno ou impedido por condição.');
+      pushToast('error', tr('Deslocamento já usado neste turno ou impedido por condição.', 'Movement already used this turn or prevented by a condition.', 'Déplacement déjà utilisé ce tour ou empêché par un état.'));
       return;
     }
     persistActiveCampaign({
@@ -5949,9 +6383,9 @@ export function App() {
     const camp = activeCampaignRef.current;
     const clash = camp?.activeClash;
     if (!camp || !clash || clash.status !== 'active') return;
-    const res = executeDnd52BonusAction(camp, clash, { kind: 'resource', resourceId });
+    const res = executeDnd52BonusAction(camp, clash, { kind: 'resource', resourceId }, settings.language);
     if (!res) {
-      pushToast('error', 'Recurso indisponível ou Ação Bônus já gasta neste turno.');
+      pushToast('error', tr('Recurso indisponível ou Ação Bônus já gasta neste turno.', 'Resource unavailable or Bonus Action already spent this turn.', 'Ressource indisponible ou Action bonus déjà utilisée ce tour.'));
       return;
     }
     persistActiveCampaign({
@@ -5979,9 +6413,9 @@ export function App() {
     const camp = activeCampaignRef.current;
     const clash = camp?.activeClash;
     if (!camp || !clash || clash.status !== 'active') return;
-    const res = executeDnd52BonusAction(camp, clash, { kind: 'spell', spellId });
+    const res = executeDnd52BonusAction(camp, clash, { kind: 'spell', spellId }, settings.language);
     if (!res) {
-      pushToast('error', 'Espaço indisponível ou Ação Bônus já usada neste turno.');
+      pushToast('error', tr('Espaço indisponível ou Ação Bônus já usada neste turno.', 'Slot unavailable or Bonus Action already used this turn.', 'Emplacement indisponible ou Action bonus déjà utilisée ce tour.'));
       return;
     }
     persistActiveCampaign({
@@ -6028,14 +6462,21 @@ export function App() {
     const { campSnapshot, payload, vfx } = lastArenaTurnSnapshot;
     const currentInsp = campSnapshot.player.inspiration ?? 0;
     if (currentInsp <= 0) {
-      pushToast('error', 'Sem Inspiração Heroica disponível.');
+      pushToast('error', tr('Sem Inspiração Heroica disponível.', 'No Heroic Inspiration available.', 'Aucune Inspiration héroïque disponible.'));
       return;
     }
     const spentCamp: Campaign = structuredClone(campSnapshot);
     spentCamp.player.inspiration = Math.max(0, currentInsp - 1);
     activeCampaignRef.current = spentCamp;
     setLastArenaTurnSnapshot(null);
-    pushToast('inspiration', '★ Inspiração Heroica gasta — rerrolando rodada na Arena!');
+    pushToast(
+      'inspiration',
+      tr(
+        '★ Inspiração Heroica gasta — rerrolando rodada na Arena!',
+        '★ Heroic Inspiration spent — rerolling Arena round!',
+        '★ Inspiration héroïque dépensée — relance du tour dans l’Arène !',
+      ),
+    );
     handleExecuteInstantClashTurn(payload, vfx, true);
   };
 
@@ -6068,6 +6509,7 @@ export function App() {
         clash: beforeClash,
         actionText: payload.label,
         clashAction: payload,
+        lang: settings.language,
       });
       const diceRoll = resolution.diceRoll
         ? { ...resolution.diceRoll, rerolledWithInspiration: isInspirationReroll }
@@ -6078,6 +6520,7 @@ export function App() {
         resolution as unknown as ClashRoundResolution,
         vfx,
         diceRoll,
+        settings.language,
       );
 
       const nextTension = Math.max(
@@ -6095,7 +6538,7 @@ export function App() {
           inspirationGain: diceRoll?.outcome === 'critical_success' ? 1 : 0,
         },
         camp.turnCount,
-        { ruleset: camp.ruleset, difficulty: camp.difficulty },
+        { ruleset: camp.ruleset, difficulty: camp.difficulty, lang: settings.language },
       );
 
       let nextCodex = camp.codex;
@@ -6119,7 +6562,7 @@ export function App() {
                 typeof nextAff === 'number'
                   ? deriveRelationshipFromAffinity(nextAff)
                   : n.relationship,
-              injuryNote: u?.downed ? 'Ferido no confronto recente' : n.injuryNote,
+              injuryNote: u?.downed ? tr('Ferido no confronto recente', 'Wounded in recent clash', 'Blessé lors du dernier affrontement') : n.injuryNote,
               sacrificeShieldUsed: usedSacrifice ? true : n.sacrificeShieldUsed,
             };
             return {
@@ -6131,7 +6574,7 @@ export function App() {
         if (resolution.sacrificeGuardianUsedId) {
           const guardian = nextCodex.npcs.find((n) => n.id === resolution.sacrificeGuardianUsedId);
           if (guardian) {
-            pushToast('bond', `${guardian.name} ativou o Escudo de Sacrificio (R5) e salvou voce!`);
+            pushToast('bond', tr(`${guardian.name} ativou o Escudo de Sacrificio (R5) e salvou voce!`, `${guardian.name} activated Sacrifice Shield (R5) and saved you!`, `${guardian.name} a activé Bouclier sacrificiel (R5) et vous a sauvé !`));
           }
         }
       }
@@ -6145,7 +6588,11 @@ export function App() {
         for (const u of allyXp.leveledUp) {
           pushToast(
             'level',
-            `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+            tr(
+              `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+              `✨ ${u.name} reached Level ${u.newLevel}! (+${u.hpGain} HP${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+              `✨ ${u.name} passe Niveau ${u.newLevel} ! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+            ),
           );
         }
       }
@@ -6219,6 +6666,7 @@ export function App() {
       beforeClash,
       payload,
       baseAttr,
+      settings.language,
     );
     const partyHelper = findPartyAdvantage(
       clashHints.attribute,
@@ -6249,6 +6697,7 @@ export function App() {
             opposedLabel: clashHints.opposedLabel,
             dcOverride: clashHints.dcOverride,
             weatherType: camp.worldClock?.weatherType,
+            lang: settings.language,
           },
         )
       : undefined;
@@ -6259,6 +6708,7 @@ export function App() {
       actionText: payload.label,
       clashAction: payload,
       diceRoll,
+      lang: settings.language,
     });
 
     const beats = extractClashChoreographyBeats(
@@ -6266,6 +6716,7 @@ export function App() {
       resolution,
       vfx,
       diceRoll,
+      settings.language,
     );
 
     // Apply player vigor, tension & XP immediately so arena bars slide smoothly
@@ -6300,7 +6751,7 @@ export function App() {
         inspirationGain: diceRoll?.outcome === 'critical_success' ? 1 : 0,
       },
       camp.turnCount,
-      { ruleset: camp.ruleset },
+      { ruleset: camp.ruleset, difficulty: camp.difficulty, lang: settings.language },
     );
 
     // Sync party ally vigor + bond affinity
@@ -6326,7 +6777,7 @@ export function App() {
               typeof nextAff === 'number'
                 ? deriveRelationshipFromAffinity(nextAff)
                 : n.relationship,
-            injuryNote: u.downed ? 'Ferido no confronto recente' : n.injuryNote,
+            injuryNote: u.downed ? tr('Ferido no confronto recente', 'Wounded in recent clash', 'Blessé lors du dernier affrontement') : n.injuryNote,
           };
         }),
       };
@@ -6341,7 +6792,11 @@ export function App() {
       for (const u of allyXp.leveledUp) {
         pushToast(
           'level',
-          `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+          tr(
+            `✨ ${u.name} subiu para Nível ${u.newLevel}! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+            `✨ ${u.name} reached Level ${u.newLevel}! (+${u.hpGain} HP${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+            `✨ ${u.name} passe Niveau ${u.newLevel} ! (+${u.hpGain} PV${u.asiGained > 0 ? ` · +${u.asiGained} pts` : ''})`,
+          ),
         );
       }
     }
@@ -6400,13 +6855,13 @@ export function App() {
     if (!camp || !finished || isFinishingClash) return;
 
     setIsFinishingClash(true);
-    const meta = CLASH_ARCHETYPE_META[finished.archetype];
+    const meta = getClashArchetypeText(finished.archetype, settings.language);
     const outcomeWord =
       finished.status === 'victory'
-        ? 'VITÓRIA'
+        ? tr('VITÓRIA', 'VICTORY', 'VICTOIRE')
         : finished.status === 'escaped'
-          ? 'FUGA BEM-SUCEDIDA'
-          : 'REVÉS / DERROTA';
+          ? tr('FUGA BEM-SUCEDIDA', 'SUCCESSFUL ESCAPE', 'FUITE RÉUSSIE')
+          : tr('REVÉS / DERROTA', 'SETBACK / DEFEAT', 'REVERS / DÉFAITE');
 
     const logDigest = finished.roundLog
       .slice(-8)
@@ -6447,16 +6902,28 @@ export function App() {
     setIsFinishingClash(false);
 
     if (clearedCamp.status === 'crisis_vigor') {
-      pushToast('crisis', 'Vigor esgotado na batalha! Resolva a crise de sobrevivência.');
+      pushToast('crisis', tr('Vigor esgotado na batalha! Resolva a crise de sobrevivência.', 'Stamina/HP depleted in battle! Resolve the survival crisis.', 'Vigueur épuisée au combat ! Résolvez la crise de survie.'));
       return;
     }
 
     const summaryAction =
       finished.status === 'escaped'
-        ? `Concluí a fuga em "${finished.title}" (${finished.round} rodadas).`
+        ? tr(
+            `Concluí a fuga em "${finished.title}" (${finished.round} rodadas).`,
+            `I completed the escape in "${finished.title}" (${finished.round} rounds).`,
+            `J’ai réussi la fuite dans « ${finished.title} » (${finished.round} tours).`,
+          )
         : finished.status === 'victory'
-          ? `Venci o confronto "${finished.title}" contra ${finished.enemies.map((e) => e.name).join(', ')} em ${finished.round} rodadas!`
-          : `Sobrevivi ao revés em "${finished.title}" (${finished.round} rodadas).`;
+          ? tr(
+              `Venci o confronto "${finished.title}" contra ${finished.enemies.map((e) => e.name).join(', ')} em ${finished.round} rodadas!`,
+              `I won the clash "${finished.title}" against ${finished.enemies.map((e) => e.name).join(', ')} in ${finished.round} rounds!`,
+              `J’ai remporté l’affrontement « ${finished.title} » contre ${finished.enemies.map((e) => e.name).join(', ')} en ${finished.round} tours !`,
+            )
+          : tr(
+              `Sobrevivi ao revés em "${finished.title}" (${finished.round} rodadas).`,
+              `I survived the setback in "${finished.title}" (${finished.round} rounds).`,
+              `J’ai survécu au revers dans « ${finished.title} » (${finished.round} tours).`,
+            );
 
     const extraNote = [
       `[TACTICAL BATTLE ARENA CONCLUDED — ${outcomeWord}]`,
@@ -6500,7 +6967,7 @@ export function App() {
         setArenaBossArtUrl(res.dataUrl);
       }
     } catch {
-      pushToast('error', 'Não foi possível gerar a arte do inimigo agora.');
+      pushToast('error', tr('Não foi possível gerar a arte do inimigo agora.', 'Could not generate enemy artwork right now.', 'Impossible de générer l’illustration de l’ennemi pour le moment.'));
     } finally {
       setIsGeneratingBossArt(false);
     }
@@ -6509,12 +6976,12 @@ export function App() {
   const handleConvertChaseToCombat = () => {
     const camp = activeCampaignRef.current;
     if (!camp?.activeClash || camp.activeClash.archetype !== 'chase') return;
-    const nextClash = convertChaseToCombat(camp.activeClash, camp);
+    const nextClash = convertChaseToCombat(camp.activeClash, camp, settings.language);
     persistActiveCampaign({
       ...camp,
       activeClash: nextClash,
     });
-    pushToast('crisis', '⚔️ Encurralado! Perseguição convertida em Combate!');
+    pushToast('crisis', tr('⚔️ Encurralado! Perseguição convertida em Combate!', '⚔️ Cornered! Chase converted into Combat!', '⚔️ Acculé ! Poursuite convertie en Combat !'));
   };
 
   const handleRetreatFromClash = () => {
@@ -6527,7 +6994,7 @@ export function App() {
     });
     setSuggestedClash(null);
     setArenaBossArtUrl(null);
-    pushToast('info', `Você recuou de "${endedTitle}" e voltou para a história.`);
+    pushToast('info', tr(`Você recuou de "${endedTitle}" e voltou para a história.`, `You retreated from "${endedTitle}" and returned to the story.`, `Vous avez battu en retraite depuis « ${endedTitle} » et repris l’histoire.`));
   };
 
   const handleMoveItemStorage = (
@@ -6565,10 +7032,10 @@ export function App() {
 
     const destLabel =
       targetStorage === 'base'
-        ? 'Depósito da Base'
+        ? tr('Depósito da Base', 'Base Stash', 'Réserve de la Base')
         : targetStorage === 'vehicle'
-          ? 'Porta-Malas'
-          : 'Mochila';
+          ? tr('Porta-Malas', 'Trunk / Cargo', 'Coffre / Soute')
+          : tr('Mochila', 'Backpack', 'Sac à dos');
     pushToast('base', `${target.name} → ${destLabel}`);
   };
 
@@ -6595,14 +7062,14 @@ export function App() {
 
     for (const item of camp.player.inventory) {
       if (!item.equipped && isVehicleLikeItem(item.name)) {
-        const exists = vehicles.some(
-          (v) => v.name.toLowerCase() === item.name.toLowerCase(),
+        const exists = vehicles.some((v) =>
+          vehiclesMatchName(v.name, item.name),
         );
         if (!exists) {
           vehicles.push({
             id: `veh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             name: item.name,
-            kind: 'Veículo / Frota',
+            kind: tr('Veículo / Frota', 'Vehicle / Fleet', 'Véhicule / Flotte'),
             fuel: 80,
             condition: 100,
             note: item.note,
@@ -6637,7 +7104,7 @@ export function App() {
     }
 
     if (movedToBase === 0 && vehiclesPromoted === 0) {
-      pushToast('info', 'Sua mochila já está bem organizada!');
+      pushToast('info', tr('Sua mochila já está bem organizada!', 'Your backpack is already well organized!', 'Votre sac à dos est déjà bien organisé !'));
       return;
     }
 
@@ -6655,9 +7122,9 @@ export function App() {
     });
 
     const parts: string[] = [];
-    if (movedToBase > 0) parts.push(`${movedToBase} item(ns) → Base`);
-    if (vehiclesPromoted > 0) parts.push(`${vehiclesPromoted} veículo(s) → Garagem`);
-    pushToast('base', `Auto-organizado: ${parts.join(' · ')}`);
+    if (movedToBase > 0) parts.push(`${movedToBase} ${tr('item(ns) → Base', 'item(s) → Base', 'objet(s) → Base')}`);
+    if (vehiclesPromoted > 0) parts.push(`${vehiclesPromoted} ${tr('veículo(s) → Garagem', 'vehicle(s) → Garage', 'véhicule(s) → Garage')}`);
+    pushToast('base', `${tr('Auto-organizado:', 'Auto-organized:', 'Organisation auto :')} ${parts.join(' · ')}`);
   };
 
   const handleAdjustSupply = (supply: SupplyType, delta: number) => {
@@ -6693,7 +7160,7 @@ export function App() {
         defaultBaseSuppliesForTheme(camp.world.primaryTheme)),
     };
     if ((supplies.fuel ?? 0) <= 0) {
-      pushToast('error', 'Sem combustível disponível no estoque da base.');
+      pushToast('error', tr('Sem combustível disponível no estoque da base.', 'No fuel available in base supplies.', 'Aucun carburant disponible dans la réserve de la base.'));
       return;
     }
     const target = (camp.stronghold.vehicles ?? []).find(
@@ -6713,14 +7180,82 @@ export function App() {
         vehicles: nextVehicles,
       },
     });
-    pushToast('base', `${target.name} abastecido (+25% tanque)`);
+    pushToast('base', `${target.name} ${tr('abastecido (+25% tanque)', 'refueled (+25% tank)', 'ravitaillé (+25% réservoir)')}`);
+  };
+
+  const handleUpsertVehicle = (draft: VehicleRecord) => {
+    const camp = activeCampaignRef.current;
+    if (!camp || !draft.name.trim()) return;
+    const stronghold =
+      camp.stronghold ??
+      defaultStrongholdForTheme(
+        camp.world.primaryTheme,
+        camp.currentLocation,
+        camp.language,
+      );
+    const list = stronghold.vehicles ?? [];
+    const normalized: VehicleRecord = {
+      id: draft.id || `veh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: draft.name.trim(),
+      kind: draft.kind.trim() || tr('Veículo / Transporte', 'Vehicle / Transport', 'Véhicule / Transport'),
+      fuel: Math.max(0, Math.min(100, Math.round(draft.fuel))),
+      condition: Math.max(0, Math.min(100, Math.round(draft.condition))),
+      note: draft.note?.trim() || undefined,
+    };
+    const exists = list.some((v) => v.id === normalized.id);
+    const nextVehicles = exists
+      ? list.map((v) => (v.id === normalized.id ? normalized : v))
+      : [...list, normalized];
+
+    persistActiveCampaign({
+      ...camp,
+      stronghold: {
+        ...stronghold,
+        vehicles: nextVehicles,
+      },
+    });
+    pushToast(
+      'base',
+      exists
+        ? `${tr('Veículo atualizado:', 'Vehicle updated:', 'Véhicule mis à jour :')} ${normalized.name}`
+        : `${tr('Veículo adicionado à Garagem:', 'Vehicle added to Garage:', 'Véhicule ajouté au Garage :')} ${normalized.name}`,
+    );
+  };
+
+  const handleRemoveVehicle = (vehicleId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp || !camp.stronghold) return;
+    const target = (camp.stronghold.vehicles ?? []).find((v) => v.id === vehicleId);
+    if (!target) return;
+    const nextVehicles = (camp.stronghold.vehicles ?? []).filter(
+      (v) => v.id !== vehicleId,
+    );
+    const nextOrganization = camp.organization
+      ? {
+          ...camp.organization,
+          operations: camp.organization.operations.map((op) =>
+            op.assignedVehicleId === vehicleId
+              ? { ...op, assignedVehicleId: undefined }
+              : op,
+          ),
+        }
+      : camp.organization;
+    persistActiveCampaign({
+      ...camp,
+      stronghold: {
+        ...camp.stronghold,
+        vehicles: nextVehicles,
+      },
+      organization: nextOrganization,
+    });
+    pushToast('base', `${tr('Veículo removido da Garagem:', 'Vehicle removed from Garage:', 'Véhicule retiré du Garage :')} ${target.name}`);
   };
 
   const handleConfirmRest = async (payload: RestChoicePayload) => {
     const camp = activeCampaignRef.current;
     if (!camp || isBusy || camp.status !== 'active') return;
     if (camp.activeClash?.status === 'active') {
-      pushToast('error', 'Não é possível descansar no meio de um Confronto Tático!');
+      pushToast('error', tr('Não é possível descansar no meio de um Confronto Tático!', 'Cannot rest during a Tactical Clash!', 'Impossible de se reposer au milieu d’un affrontement tactique !'));
       return;
     }
 
@@ -6737,8 +7272,16 @@ export function App() {
       pushToast(
         'error',
         dndMode
-          ? `Modo Honra: você já usou seus ${shortCap} Descansos Curtos de hoje.`
-          : `Você já usou seus ${shortCap} Descansos Curtos de hoje.`,
+          ? tr(
+              `Modo Honra: você já usou seus ${shortCap} Descansos Curtos de hoje.`,
+              `Honor Mode: you have already used your ${shortCap} Short Rests today.`,
+              `Mode Honneur : vous avez déjà utilisé vos ${shortCap} Repos courts aujourd’hui.`,
+            )
+          : tr(
+              `Você já usou seus ${shortCap} Descansos Curtos de hoje.`,
+              `You have already used your ${shortCap} Short Rests today.`,
+              `Vous avez déjà utilisé vos ${shortCap} Repos courts aujourd’hui.`,
+            ),
       );
       return;
     }
@@ -6749,7 +7292,7 @@ export function App() {
 
     const nextClock: WorldClock = isShort
       ? {
-          ...advanceClockByMinutes(currentClock, dndMode ? 60 : 90, { lang: camp.language }),
+          ...advanceClockByMinutes(currentClock, dndMode ? 60 : 90, { lang: settings.language }),
           shortRestsUsedToday:
             shortCap !== null
               ? Math.min(shortCap, (currentClock.shortRestsUsedToday ?? 0) + 1)
@@ -6768,23 +7311,25 @@ export function App() {
           payload.hitDiceToSpend ?? 0,
           camp.difficulty,
           camp.codex.npcs,
+          settings.language,
         );
         nextPlayer = {
           ...sr.nextPlayer,
           tension: Math.max(0, camp.player.tension - tensionDrop),
         };
         restSummaryBadge = [
-          sr.healedHp > 0 ? `+${sr.healedHp} PV` : null,
+          sr.healedHp > 0 ? `+${sr.healedHp} ${tr('PV', 'HP', 'PV')}` : null,
           ...sr.rechargedNotes,
         ]
           .filter(Boolean)
-          .join(' · ') || 'Fôlego renovado (1h)';
+          .join(' · ') || tr('Fôlego renovado (1h)', 'Breath renewed (1h)', 'Souffle repris (1h)');
       } else {
         const lr = applyDnd2024LongRest(
           camp.player,
           hasMedbay,
           camp.difficulty,
           camp.codex.npcs,
+          settings.language,
         );
         nextPlayer = {
           ...lr.nextPlayer,
@@ -6801,7 +7346,7 @@ export function App() {
         vigor: nextVigor,
         tension: Math.max(0, camp.player.tension - tensionDrop),
       };
-      restSummaryBadge = `+${actualVigorGain} Vigor`;
+      restSummaryBadge = `+${actualVigorGain} ${tr('Vigor', 'Stamina', 'Vigueur')}`;
     }
 
     if (payload.focus === 'train' && payload.skillName?.trim()) {
@@ -6821,6 +7366,8 @@ export function App() {
             camp.stronghold?.upgrades.some((u) => u.id === 'training'),
           ),
           ruleset: camp.ruleset,
+          difficulty: camp.difficulty,
+          lang: settings.language,
         },
       );
       nextPlayer = trained.nextPlayer;
@@ -6852,6 +7399,7 @@ export function App() {
           nextCodex.factions,
           nextClock.day,
           camp.turnCount,
+          settings.language,
         );
         nextOrg = upkeep.nextOrg;
         nextCodex = { ...nextCodex, npcs: upkeep.nextNpcs };
@@ -6890,28 +7438,28 @@ export function App() {
                 wantsCampTalk: false,
                 lastCampTalkTurn: camp.turnCount,
                 bondMemories: [
-                  { turn: camp.turnCount, text: 'Treinou em dupla no acampamento (+120 XP, +5 afinidade).', approved: true },
+                  { turn: camp.turnCount, text: tr('Treinou em dupla no acampamento (+120 XP, +5 afinidade).', 'Sparred together in camp (+120 XP, +5 affinity).', 'Entraînement en duo au camp (+120 XP, +5 affinité).'), approved: true },
                   ...(n.bondMemories ?? []),
                 ].slice(0, 15),
               };
               return { ...draft, bondRank: computeBondRank(draft) };
             }),
           };
-          campBondNote = `${targetNpc.name}: Treino (+120 XP, +5 afin.)`;
+          campBondNote = `${targetNpc.name}: ${tr('Treino (+120 XP, +5 afin.)', 'Sparring (+120 XP, +5 aff.)', 'Entraînement (+120 XP, +5 aff.)')}`;
         } else {
-          const arc = resolveCompanionPersonalArc(targetNpc, camp.world.primaryTheme);
+          const arc = resolveCompanionPersonalArc(targetNpc, camp.world.primaryTheme, settings.language);
           let affGain = bKind === 'resolve_tension' ? 10 : bKind === 'romance_advance' ? 8 : bKind === 'loyalty_request' ? 5 : 6;
           let nextArc = { ...arc };
           let nextRom = targetNpc.romanceStatus;
-          let memText = `Conversa na pausa sobre ${arc.secretHint}`;
+          let memText = `${tr('Conversa na pausa sobre', 'Rest talk about', 'Discussion pendant la pause sur')} ${arc.secretHint}`;
           if (bKind === 'campfire_talk' && nextArc.stage === 'locked') {
             nextArc.stage = 'secret_known';
           } else if (bKind === 'resolve_tension') {
-            memText = 'Conversa franca que dissolveu tensões antigas (+10 afinidade).';
+            memText = tr('Conversa franca que dissolveu tensões antigas (+10 afinidade).', 'Candid talk that eased old tensions (+10 affinity).', 'Discussion franche qui a apaisé d’anciennes tensions (+10 affinité).');
           } else if (bKind === 'loyalty_request') {
             if (nextArc.stage === 'locked' || nextArc.stage === 'secret_known') {
               const qId = nextArc.questId ?? `quest_bond_${targetNpc.id}_${Date.now().toString(36)}`;
-              const qTitle = nextArc.questTitle ?? `Lealdade (${targetNpc.name}): ${nextArc.title}`;
+              const qTitle = nextArc.questTitle ?? `${tr('Lealdade', 'Loyalty', 'Loyauté')} (${targetNpc.name}): ${nextArc.title}`;
               nextArc = { ...nextArc, stage: 'quest_active', questId: qId, questTitle: qTitle };
               if (!nextPlayer.quests.some((q) => q.id === qId || q.title === qTitle)) {
                 nextPlayer = {
@@ -6920,7 +7468,7 @@ export function App() {
                     {
                       id: qId,
                       title: qTitle,
-                      description: `${nextArc.secretHint} Ajude ${targetNpc.name} a resolver esta questão pessoal.`,
+                      description: `${nextArc.secretHint} ${tr(`Ajude ${targetNpc.name} a resolver esta questão pessoal.`, `Help ${targetNpc.name} resolve this personal matter.`, `Aidez ${targetNpc.name} à résoudre cette affaire personnelle.`)}`,
                       status: 'active',
                     },
                     ...nextPlayer.quests,
@@ -6928,7 +7476,11 @@ export function App() {
                 };
               }
             }
-            memText = `Compromisso com a Missão de Lealdade "${nextArc.title}".`;
+            memText = tr(
+              `Compromisso com a Missão de Lealdade "${nextArc.title}".`,
+              `Committed to Loyalty Quest "${nextArc.title}".`,
+              `Engagement envers la quête de loyauté « ${nextArc.title} ».`,
+            );
           } else if (bKind === 'romance_advance') {
             const curRom = inferEffectiveRomanceStatus(targetNpc);
             nextRom =
@@ -6937,7 +7489,7 @@ export function App() {
                 : curRom === 'flirt'
                   ? 'dating'
                   : curRom;
-            memText = `Momento romântico compartilhado (${ROMANCE_STATUS_META[nextRom].label}).`;
+            memText = `${tr('Momento romântico compartilhado', 'Shared romantic moment', 'Moment romantique partagé')} (${getRomanceText(nextRom, settings.language).label}).`;
           }
           nextCodex = {
             ...nextCodex,
@@ -6964,7 +7516,7 @@ export function App() {
               return { ...draft, bondRank: computeBondRank(draft) };
             }),
           };
-          campBondNote = `${targetNpc.name}: ${CAMP_INTERACTION_META[bKind].short} (+${affGain} afin.)`;
+          campBondNote = `${targetNpc.name}: ${getCampInteractionText(bKind, settings.language).short} (+${affGain} ${tr('afin.', 'aff.', 'aff.')})`;
         }
         if (campBondNote) {
           restSummaryBadge = `${restSummaryBadge} · ${campBondNote}`;
@@ -6981,10 +7533,13 @@ export function App() {
       stronghold: nextStronghold,
     };
 
-    const timeLabel = `Dia ${nextClock.day} · ${formatClockTime(nextClock.hour, nextClock.minute)}`;
+    const restLabel = isShort
+      ? tr('Descanso Curto', 'Short Rest', 'Repos court')
+      : tr('Descanso Longo', 'Long Rest', 'Repos long');
+    const timeLabel = `${tr('Dia', 'Day', 'Jour')} ${nextClock.day} · ${formatClockTime(nextClock.hour, nextClock.minute)}`;
     pushToast(
       'time',
-      `${isShort ? 'Descanso Curto' : 'Descanso Longo'} (${timeLabel}) · ${restSummaryBadge}`,
+      `${restLabel} (${timeLabel}) · ${restSummaryBadge}`,
     );
 
     if (!payload.narrateScene) {
@@ -6992,7 +7547,7 @@ export function App() {
         id: `entry_rest_silent_${Date.now()}`,
         role: 'system',
         turn: camp.turnCount,
-        text: `${isShort ? 'Descanso Curto' : 'Descanso Longo'} em ${camp.currentLocation} → ${timeLabel} (${restSummaryBadge}).`,
+        text: `${restLabel} ${tr('em', 'at', 'à')} ${camp.currentLocation} → ${timeLabel} (${restSummaryBadge}).`,
         timestamp: Date.now(),
       };
       persistActiveCampaign({
@@ -7004,15 +7559,43 @@ export function App() {
 
     const focusActionMap = {
       quiet: isShort
-        ? `Fazer uma breve pausa para recuperar o fôlego em ${camp.currentLocation}`
-        : `Descansar até o amanhecer do Dia ${nextClock.day} em ${camp.currentLocation}`,
+        ? tr(
+            `Fazer uma breve pausa para recuperar o fôlego em ${camp.currentLocation}`,
+            `Take a brief break to catch my breath in ${camp.currentLocation}`,
+            `Faire une courte pause pour reprendre mon souffle à ${camp.currentLocation}`,
+          )
+        : tr(
+            `Descansar até o amanhecer do Dia ${nextClock.day} em ${camp.currentLocation}`,
+            `Rest until dawn of Day ${nextClock.day} in ${camp.currentLocation}`,
+            `Me reposer jusqu’à l’aube du Jour ${nextClock.day} à ${camp.currentLocation}`,
+          ),
       companion: payload.companionName
-        ? `Aproveitar a pausa para conversar com ${payload.companionName}`
-        : `Aproveitar a pausa para conversar com o grupo`,
+        ? tr(
+            `Aproveitar a pausa para conversar com ${payload.companionName}`,
+            `Use the break to talk with ${payload.companionName}`,
+            `Profiter de la pause pour discuter avec ${payload.companionName}`,
+          )
+        : tr(
+            'Aproveitar a pausa para conversar com o grupo',
+            'Use the break to talk with the party',
+            'Profiter de la pause pour discuter avec le groupe',
+          ),
       train: payload.skillName
-        ? `Usar a pausa para treinar ${payload.skillName}`
-        : `Usar a pausa para treinar minhas habilidades`,
-      refuge: `Usar a pausa para organizar suprimentos e verificar a segurança em ${camp.currentLocation}`,
+        ? tr(
+            `Usar a pausa para treinar ${payload.skillName}`,
+            `Use the break to train ${payload.skillName}`,
+            `Profiter de la pause pour entraîner ${payload.skillName}`,
+          )
+        : tr(
+            'Usar a pausa para treinar minhas habilidades',
+            'Use the break to train my skills',
+            'Profiter de la pause pour entraîner mes compétences',
+          ),
+      refuge: tr(
+        `Usar a pausa para organizar suprimentos e verificar a segurança em ${camp.currentLocation}`,
+        `Use the break to organize supplies and check security in ${camp.currentLocation}`,
+        `Profiter de la pause pour organiser les provisions et vérifier la sécurité à ${camp.currentLocation}`,
+      ),
     };
 
     const visibleRestAction = payload.customNote
@@ -7092,12 +7675,12 @@ export function App() {
         setSpeakingEntryId(entryId);
         window.speechSynthesis.speak(utter);
       } else {
-        pushToast('error', 'Narração em voz indisponível neste navegador.');
+        pushToast('error', tr('Narração em voz indisponível neste navegador.', 'Voice narration unavailable in this browser.', 'Narration vocale indisponible dans ce navigateur.'));
       }
     } catch (err) {
       pushToast(
         'error',
-        err instanceof Error ? err.message : 'Falha ao gerar narração em voz.',
+        err instanceof Error ? err.message : tr('Falha ao gerar narração em voz.', 'Failed to generate voice narration.', 'Échec de la génération de narration vocale.'),
       );
       setSpeakingEntryId(null);
     } finally {
@@ -7107,10 +7690,10 @@ export function App() {
 
   const handleTravelFromMap = (loc: LocationRecord) => {
     if (activeCampaignRef.current?.activeClash?.status === 'active') {
-      pushToast('error', 'Encerre ou recue do Confronto Tático antes de viajar pelo Atlas!');
+      pushToast('error', tr('Encerre ou recue do Confronto Tático antes de viajar pelo Atlas!', 'End or retreat from the Tactical Clash before traveling on the Atlas!', 'Terminez ou fuyez l’affrontement tactique avant de voyager sur l’Atlas !'));
       return;
     }
-    void handleSendAction(`Viajar até ${loc.name}`, 'investigate', 'safe', false, false, 'wis');
+    void handleSendAction(tr(`Viajar até ${loc.name}`, `Travel to ${loc.name}`, `Voyager vers ${loc.name}`), 'investigate', 'safe', false, false, 'wis');
   };
 
   const handleCreateSaveSlot = async (slotName: string) => {
@@ -7118,7 +7701,7 @@ export function App() {
     if (!camp) return;
     const updatedSlots = await createSaveSlotAsync(camp, slotName);
     setSaveSlots(updatedSlots);
-    pushToast('save', `Ponto salvo: ${slotName}`);
+    pushToast('save', `${tr('Ponto salvo:', 'Checkpoint saved:', 'Point sauvegardé :')} ${slotName}`);
   };
 
   const handleLoadSaveSlot = (slot: SaveSlot) => {
@@ -7132,14 +7715,14 @@ export function App() {
     setSavesOpen(false);
     setPulseSecondsLeft(settings.livingWorldSeconds);
     setPulsePaused(false);
-    pushToast('save', `Save carregado: ${slot.name} (memória do mundo restaurada)`);
+    pushToast('save', `${tr('Save carregado:', 'Save loaded:', 'Sauvegarde chargée :')} ${slot.name} ${tr('(memória do mundo restaurada)', '(world memory restored)', '(mémoire du monde restaurée)')}`);
   };
 
   const handleDeleteSaveSlot = async (slotId: string) => {
     const camp = activeCampaignRef.current;
     const updatedSlots = await deleteSaveSlotAsync(slotId, camp?.id);
     setSaveSlots(updatedSlots);
-    pushToast('info', 'Ponto salvo removido.');
+    pushToast('info', tr('Ponto salvo removido.', 'Saved checkpoint removed.', 'Point sauvegardé supprimé.'));
   };
 
   const handleTypingActivity = useCallback(() => {
@@ -7169,13 +7752,13 @@ export function App() {
       },
     });
     const labelMap: Record<DifficultyId, string> = {
-      easy: 'Fácil (Explorador)',
+      easy: tr('Fácil (Explorador)', 'Easy (Explorer)', 'Facile (Explorateur)'),
       normal: 'Normal',
-      hard: 'Difícil (+15% XP)',
-      insane: 'Insano (+25% XP)',
-      'good-luck': 'Boa Sorte · Modo Honra (+40% XP)',
+      hard: tr('Difícil (+15% XP)', 'Hard (+15% XP)', 'Difficile (+15% XP)'),
+      insane: tr('Insano (+25% XP)', 'Insane (+25% XP)', 'Insensé (+25% XP)'),
+      'good-luck': tr('Boa Sorte · Modo Honra (+40% XP)', 'Good Luck · Honor Mode (+40% XP)', 'Bonne Chance · Mode Honneur (+40% XP)'),
     };
-    pushToast('info', `Dificuldade alterada para: ${labelMap[difficulty] ?? difficulty}`);
+    pushToast('info', `${tr('Dificuldade alterada para:', 'Difficulty changed to:', 'Difficulté passée à :')} ${labelMap[difficulty] ?? difficulty}`);
   };
 
   const handleImportCampaign = (rawJson: string) => {
@@ -7183,10 +7766,10 @@ export function App() {
       const imported = parseImportedCampaign(rawJson);
       void saveCampaignAsync(imported).then((updated) => {
         setCampaigns(updated);
-        pushToast('save', `Crônica importada: ${imported.world.title}`);
+        pushToast('save', `${tr('Crônica importada:', 'Chronicle imported:', 'Chronique importée :')} ${imported.world.title}`);
       });
     } catch {
-      pushToast('error', 'Arquivo JSON inválido para campanha MYTHOS.');
+      pushToast('error', tr('Arquivo JSON inválido para campanha MYTHOS.', 'Invalid JSON file for a MYTHOS campaign.', 'Fichier JSON invalide pour une campagne MYTHOS.'));
     }
   };
 
@@ -7255,7 +7838,8 @@ export function App() {
     : 1;
 
   return (
-    <div
+    <I18nProvider language={settings.language}>
+      <div
       className={
         view === 'stage'
           ? 'relative flex h-dvh flex-col overflow-hidden'
@@ -7301,6 +7885,7 @@ export function App() {
           })
         }
         onOpenDocs={() => handleOpenDocs()}
+        onChangeLanguage={(language) => updateSettings({ language })}
         onOpenSettings={(tab = 'game') => {
           setSettingsInitialTab(tab);
           setSettingsOpen(true);
@@ -7326,7 +7911,14 @@ export function App() {
           pwa={pwa}
           onOpenIosInstallGuide={() => setIosInstallGuideOpen(true)}
           onInstalledApp={() =>
-            pushToast('save', 'MYTHOS instalado como aplicativo! Leitura offline ativa.')
+            pushToast(
+              'save',
+              tr(
+                'MYTHOS instalado como aplicativo! Leitura offline ativa.',
+                'MYTHOS installed as an app! Offline reading active.',
+                'MYTHOS installé comme application ! Lecture hors ligne active.',
+              ),
+            )
           }
           onSelectPreviewTheme={setPreviewTheme}
           onStartForge={() => setView('forge')}
@@ -7343,7 +7935,7 @@ export function App() {
           onDeleteCampaign={(id) => {
             void deleteCampaignAsync(id).then((updated) => {
               setCampaigns(updated);
-              pushToast('info', 'Crônica removida da estante.');
+              pushToast('info', tr('Crônica removida da estante.', 'Chronicle removed from shelf.', 'Chronique retirée de l’étagère.'));
             });
           }}
           onImportCampaign={handleImportCampaign}
@@ -7422,7 +8014,7 @@ export function App() {
           }
           onDismissSuggestedClash={() => setSuggestedClash(null)}
           onOpenOrganization={() => setOrganizationOpen(true)}
-          onOpenCharacterInventory={() => setCharInventoryOpen(true)}
+          onOpenCharacterInventory={() => openCharacterInventory('player')}
           onOpenBaseBlueprint={() => setBaseBlueprintOpen(true)}
           onOpenRelationships={(npcId) => openRelationships(npcId)}
           onOpenRumors={() => setRumorsOpen(true)}
@@ -7433,7 +8025,8 @@ export function App() {
           onOpenRest={() => setRestModalOpen(true)}
           onOpenEditProtagonist={() => setEditProtagonistOpen(true)}
           onOpenLevelUpModal={() => setLevelUpModalOpen(true)}
-          onOpenRespec={() => setRespecModalOpen(true)}
+          onOpenRespec={() => setRespecTarget('player')}
+          onOpenPartyBuild={(npcId) => openCharacterInventory(npcId ?? 'player')}
           onMigrateToDnd52={() => void handleMigrateCampaignToDnd52()}
           onResolvePendingSavingThrow={handleResolvePendingSavingThrow}
           onRollStoryDeathSave={() => void handleRollStoryDeathSave()}
@@ -7515,12 +8108,13 @@ export function App() {
             isBusy={isBusy}
             onClose={() => setRestModalOpen(false)}
             onConfirmRest={(payload) => void handleConfirmRest(payload)}
-            onOpenRespec={() => setRespecModalOpen(true)}
+            onOpenRespec={() => setRespecTarget('player')}
           />
           <CharacterInventoryModal
             open={charInventoryOpen}
             campaign={activeCampaign}
             language={settings.language}
+            initialCharacterId={charInventoryFocusId}
             isGeneratingPortrait={isGeneratingPortrait}
             onClose={() => setCharInventoryOpen(false)}
             onToggleEquipItem={handleToggleEquipItem}
@@ -7528,6 +8122,8 @@ export function App() {
             onAutoOrganizeInventory={handleAutoOrganizeInventory}
             onAdjustSupply={handleAdjustSupply}
             onRefuelVehicle={handleRefuelVehicle}
+            onUpsertVehicle={handleUpsertVehicle}
+            onRemoveVehicle={handleRemoveVehicle}
             onConsumeItemNow={handleConsumeItemNow}
             onUseItemInScene={(item) => setQueuedUseItem(item)}
             onUpsertItem={handleUpsertInventoryItem}
@@ -7536,9 +8132,16 @@ export function App() {
             onSplitItem={handleSplitInventoryItem}
             onUseItemCharge={handleUseItemCharge}
             onEquipItemToNpc={handleEquipItemToNpc}
+            onUnequipItemFromNpc={handleUnequipItemFromNpc}
+            onSpendCompanionAttributePoint={handleSpendCompanionAttributePoint}
+            onAwardCompanionXp={handleAwardManualCompanionXp}
+            onSyncCompanionLevel={handleSyncCompanionLevel}
             onSpendAttributePoint={handleSpendAttributePoint}
             onUpdatePlayerProfile={handleUpdatePlayerProfile}
             onGeneratePortrait={() => void handleGeneratePortrait()}
+            onOpenRespec={() => setRespecTarget('player')}
+            onOpenNpcRespec={(npcId) => setRespecTarget(npcId)}
+            onOpenLevelUpModal={() => setLevelUpModalOpen(true)}
             onOpenBaseBlueprint={() => setBaseBlueprintOpen(true)}
             onOpenWorkbench={() => {
               setLastCraftResult(null);
@@ -7550,6 +8153,7 @@ export function App() {
             campaign={activeCampaign}
             language={settings.language}
             onClose={() => setEditProtagonistOpen(false)}
+            onOpenRespec={() => setRespecTarget('player')}
             onSaveProfile={handleUpdatePlayerProfile}
           />
           <LevelUpModal
@@ -7560,11 +8164,17 @@ export function App() {
             onConfirm={handleConfirmLevelUp}
           />
           <RespecModal
-            open={respecModalOpen}
+            open={respecTarget !== null}
             campaign={activeCampaign}
             language={settings.language}
-            onClose={() => setRespecModalOpen(false)}
+            targetNpc={
+              respecTarget && respecTarget !== 'player'
+                ? activeCampaign.codex.npcs.find((n) => n.id === respecTarget) ?? null
+                : null
+            }
+            onClose={() => setRespecTarget(null)}
             onConfirm={handleConfirmRespec}
+            onConfirmNpc={handleConfirmNpcRespec}
           />
           <BaseBlueprintModal
             open={baseBlueprintOpen}
@@ -7572,7 +8182,7 @@ export function App() {
             language={settings.language}
             onClose={() => setBaseBlueprintOpen(false)}
             onBuildUpgrade={handleBuildStrongholdUpgrade}
-            onOpenInventory={() => setCharInventoryOpen(true)}
+            onOpenInventory={() => openCharacterInventory('player')}
             onOpenWorkbench={() => {
               setLastCraftResult(null);
               setWorkbenchOpen(true);
@@ -7599,6 +8209,8 @@ export function App() {
             onSyncCompanionLevel={handleSyncCompanionLevel}
             onEquipItemToNpc={handleEquipItemToNpc}
             onUnequipItemFromNpc={handleUnequipItemFromNpc}
+            onOpenPartyBuild={(npcId) => openCharacterInventory(npcId)}
+            onOpenNpcRespec={(npcId) => setRespecTarget(npcId)}
           />
           <OrganizationModal
             open={organizationOpen}
@@ -7767,7 +8379,8 @@ export function App() {
           setToasts((prev) => prev.filter((t) => t.id !== id))
         }
       />
-    </div>
+      </div>
+    </I18nProvider>
   );
 }
 

@@ -16,6 +16,7 @@ import {
   STRONGHOLD_UPGRADE_CATALOG,
   SUPPLY_KEYS,
 } from '../engine/rpgSystem';
+import { fmtNumberForLang, pickLang } from '../i18n/pure';
 import type { Campaign, LanguageId } from '../types/game';
 
 interface BaseBlueprintModalProps {
@@ -124,6 +125,7 @@ export function BaseBlueprintModal({
   onOpenInventory,
   onOpenWorkbench,
 }: BaseBlueprintModalProps) {
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [selectedRoomId, setSelectedRoomId] =
     useState<BlueprintRoomId>('depot');
 
@@ -147,7 +149,37 @@ export function BaseBlueprintModal({
   const supplies =
     stronghold?.supplies ??
     defaultBaseSuppliesForTheme(campaign.world.primaryTheme);
-  const supplyMeta = getSupplyMetaForTheme(campaign.world.primaryTheme);
+  const localizedRooms = ROOMS.map((r) => {
+    const labels: Record<BlueprintRoomId, { title: string; subtitle: string }> = {
+      barricade: {
+        title: t('Perímetro & Defesas', 'Perimeter & Defenses', 'Périmètre & Défenses'),
+        subtitle: t('Trancas, barricada e vigília', 'Locks, barricades & watch', 'Verrous, barricades & veille'),
+      },
+      depot: {
+        title: t('Depósito & Suprimentos', 'Depot & Supplies', 'Dépôt & Ravitaillement'),
+        subtitle: t('Estoque da base & recursos', 'Base storage & supplies', 'Stock de la base & ressources'),
+      },
+      medbay: {
+        title: t('Enfermaria', 'Medbay', 'Infirmerie'),
+        subtitle: t('Recuperação & kits médicos', 'Recovery & medkits', 'Récupération & kits médicaux'),
+      },
+      training: {
+        title: t('Estação de Treino', 'Training Station', 'Salle d’entraînement'),
+        subtitle: t('+25% progresso em skills', '+25% skill progression', '+25 % progression compétences'),
+      },
+      workshop: {
+        title: t('Oficina & Arsenal', 'Workshop & Armory', 'Atelier & Arsenal'),
+        subtitle: t('Crafting & manutenção', 'Crafting & maintenance', 'Fabrication & entretien'),
+      },
+      garage: {
+        title: t('Garagem / Frota', 'Garage / Fleet', 'Garage / Flotte'),
+        subtitle: t('Veículos & combustível', 'Vehicles & fuel', 'Véhicules & carburant'),
+      },
+    };
+    return { ...r, ...labels[r.id] };
+  });
+
+  const supplyMeta = getSupplyMetaForTheme(campaign.world.primaryTheme, language);
   const totalSupplyUnits = SUPPLY_KEYS.reduce(
     (sum, k) => sum + (supplies[k] ?? 0),
     0,
@@ -160,7 +192,7 @@ export function BaseBlueprintModal({
   };
 
   const selectedRoom =
-    ROOMS.find((r) => r.id === selectedRoomId) ?? ROOMS[1];
+    localizedRooms.find((r) => r.id === selectedRoomId) ?? localizedRooms[1];
   const selectedBlueprint = selectedRoom.upgradeId
     ? STRONGHOLD_UPGRADE_CATALOG.find((u) => u.id === selectedRoom.upgradeId)
     : undefined;
@@ -174,7 +206,7 @@ export function BaseBlueprintModal({
       className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
       onClick={onClose}
       role="dialog"
-      aria-label="Planta Visual do Refúgio"
+      aria-label={t('Planta Visual do Refúgio', 'Visual Stronghold Blueprint', 'Plan visuel du refuge')}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -188,14 +220,14 @@ export function BaseBlueprintModal({
             </span>
             <div>
               <h2 className="font-display text-base font-semibold tracking-wide text-[var(--text-primary)]">
-                Planta do Refúgio · {stronghold?.name || 'Base'}
+                {t('Planta do Refúgio', 'Stronghold Blueprint', 'Plan du refuge')} · {stronghold?.name || t('Base', 'Base', 'Base')}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {stronghold?.location || campaign.currentLocation} · Defesa{' '}
+                {stronghold?.location || campaign.currentLocation} · {t('Defesa', 'Defense', 'Défense')}{' '}
                 <strong className="text-[var(--success)]">
                   {stronghold?.defense ?? 20}
                 </strong>{' '}
-                · {builtIds.size}/{STRONGHOLD_UPGRADE_CATALOG.length} módulos ativos
+                · {builtIds.size}/{STRONGHOLD_UPGRADE_CATALOG.length} {t('módulos ativos', 'active modules', 'modules actifs')}
               </p>
             </div>
           </div>
@@ -211,13 +243,13 @@ export function BaseBlueprintModal({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb923c]/45 bg-[#fb923c]/12 px-3 py-1.5 text-xs font-semibold text-[#fb923c] transition hover:bg-[#fb923c]/20"
               >
                 <Hammer className="h-3.5 w-3.5" />
-                <span>Abrir Bancada</span>
+                <span>{t('Abrir Bancada', 'Open Workbench', 'Ouvrir l’établi')}</span>
               </button>
             ) : null}
             <span className="font-mono-tech inline-flex items-center gap-1 rounded-xl border border-[#fbbf24]/40 bg-[#fbbf24]/10 px-2.5 py-1 text-xs font-semibold text-[#fbbf24]">
               <Coins className="h-3.5 w-3.5" />
-              {(player.currency?.amount ?? 0).toLocaleString('pt-BR')}{' '}
-              {player.currency?.label ?? 'Ouro'}
+              {fmtNumberForLang(player.currency?.amount ?? 0, language)}{' '}
+              {player.currency?.label ?? t('Ouro', 'Gold', 'Or')}
             </span>
             <button
               type="button"
@@ -235,7 +267,7 @@ export function BaseBlueprintModal({
             viewBox="0 0 800 428"
             className="h-[320px] w-full sm:h-[390px]"
             role="img"
-            aria-label="Planta interativa dos setores do refúgio"
+            aria-label={t('Planta interativa dos setores do refúgio', 'Interactive stronghold sectors blueprint', 'Plan interactif des secteurs du refuge')}
           >
             <defs>
               <pattern
@@ -295,19 +327,19 @@ export function BaseBlueprintModal({
             ))}
 
             {/* 6 Interactive Rooms */}
-            {ROOMS.map((room) => {
+            {localizedRooms.map((room) => {
               const active = isRoomActive(room);
               const selected = selectedRoom.id === room.id;
               const statusText =
                 room.id === 'depot'
-                  ? `${baseItems.length} itens · ${totalSupplyUnits} supr.`
+                  ? `${baseItems.length} ${t('itens', 'items', 'objets')} · ${totalSupplyUnits} ${t('supr.', 'supp.', 'rav.')}`
                   : room.id === 'garage'
                     ? vehicles.length > 0
-                      ? `${vehicles.length} veículo(s)`
-                      : 'Vazia'
+                      ? `${vehicles.length} ${t('veículo(s)', 'vehicle(s)', 'véhicule(s)')}`
+                      : t('Vazia', 'Empty', 'Vide')
                     : active
-                      ? 'ATIVO ✓'
-                      : 'NÃO INSTALADO';
+                      ? t('ATIVO ✓', 'ACTIVE ✓', 'ACTIF ✓')
+                      : t('NÃO INSTALADO', 'NOT INSTALLED', 'NON INSTALLÉ');
 
               return (
                 <g
@@ -407,11 +439,11 @@ export function BaseBlueprintModal({
               {selectedActive ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">
                   <CheckCircle2 className="h-3 w-3" />
-                  Operacional
+                  {t('Operacional', 'Operational', 'Opérationnel')}
                 </span>
               ) : (
                 <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-                  Disponível para instalar
+                  {t('Disponível para instalar', 'Available to install', 'Disponible à installer')}
                 </span>
               )}
             </div>
@@ -434,9 +466,13 @@ export function BaseBlueprintModal({
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
                 {vehicles.length > 0
                   ? vehicles
-                      .map((v) => `${v.name} (Tanque ${v.fuel}% · Estado ${v.condition}%)`)
+                      .map((v) => `${v.name} (${t('Tanque', 'Fuel', 'Carburant')} ${v.fuel}% · ${t('Estado', 'Condition', 'État')} ${v.condition}%)`)
                       .join(' · ')
-                  : 'Nenhum veículo estacionado. Use Auto-Organizar no Inventário para mover carros/montarias para cá.'}
+                  : t(
+                      'Nenhum veículo estacionado. Use Auto-Organizar no Inventário para mover carros/montarias para cá.',
+                      'No vehicles parked. Use Auto-Sort in Inventory to move vehicles/mounts here.',
+                      'Aucun véhicule garé. Utilisez le tri automatique dans l’inventaire pour les déplacer ici.',
+                    )}
               </p>
             ) : selectedBlueprint ? (
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -459,7 +495,7 @@ export function BaseBlueprintModal({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#111] shadow transition hover:brightness-110"
               >
                 <Shield className="h-3.5 w-3.5" />
-                <span>Gerenciar Estoque & Frota</span>
+                <span>{t('Gerenciar Estoque & Frota', 'Manage Stock & Fleet', 'Gérer Stock & Flotte')}</span>
               </button>
             ) : selectedBlueprint && !selectedActive && !isEnded ? (
               <button
@@ -470,8 +506,8 @@ export function BaseBlueprintModal({
               >
                 <Hammer className="h-3.5 w-3.5" />
                 <span>
-                  Construir ({selectedBlueprint.cost}{' '}
-                  {player.currency?.label ?? 'Ouro'})
+                  {t('Construir', 'Build', 'Construire')} ({selectedBlueprint.cost}{' '}
+                  {player.currency?.label ?? t('Ouro', 'Gold', 'Or')})
                 </span>
               </button>
             ) : null}

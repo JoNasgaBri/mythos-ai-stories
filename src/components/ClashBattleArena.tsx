@@ -28,9 +28,17 @@ import { createPortal } from 'react-dom';
 import {
   BATTLE_STAGE_PRESET_LIST,
   BATTLE_STAGE_PRESETS,
+  getLocalizedBattleStagePreset,
   resolveStageAtmosphere,
 } from '../data/battleStagePresets';
 import { DND_CONDITIONS, DND_SPELLS } from '../data/dnd52Catalog';
+import { useI18n } from '../i18n';
+import {
+  getAllyDirectiveText,
+  getClashArchetypeText,
+  getConditionText,
+} from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import { clashAudio } from '../engine/clashAudio';
 import {
   ALLY_DIRECTIVE_META,
@@ -56,11 +64,13 @@ import type {
   ClashZone,
   DiceRollResult,
   InventoryItem,
+  LanguageId,
   TacticalClashState,
   WorldThemeId,
 } from '../types/game';
 import { BattleStageBackdrop } from './BattleStageBackdrop';
 import {
+  getLocalizedHeroSpriteOption,
   HERO_SPRITE_OPTIONS,
   PixelBustAvatar,
   PixelEnemySprite,
@@ -114,10 +124,28 @@ function zoneToEnemyCol(zone: ClashZone): 0 | 1 | 2 {
   return 1; // Centro
 }
 
-function heroZoneLabel(zone: ClashZone): string {
-  if (zone === 'close') return 'Vanguarda';
-  if (zone === 'far') return 'Retaguarda';
-  return 'Centro';
+function heroZoneLabel(zone: ClashZone, lang: LanguageId): string {
+  if (zone === 'close') return pickLang(lang, 'Vanguarda', 'Vanguard', 'Avant-garde');
+  if (zone === 'far') return pickLang(lang, 'Retaguarda', 'Rearguard', 'Arrière-garde');
+  return pickLang(lang, 'Centro', 'Center', 'Centre');
+}
+
+function getClassResourceLabel(id: string, fallbackName: string, lang: LanguageId): string {
+  if (lang === 'pt-BR') return fallbackName;
+  const map: Record<string, { en: string; fr: string }> = {
+    second_wind: { en: 'Second Wind', fr: 'Second Souffle' },
+    action_surge: { en: 'Action Surge', fr: 'Sursaut d’Activité' },
+    rage: { en: 'Rage', fr: 'Rage' },
+    lay_on_hands: { en: 'Lay on Hands (HP)', fr: 'Imposition des Mains (PV)' },
+    channel_divinity: { en: 'Channel Divinity', fr: 'Conduit Divin' },
+    bardic_inspiration: { en: 'Bardic Inspiration', fr: 'Inspiration Bardique' },
+    focus_points: { en: 'Focus Points (Ki)', fr: 'Points de Concentration (Ki)' },
+    wild_shape: { en: 'Wild Shape', fr: 'Forme Sauvage' },
+    sorcery_points: { en: 'Sorcery Points', fr: 'Points de Sorcellerie' },
+    innate_sorcery: { en: 'Innate Sorcery', fr: 'Sorcellerie Innée' },
+    luck_points: { en: 'Luck Points', fr: 'Points de Chance' },
+  };
+  return map[id]?.[lang] ?? fallbackName;
 }
 
 function allyFormationSlot(
@@ -255,6 +283,9 @@ export function ClashBattleArena({
   onRetreat,
   onFinishToStory,
 }: ClashBattleArenaProps) {
+  const { language } = useI18n();
+  const tr = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
+
   const [menu, setMenu] = useState<MenuScreen>('root');
   const [skillsSubTab, setSkillsSubTab] = useState<'magic' | 'tactics'>('magic');
   const [popover, setPopover] = useState<ActivePopover>('none');
@@ -325,23 +356,32 @@ export function ClashBattleArena({
 
   const activeThemeId: WorldThemeId = stageOverride ?? campaign.world.primaryTheme;
   const stagePreset = BATTLE_STAGE_PRESETS[activeThemeId] ?? BATTLE_STAGE_PRESETS.fantasy;
+  const localizedStagePreset = useMemo(
+    () => getLocalizedBattleStagePreset(stagePreset, language),
+    [stagePreset, language],
+  );
   const stageAtmosphere = useMemo(
     () =>
       resolveStageAtmosphere(
         stagePreset,
         campaign.worldClock?.period,
         campaign.worldClock?.weatherType,
+        language,
       ),
-    [stagePreset, campaign.worldClock?.period, campaign.worldClock?.weatherType],
+    [stagePreset, campaign.worldClock?.period, campaign.worldClock?.weatherType, language],
   );
 
   const autoHeroSpriteId = useMemo(() => resolveHeroSpriteId(campaign), [campaign]);
   const heroSpriteId: HeroSpriteId = heroSpriteOverride ?? autoHeroSpriteId;
 
   const meta = CLASH_ARCHETYPE_META[clash.archetype];
+  const metaText = useMemo(
+    () => getClashArchetypeText(clash.archetype, language),
+    [clash.archetype, language],
+  );
   const playerMoves = useMemo(
-    () => getPlayerClashMoves(campaign, clash),
-    [campaign, clash],
+    () => getPlayerClashMoves(campaign, clash, language),
+    [campaign, clash, language],
   );
   const livingEnemies = useMemo(
     () => clash.enemies.filter((e) => e.hp > 0),
@@ -356,7 +396,7 @@ export function ClashBattleArena({
   const isVictory = clash.status === 'victory' || clash.status === 'escaped';
   const isSolo = clash.allies.filter((a) => !a.downed).length === 0;
   const comboReady = clash.synergy >= 100;
-  const comboLabel = isSolo ? meta.soloSurgeTitle : meta.partyComboTitle;
+  const comboLabel = isSolo ? metaText.soloSurgeTitle : metaText.partyComboTitle;
   const isCorneredChase =
     clash.archetype === 'chase' && (clash.pursuerThreat ?? 0) >= 100;
 
@@ -389,10 +429,12 @@ export function ClashBattleArena({
   const socialArguments = useMemo(() => {
     if (clash.archetype !== 'social') return [];
     const used = new Set(clash.usedArgumentIds ?? []);
+    const evidenceKind = pickLang(language, 'Prova', 'Evidence', 'Preuve');
+    const factKind = pickLang(language, 'Fato', 'Fact', 'Fait');
     const clues = campaign.player.inventory
       .filter((i) => i.category === 'clue' && !used.has(`clue_${i.id}`))
       .slice(0, 3)
-      .map((i) => ({ id: `clue_${i.id}`, label: i.name, kind: 'Prova' }));
+      .map((i) => ({ id: `clue_${i.id}`, label: i.name, kind: evidenceKind }));
     if (clues.length > 0) return clues;
     return campaign.codex.canonFacts
       .filter((f) => !used.has(`fact_${f.id}`))
@@ -400,9 +442,9 @@ export function ClashBattleArena({
       .map((f) => ({
         id: `fact_${f.id}`,
         label: f.text.length > 42 ? `${f.text.slice(0, 40)}…` : f.text,
-        kind: 'Fato',
+        kind: factKind,
       }));
-  }, [clash.archetype, clash.usedArgumentIds, campaign.player.inventory, campaign.codex.canonFacts]);
+  }, [clash.archetype, clash.usedArgumentIds, campaign.player.inventory, campaign.codex.canonFacts, language]);
 
   // Encounter intro slash + SFX once per battle ID
   useEffect(() => {
@@ -482,15 +524,35 @@ export function ClashBattleArena({
         clashAudio.playVictoryFanfare();
         setActiveCaption(
           clash.status === 'escaped'
-            ? `FUGA CONCLUÍDA! Você despistou ${clash.enemies[0]?.name ?? 'os perseguidores'} com maestria.`
-            : `VITÓRIA! ${clash.title} conquistado! Clique em Continuar História para o desfecho épico.`,
+            ? pickLang(
+                language,
+                `FUGA CONCLUÍDA! Você despistou ${clash.enemies[0]?.name ?? 'os perseguidores'} com maestria.`,
+                `ESCAPE COMPLETE! You skillfully shook off ${clash.enemies[0]?.name ?? 'your pursuers'}.`,
+                `FUITE RÉUSSIE ! Vous avez brillamment semé ${clash.enemies[0]?.name ?? 'vos poursuivants'}.`,
+              )
+            : pickLang(
+                language,
+                `VITÓRIA! ${clash.title} conquistado! Clique em Continuar História para o desfecho épico.`,
+                `VICTORY! ${clash.title} conquered! Click Continue Story for the epic finale.`,
+                `VICTOIRE ! ${clash.title} remporté ! Cliquez sur Continuer l’histoire pour le dénouement épique.`,
+              ),
         );
       } else if (clash.status === 'defeat') {
         setActiveSpeakerSide('enemy');
         setActiveCaption(
           clash.archetype === 'social'
-            ? 'Sua compostura cedeu sob pressão. Clique em Continuar História para viver a consequência.'
-            : 'Sua linha defensiva cedeu! Clique em Continuar História para ver o desfecho.',
+            ? pickLang(
+                language,
+                'Sua compostura cedeu sob pressão. Clique em Continuar História para viver a consequência.',
+                'Your composure cracked under pressure. Click Continue Story to face the fallout.',
+                'Votre sang-froid a cédé sous la pression. Cliquez sur Continuer l’histoire pour vivre les conséquences.',
+              )
+            : pickLang(
+                language,
+                'Sua linha defensiva cedeu! Clique em Continuar História para ver o desfecho.',
+                'Your defensive line collapsed! Click Continue Story to see the aftermath.',
+                'Votre ligne défensive a cédé ! Cliquez sur Continuer l’histoire pour voir le dénouement.',
+              ),
         );
       }
     }, cursorMs + 120);
@@ -526,7 +588,13 @@ export function ClashBattleArena({
       text: '+25 HP',
       color: '#4ade80',
     });
-    setActiveCaption(`${campaign.player.name} usou ${item.name} (+25 Vigor · Ação Bônus)!`);
+    setActiveCaption(
+      tr(
+        `${campaign.player.name} usou ${item.name} (+25 Vigor · Ação Bônus)!`,
+        `${campaign.player.name} used ${item.name} (+25 HP · Bonus Action)!`,
+        `${campaign.player.name} a utilisé ${item.name} (+25 Vigueur · Action Bonus) !`,
+      ),
+    );
     window.setTimeout(() => {
       setActiveVfx(null);
       setFloatingPop(null);
@@ -565,11 +633,11 @@ export function ClashBattleArena({
   const heroAcInfo = useMemo(
     () =>
       isDnd
-        ? computeArmorClass(campaign.player, clash.shieldSpellBonusAc ?? 0)
+        ? computeArmorClass(campaign.player, clash.shieldSpellBonusAc ?? 0, language)
         : null,
-    [isDnd, campaign.player, clash.shieldSpellBonusAc],
+    [isDnd, campaign.player, clash.shieldSpellBonusAc, language],
   );
-  const vocab = getThemeVocab(campaign.world.primaryTheme, useClassicDndNames);
+  const vocab = getThemeVocab(campaign.world.primaryTheme, useClassicDndNames, language);
   const heroCantrips = useMemo(
     () => (dnd?.cantripIds ?? []).map((id) => DND_SPELLS[id]).filter(Boolean),
     [dnd?.cantripIds],
@@ -607,10 +675,10 @@ export function ClashBattleArena({
 
   const fightRootLabel =
     clash.archetype === 'social'
-      ? 'ARGUMENTAR'
+      ? tr('ARGUMENTAR', 'ARGUE', 'ARGUMENTER')
       : clash.archetype === 'chase'
-        ? 'MANOBRAR'
-        : 'LUTAR';
+        ? tr('MANOBRAR', 'MANEUVER', 'MANŒUVRER')
+        : tr('LUTAR', 'FIGHT', 'COMBATTRE');
 
   const bossEnemy = clash.enemies.find((e) => e.isBoss) ?? clash.enemies[0];
   const heroCol = zoneToHeroCol(clash.playerZone);
@@ -670,7 +738,7 @@ export function ClashBattleArena({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Arena de Batalha — ${clash.title}`}
+      aria-label={`${tr('Arena de Batalha', 'Battle Arena', 'Arène de Combat')} — ${clash.title}`}
       className={`fixed inset-0 z-[60] flex h-dvh w-screen flex-col overflow-hidden bg-[#070a09] text-[var(--text-primary)] select-none ${
         screenShake ? 'animate-clash-screen-shake' : ''
       }`}
@@ -686,7 +754,7 @@ export function ClashBattleArena({
             className="animate-clash-intro w-full border-y-2 py-4 text-center shadow-[0_0_60px_rgba(0,0,0,0.92)]"
           >
             <p className="font-mono-tech text-[11px] font-bold uppercase tracking-[0.35em] text-black/80">
-              {stagePreset.name} · {meta.label}
+              {localizedStagePreset.name} · {metaText.label}
             </p>
             <h2 className="font-display text-2xl font-black uppercase tracking-wider text-black sm:text-4xl">
               {clash.title}
@@ -773,17 +841,17 @@ export function ClashBattleArena({
         {/* Center Meter: Chase / Siege or World Stage Preset Tag */}
         {clash.archetype === 'chase' ? (
           <div className="flex items-center gap-2 rounded-xl border border-[#38bdf8]/40 bg-black/50 px-2.5 py-1 text-[10px] font-bold">
-            <span className="text-[#38bdf8]">FUGA {clash.chaseProgress ?? 0}%</span>
+            <span className="text-[#38bdf8]">{tr('FUGA', 'ESCAPE', 'FUITE')} {clash.chaseProgress ?? 0}%</span>
             <span className="text-white/30">|</span>
-            <span className="text-[#f87171]">CERCO {clash.pursuerThreat ?? 0}%</span>
+            <span className="text-[#f87171]">{tr('CERCO', 'PURSUIT', 'POURSUITE')} {clash.pursuerThreat ?? 0}%</span>
           </div>
         ) : clash.archetype === 'siege' ? (
           <div className="flex items-center gap-2 rounded-xl border border-[#fb923c]/40 bg-black/50 px-2.5 py-1 text-[10px] font-bold">
             <span className="text-[#fb923c]">
-              ONDA {clash.waveCurrent ?? 1}/{clash.waveTotal ?? 3}
+              {tr('ONDA', 'WAVE', 'VAGUE')} {clash.waveCurrent ?? 1}/{clash.waveTotal ?? 3}
             </span>
             <span className="text-white/30">|</span>
-            <span className="text-white">BARRICADA {clash.barricadeHp ?? 100}%</span>
+            <span className="text-white">{tr('BARRICADA', 'BARRICADE', 'BARRICADE')} {clash.barricadeHp ?? 100}%</span>
           </div>
         ) : (
           <div className="hidden items-center gap-1.5 rounded-full border border-white/12 bg-black/55 px-3 py-1 text-[10px] font-semibold text-white/80 lg:inline-flex">
@@ -791,7 +859,7 @@ export function ClashBattleArena({
               style={{ backgroundColor: stagePreset.accentColor }}
               className="h-2 w-2 rounded-full"
             />
-            <span>{stagePreset.name}</span>
+            <span>{localizedStagePreset.name}</span>
             <span className="text-white/35">·</span>
             <span className="text-white/60">{stageAtmosphere.periodLabel}</span>
           </div>
@@ -806,7 +874,11 @@ export function ClashBattleArena({
               clashAudio.playMenuClick();
               setPopover((p) => (p === 'stage' ? 'none' : 'stage'));
             }}
-            title="Trocar Preset de Cenário HD-2D ou Cena da IA"
+            title={tr(
+              'Trocar Preset de Cenário HD-2D ou Cena da IA',
+              'Switch HD-2D Stage Preset or AI Scene',
+              'Changer de Décor HD-2D ou Scène IA',
+            )}
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
               popover === 'stage'
                 ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--accent)]'
@@ -815,7 +887,7 @@ export function ClashBattleArena({
           >
             <Layers className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">
-              {useAiScene && lastSceneBg ? 'Cena IA' : stagePreset.shortLabel}
+              {useAiScene && lastSceneBg ? tr('Cena IA', 'AI Scene', 'Scène IA') : localizedStagePreset.shortLabel}
             </span>
           </button>
 
@@ -826,7 +898,11 @@ export function ClashBattleArena({
               clashAudio.playMenuClick();
               setPopover((p) => (p === 'sprite' ? 'none' : 'sprite'));
             }}
-            title="Personalizar Sprite Pixel Art do Herói"
+            title={tr(
+              'Personalizar Sprite Pixel Art do Herói',
+              'Customize Hero Pixel Art Sprite',
+              'Personnaliser le Sprite Pixel Art du Héros',
+            )}
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
               popover === 'sprite'
                 ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--accent)]'
@@ -842,7 +918,11 @@ export function ClashBattleArena({
               type="button"
               disabled={isGeneratingBossArt}
               onClick={() => onGenerateBossArt(bossEnemy)}
-              title={`Gerar retrato de diálogo para ${bossEnemy.name}`}
+              title={tr(
+                `Gerar retrato de diálogo para ${bossEnemy.name}`,
+                `Generate dialogue portrait for ${bossEnemy.name}`,
+                `Générer le portrait de dialogue pour ${bossEnemy.name}`,
+              )}
               className="hidden items-center gap-1 rounded-lg border border-white/15 bg-white/8 px-2.5 py-1 text-[10px] font-semibold text-white/85 transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 md:inline-flex"
             >
               {isGeneratingBossArt ? (
@@ -850,14 +930,18 @@ export function ClashBattleArena({
               ) : (
                 <ImagePlus className="h-3 w-3" />
               )}
-              <span>Ilustrar Chefe</span>
+              <span>{tr('Ilustrar Chefe', 'Illustrate Boss', 'Illustrer le Chef')}</span>
             </button>
           ) : null}
 
           <button
             type="button"
             onClick={toggleMute}
-            title={sfxMuted ? 'Ativar sons da batalha' : 'Silenciar sons da batalha'}
+            title={
+              sfxMuted
+                ? tr('Ativar sons da batalha', 'Enable battle SFX', 'Activer les sons de combat')
+                : tr('Silenciar sons da batalha', 'Mute battle SFX', 'Couper les sons de combat')
+            }
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white/80 transition hover:text-white"
           >
             {sfxMuted ? (
@@ -871,11 +955,12 @@ export function ClashBattleArena({
           {popover === 'stage' ? (
             <div className="absolute top-10 right-0 z-50 w-64 rounded-2xl border border-white/20 bg-[#0b0e12]/96 p-3 shadow-2xl backdrop-blur-2xl">
               <p className="text-[10px] font-bold uppercase tracking-wider text-white/60">
-                Preset de Cenário HD-2D
+                {tr('Preset de Cenário HD-2D', 'HD-2D Stage Preset', 'Décor HD-2D')}
               </p>
               <div className="mt-2 grid grid-cols-1 gap-1.5">
                 {BATTLE_STAGE_PRESET_LIST.map((p) => {
                   const selected = !useAiScene && p.id === activeThemeId;
+                  const pText = getLocalizedBattleStagePreset(p, language);
                   return (
                     <button
                       key={p.id}
@@ -897,10 +982,10 @@ export function ClashBattleArena({
                           style={{ backgroundColor: p.accentColor }}
                           className="h-2.5 w-2.5 rounded-full"
                         />
-                        <span>{p.shortLabel}</span>
+                        <span>{pText.shortLabel}</span>
                       </span>
                       <span className="text-[10px] text-white/50">
-                        {p.id === campaign.world.primaryTheme ? 'Mundo' : 'Preset'}
+                        {p.id === campaign.world.primaryTheme ? tr('Mundo', 'World', 'Monde') : tr('Preset', 'Preset', 'Préréglage')}
                       </span>
                     </button>
                   );
@@ -919,7 +1004,7 @@ export function ClashBattleArena({
                         : 'border-white/10 bg-white/5 text-white/75 hover:bg-white/10'
                     }`}
                   >
-                    <span className="font-semibold">Usar Cena IA Atual</span>
+                    <span className="font-semibold">{tr('Usar Cena IA Atual', 'Use Current AI Scene', 'Utiliser Scène IA')}</span>
                     <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
                   </button>
                 ) : null}
@@ -932,7 +1017,7 @@ export function ClashBattleArena({
             <div className="absolute top-10 right-0 z-50 max-h-[68vh] w-[320px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border border-white/20 bg-[#0b0e12]/96 p-3 shadow-2xl backdrop-blur-2xl">
               <div className="flex items-center justify-between">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-white/60">
-                  Sprite HD-2D do Herói (12 Classes)
+                  {tr('Sprite HD-2D do Herói (12 Classes)', 'Hero HD-2D Sprite (12 Classes)', 'Sprite HD-2D du Héros (12 Classes)')}
                 </p>
                 <button
                   type="button"
@@ -949,6 +1034,7 @@ export function ClashBattleArena({
               <div className="mt-2 grid grid-cols-2 gap-1.5">
                 {HERO_SPRITE_OPTIONS.map((opt) => {
                   const selected = heroSpriteId === opt.id;
+                  const optText = getLocalizedHeroSpriteOption(opt, language);
                   return (
                     <button
                       key={opt.id}
@@ -964,8 +1050,8 @@ export function ClashBattleArena({
                         <PixelHeroSprite spriteId={opt.id} frame={pixelFrame} />
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate text-[11px] font-bold">{opt.label}</div>
-                        <div className="truncate text-[9px] text-white/55">{opt.roleTag}</div>
+                        <div className="truncate text-[11px] font-bold">{optText.label}</div>
+                        <div className="truncate text-[9px] text-white/55">{optText.roleTag}</div>
                       </div>
                     </button>
                   );
@@ -1009,9 +1095,9 @@ export function ClashBattleArena({
             >
               {/* Column Tactical Labels (Retaguarda / Centro / Vanguarda) */}
               <div className="mb-1.5 grid grid-cols-3 text-center font-mono-tech text-[9px] font-bold uppercase tracking-widest text-white/60">
-                <span className={heroCol === 0 ? 'text-[var(--accent)]' : ''}>RET</span>
-                <span className={heroCol === 1 ? 'text-[var(--accent)]' : ''}>CEN</span>
-                <span className={heroCol === 2 ? 'text-[var(--accent)]' : ''}>VAN ▸</span>
+                <span className={heroCol === 0 ? 'text-[var(--accent)]' : ''}>{tr('RET', 'REAR', 'ARR')}</span>
+                <span className={heroCol === 1 ? 'text-[var(--accent)]' : ''}>{tr('CEN', 'MID', 'CEN')}</span>
+                <span className={heroCol === 2 ? 'text-[var(--accent)]' : ''}>{tr('VAN ▸', 'FRT ▸', 'AVA ▸')}</span>
               </div>
 
               {/* Tactical Formation Grid (3x3 when party active, compact 3x1 lane when solo) */}
@@ -1103,7 +1189,7 @@ export function ClashBattleArena({
                                 DIRECTIVE_ORDER[(idx + 1) % DIRECTIVE_ORDER.length];
                               onChangeAllyDirective(occupant.ally.npcId, nextDir);
                             }}
-                            title={`${occupant.ally.name} · Clique para alternar ordem (${ALLY_DIRECTIVE_META[occupant.ally.directive].label})`}
+                            title={`${occupant.ally.name} · ${tr('Clique para alternar ordem', 'Click to cycle order', 'Cliquer pour changer l’ordre')} (${getAllyDirectiveText(occupant.ally.directive, language).label})`}
                             className={`relative flex h-full w-full flex-col items-center justify-center ${
                               occupant.ally.downed ? 'opacity-35 grayscale' : ''
                             } ${
@@ -1135,7 +1221,7 @@ export function ClashBattleArena({
                                     ALLY_DIRECTIVE_META[occupant.ally.directive].color,
                                 }}
                               >
-                                {ALLY_DIRECTIVE_META[occupant.ally.directive].short}
+                                {getAllyDirectiveText(occupant.ally.directive, language).short}
                               </span>
                             </div>
                           </button>
@@ -1147,11 +1233,17 @@ export function ClashBattleArena({
                               const destZone: ClashZone = c === 0 ? 'far' : c === 2 ? 'close' : 'mid';
                               onFreeMove(destZone);
                             }}
-                            title={`Mover grátis para ${c === 0 ? 'Retaguarda' : c === 2 ? 'Vanguarda' : 'Centro'}`}
+                            title={`${tr('Mover grátis para', 'Free move to', 'Déplacement libre vers')} ${
+                              c === 0
+                                ? tr('Retaguarda', 'Rearguard', 'Arrière-garde')
+                                : c === 2
+                                  ? tr('Vanguarda', 'Vanguard', 'Avant-garde')
+                                  : tr('Centro', 'Center', 'Centre')
+                            }`}
                             className="flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[9px] font-bold text-white/40 transition hover:bg-white/10 hover:text-[var(--accent)]"
                           >
                             <Footprints className="h-3.5 w-3.5 opacity-70" />
-                            <span>Mover</span>
+                            <span>{tr('Mover', 'Move', 'Bouger')}</span>
                           </button>
                         ) : (
                           <span className="h-1.5 w-1.5 rounded-full bg-white/10" />
@@ -1180,7 +1272,7 @@ export function ClashBattleArena({
                     }}
                     className="font-mono-tech shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold"
                   >
-                    Nv.{campaign.player.level}
+                    {tr('Nv.', 'Lv.', 'Niv.')}{campaign.player.level}
                   </span>
                   {heroAcInfo ? (
                     <span
@@ -1188,7 +1280,7 @@ export function ClashBattleArena({
                       className="font-mono-tech inline-flex shrink-0 items-center gap-0.5 rounded border border-[#38bdf8]/45 bg-[#38bdf8]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#bae6fd]"
                     >
                       <Shield className="h-2.5 w-2.5" />
-                      CA {heroAcInfo.ac}
+                      {tr('CA', 'AC', 'CA')} {heroAcInfo.ac}
                     </span>
                   ) : null}
                 </div>
@@ -1198,7 +1290,13 @@ export function ClashBattleArena({
                   {isDnd ? (
                     <>
                       <span
-                        title={clash.actionSurgeActive ? 'Surto de Ação ativo!' : clash.actionUsed ? 'Ação gasta' : 'Ação Principal pronta'}
+                        title={
+                          clash.actionSurgeActive
+                            ? tr('Surto de Ação ativo!', 'Action Surge active!', 'Sursaut d’Activité actif !')
+                            : clash.actionUsed
+                              ? tr('Ação gasta', 'Action used', 'Action utilisée')
+                              : tr('Ação Principal pronta', 'Main Action ready', 'Action Principale prête')
+                        }
                         className={`flex h-4 w-4 items-center justify-center rounded text-[9px] font-black ${
                           clash.actionSurgeActive
                             ? 'animate-pulse bg-[#fbbf24] text-black'
@@ -1210,7 +1308,11 @@ export function ClashBattleArena({
                         ●
                       </span>
                       <span
-                        title={clash.bonusActionUsed ? 'Ação Bônus gasta' : 'Ação Bônus pronta (não encerra turno)'}
+                        title={
+                          clash.bonusActionUsed
+                            ? tr('Ação Bônus gasta', 'Bonus Action used', 'Action Bonus utilisée')
+                            : tr('Ação Bônus pronta (não encerra turno)', 'Bonus Action ready (does not end turn)', 'Action Bonus prête (ne termine pas le tour)')
+                        }
                         className={`flex h-4 w-4 items-center justify-center rounded text-[9px] font-black ${
                           !clash.bonusActionUsed
                             ? 'bg-[#22c55e]/85 text-black'
@@ -1220,7 +1322,15 @@ export function ClashBattleArena({
                         ▲
                       </span>
                       <span
-                        title={clash.movementUsed ? 'Deslocamento gasto' : 'Deslocamento livre pronto (clique em RET/CEN/VAN)'}
+                        title={
+                          clash.movementUsed
+                            ? tr('Deslocamento gasto', 'Movement used', 'Mouvement utilisé')
+                            : tr(
+                                'Deslocamento livre pronto (clique em RET/CEN/VAN)',
+                                'Free movement ready (click REAR/MID/FRT)',
+                                'Mouvement libre prêt (cliquez ARR/CEN/AVA)',
+                              )
+                        }
                         className={`flex h-4 w-4 items-center justify-center rounded text-[9px] ${
                           !clash.movementUsed
                             ? 'bg-[#f59e0b]/85 text-black'
@@ -1236,15 +1346,22 @@ export function ClashBattleArena({
                             clashAudio.playMenuClick();
                             onTogglePreArmedReaction();
                           }}
-                          title="Reação inteligente: dispara Escudo (+5 CA) ou Esquiva Sobrenatural só se bloquear dano!"
+                          title={tr(
+                            'Reação inteligente: dispara Escudo (+5 CA) ou Esquiva Sobrenatural só se bloquear dano!',
+                            'Smart Reaction: triggers Shield (+5 AC) or Uncanny Dodge only when it blocks damage!',
+                            'Réaction intelligente : déclenche Bouclier (+5 CA) ou Esquive Instinctive uniquement si utile !',
+                          )}
                           className={`rounded border px-1.5 py-0.5 text-[9px] font-bold transition ${
                             clash.preArmedReaction && !clash.reactionUsed
                               ? 'border-[#38bdf8] bg-[#38bdf8]/25 text-[#7dd3fc]'
                               : 'border-white/15 bg-white/5 text-white/45'
                           }`}
                         >
-                          ◆ {clash.preArmedReaction === 'uncanny_dodge' ? 'Esq.' : 'Esc.'}:
-                          {clash.preArmedReaction && !clash.reactionUsed ? 'ON' : 'OFF'}
+                          ◆{' '}
+                          {clash.preArmedReaction === 'uncanny_dodge'
+                            ? tr('Esq.', 'Unc.', 'Esq.')
+                            : tr('Esc.', 'Shd.', 'Bou.')}
+                          :{clash.preArmedReaction && !clash.reactionUsed ? 'ON' : 'OFF'}
                         </button>
                       ) : null}
                     </>
@@ -1256,7 +1373,7 @@ export function ClashBattleArena({
                         </span>
                       ) : null}
                       <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold text-white/80">
-                        {heroZoneLabel(clash.playerZone)}
+                        {heroZoneLabel(clash.playerZone, language)}
                       </span>
                     </>
                   )}
@@ -1268,7 +1385,11 @@ export function ClashBattleArena({
                 <div className="col-span-7">
                   <div className="flex items-center justify-between text-[9px]">
                     <span className="font-bold uppercase tracking-wider text-white/65">
-                      {clash.archetype === 'social' ? 'COMPOSTURA' : isDnd ? 'PV' : 'HP'}
+                      {clash.archetype === 'social'
+                        ? tr('COMPOSTURA', 'COMPOSURE', 'SANG-FROID')
+                        : isDnd
+                          ? tr('PV', 'HP', 'PV')
+                          : 'HP'}
                       {dnd && dnd.tempHp > 0 ? (
                         <span className="ml-1 text-[#38bdf8]">+{dnd.tempHp}</span>
                       ) : null}
@@ -1329,9 +1450,9 @@ export function ClashBattleArena({
             >
               {/* Enemy Column Labels (Mirrored: VAN faces player!) */}
               <div className="mb-5 grid grid-cols-3 text-center font-mono-tech text-[9px] font-bold uppercase tracking-widest text-white/60">
-                <span className="text-[#fca5a5]">◂ VAN</span>
-                <span>CEN</span>
-                <span>RET</span>
+                <span className="text-[#fca5a5]">{tr('◂ VAN', '◂ FRT', '◂ AVA')}</span>
+                <span>{tr('CEN', 'MID', 'CEN')}</span>
+                <span>{tr('RET', 'REAR', 'ARR')}</span>
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
@@ -1408,7 +1529,7 @@ export function ClashBattleArena({
                             {enemy.conditions.slice(0, 2).map((cid) => (
                               <span
                                 key={cid}
-                                title={DND_CONDITIONS[cid]?.label}
+                                title={getConditionText(cid, language).label}
                                 className="flex h-4 w-4 items-center justify-center rounded bg-black/80 text-[9px]"
                               >
                                 {DND_CONDITIONS[cid]?.icon ?? '!'}
@@ -1436,7 +1557,7 @@ export function ClashBattleArena({
                             {enemy.staggered ? (
                               <>
                                 <Zap className="h-2.5 w-2.5" />
-                                <span>{meta.staggerLabel}</span>
+                                <span>{metaText.staggerLabel}</span>
                               </>
                             ) : (
                               <>
@@ -1592,7 +1713,7 @@ export function ClashBattleArena({
                 focusedEnemyPortrait ? (
                   <img
                     src={focusedEnemyPortrait}
-                    alt={focusedEnemy?.name ?? 'Inimigo'}
+                    alt={focusedEnemy?.name ?? tr('Inimigo', 'Enemy', 'Ennemi')}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -1638,11 +1759,11 @@ export function ClashBattleArena({
                   <Sparkles className="h-3 w-3" />
                   {isEnded
                     ? isVictory
-                      ? 'VITÓRIA NO CONFRONTO'
-                      : 'FIM DO CONFRONTO'
+                      ? tr('VITÓRIA NO CONFRONTO', 'CLASH VICTORY', 'VICTOIRE DE L’AFFRONTEMENT')
+                      : tr('FIM DO CONFRONTO', 'CLASH ENDED', 'FIN DE L’AFFRONTEMENT')
                     : isAnimating
-                      ? 'AÇÃO EM ANDAMENTO...'
-                      : `SEU TURNO · ALVO: ${focusedEnemy?.name ?? '—'}`}
+                      ? tr('AÇÃO EM ANDAMENTO...', 'ACTION IN PROGRESS...', 'ACTION EN COURS...')
+                      : `${tr('SEU TURNO · ALVO:', 'YOUR TURN · TARGET:', 'VOTRE TOUR · CIBLE :')} ${focusedEnemy?.name ?? '—'}`}
                 </span>
 
                 <div className="flex items-center gap-1.5">
@@ -1653,7 +1774,7 @@ export function ClashBattleArena({
                       <strong style={{ color: stagePreset.accentColor }}>
                         {lastDiceRoll.total}
                       </strong>{' '}
-                      vs {lastDiceRoll.testKind === 'attack_roll' ? 'CA' : 'CD'} {lastDiceRoll.dc}
+                      vs {lastDiceRoll.testKind === 'attack_roll' ? tr('CA', 'AC', 'CA') : tr('CD', 'DC', 'DD')} {lastDiceRoll.dc}
                     </span>
                   ) : null}
                   {showArenaInspirationReroll ? (
@@ -1666,7 +1787,7 @@ export function ClashBattleArena({
                       }}
                       className="inline-flex items-center gap-1 rounded-md border border-[#fbbf24]/70 bg-[#fbbf24]/20 px-2 py-0.5 text-[10px] font-bold text-[#fde047] transition hover:bg-[#fbbf24]/30"
                     >
-                      ✨ Rerrolar ★
+                      ✨ {tr('Rerrolar ★', 'Reroll ★', 'Relancer ★')}
                     </button>
                   ) : null}
                 </div>
@@ -1684,7 +1805,7 @@ export function ClashBattleArena({
                   className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#f87171] px-3 py-1.5 text-xs font-bold text-black shadow-lg transition hover:brightness-110"
                 >
                   <Swords className="h-4 w-4" />
-                  <span>ENCURRALADO! Virar e Lutar (Combate)</span>
+                  <span>{tr('ENCURRALADO! Virar e Lutar (Combate)', 'CORNERED! Turn & Fight (Combat)', 'ACULÉ ! Faire Face (Combat)')}</span>
                 </button>
               ) : null}
             </div>
@@ -1711,13 +1832,17 @@ export function ClashBattleArena({
                   <div>
                     <h3 className="font-display text-base font-bold text-white sm:text-lg">
                       {clash.status === 'escaped'
-                        ? 'Fuga Bem-Sucedida!'
+                        ? tr('Fuga Bem-Sucedida!', 'Successful Escape!', 'Fuite Réussie !')
                         : isVictory
-                          ? 'Vitória Conquistada!'
-                          : 'Linha Rompida'}
+                          ? tr('Vitória Conquistada!', 'Victory Achieved!', 'Victoire Remportée !')
+                          : tr('Linha Rompida', 'Line Broken', 'Ligne Brisée')}
                     </h3>
                     <p className="text-xs text-white/70">
-                      Concluído em {clash.round} {clash.round === 1 ? 'rodada' : 'rodadas'}. O Mestre IA vai narrar o desfecho completo na sua história.
+                      {tr(
+                        `Concluído em ${clash.round} ${clash.round === 1 ? 'rodada' : 'rodadas'}. O Mestre IA vai narrar o desfecho completo na sua história.`,
+                        `Completed in ${clash.round} ${clash.round === 1 ? 'round' : 'rounds'}. The AI Master will narrate the full outcome in your story.`,
+                        `Terminé en ${clash.round} ${clash.round === 1 ? 'tour' : 'tours'}. Le Maître IA va narrer le dénouement complet dans votre histoire.`,
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1735,8 +1860,8 @@ export function ClashBattleArena({
                   )}
                   <span>
                     {isResolvingFinal
-                      ? 'Narrando desfecho épico...'
-                      : 'Continuar História (Narrar Desfecho) →'}
+                      ? tr('Narrando desfecho épico...', 'Narrating epic finale...', 'Narration du dénouement...')
+                      : tr('Continuar História (Narrar Desfecho) →', 'Continue Story (Narrate Finale) →', 'Continuer l’Histoire (Narrer le Dénouement) →')}
                   </span>
                 </button>
               </div>
@@ -1745,7 +1870,11 @@ export function ClashBattleArena({
               <div className="space-y-2 rounded-2xl border-2 border-[#ef4444]/65 bg-[#450a0a]/60 p-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-display font-bold uppercase tracking-wider text-[#fca5a5]">
-                    💀 INCONSCIENTE (0 PV) · TESTE CONTRA A MORTE
+                    {tr(
+                      '💀 INCONSCIENTE (0 PV) · TESTE CONTRA A MORTE',
+                      '💀 UNCONSCIOUS (0 HP) · DEATH SAVING THROW',
+                      '💀 INCONSCIENT (0 PV) · JET DE SAUVEGARDE CONTRE LA MORT',
+                    )}
                   </span>
                   <div className="flex items-center gap-2 font-mono-tech text-[10px]">
                     <span className="text-[#4ade80]">
@@ -1761,21 +1890,33 @@ export function ClashBattleArena({
                     type="button"
                     disabled={isAnimating}
                     onClick={() =>
-                      triggerMove({ kind: 'death_save', label: 'Teste Contra a Morte (CD 10)' }, 'psychic')
+                      triggerMove(
+                        {
+                          kind: 'death_save',
+                          label: tr('Teste Contra a Morte (CD 10)', 'Death Saving Throw (DC 10)', 'Jet contre la Mort (DD 10)'),
+                        },
+                        'psychic',
+                      )
                     }
                     className="rounded-xl border border-[#fbbf24]/60 bg-[#fbbf24]/20 px-3 py-2.5 text-xs font-bold text-[#fef08a] transition hover:bg-[#fbbf24]/30"
                   >
-                    🎲 Teste Contra a Morte (CD 10)
+                    🎲 {tr('Teste Contra a Morte (CD 10)', 'Death Save (DC 10)', 'Jet contre la Mort (DD 10)')}
                   </button>
                   <button
                     type="button"
                     disabled={isAnimating}
                     onClick={() =>
-                      triggerMove({ kind: 'stabilize', label: 'Aliado Estabilizar / Curar' }, 'heal')
+                      triggerMove(
+                        {
+                          kind: 'stabilize',
+                          label: tr('Aliado Estabilizar / Curar', 'Ally Stabilize / Heal', 'Allié Stabiliser / Soigner'),
+                        },
+                        'heal',
+                      )
                     }
                     className="rounded-xl border border-[#4ade80]/60 bg-[#4ade80]/20 px-3 py-2.5 text-xs font-bold text-[#bbf7d0] transition hover:bg-[#4ade80]/30"
                   >
-                    💚 Aliado Socorrer (+PV)
+                    💚 {tr('Aliado Socorrer (+PV)', 'Ally Rescue (+HP)', 'Secours Allié (+PV)')}
                   </button>
                 </div>
               </div>
@@ -1791,7 +1932,7 @@ export function ClashBattleArena({
                           kind: 'combo',
                           targetEnemyId: focusedEnemy?.id,
                           attribute: clash.archetype === 'social' ? 'cha' : 'str',
-                          label: `⚡ ${comboLabel} em ${focusedEnemy?.name ?? 'Alvo'}!`,
+                          label: `⚡ ${comboLabel} → ${focusedEnemy?.name ?? tr('Alvo', 'Target', 'Cible')}!`,
                         },
                         'limit',
                       )
@@ -1819,7 +1960,9 @@ export function ClashBattleArena({
                         {fightRootLabel}
                       </div>
                       <div className="text-[10px] text-white/70">
-                        {isDnd ? 'Arma, Maestria & Esquiva' : '4 Golpes & Postura'}
+                        {isDnd
+                          ? tr('Arma, Maestria & Esquiva', 'Weapon, Mastery & Dodge', 'Arme, Maîtrise & Esquive')
+                          : tr('4 Golpes & Postura', '4 Moves & Posture', '4 Coups & Posture')}
                       </div>
                     </div>
                   </button>
@@ -1837,12 +1980,12 @@ export function ClashBattleArena({
                     <Wand2 className="h-6 w-6 shrink-0 text-[#7dd3fc] transition group-hover:scale-110" />
                     <div>
                       <div className="font-display text-sm font-black tracking-wide text-white">
-                        {hasMagicOrResources ? vocab.spellSlotsShort.toUpperCase() : 'TÉCNICAS'}
+                        {hasMagicOrResources ? vocab.spellSlotsShort.toUpperCase() : tr('TÉCNICAS', 'SKILLS', 'TECHNIQUES')}
                       </div>
                       <div className="text-[10px] text-white/70">
                         {hasMagicOrResources
-                          ? `${totalSlotsLeft > 0 ? `${totalSlotsLeft} espaços · ` : ''}Recursos & Cenário`
-                          : 'Cenário · Ação Livre'}
+                          ? `${totalSlotsLeft > 0 ? `${totalSlotsLeft} ${tr('espaços', 'slots', 'emplacements')} · ` : ''}${tr('Recursos & Cenário', 'Resources & Terrain', 'Ressources & Terrain')}`
+                          : tr('Cenário · Ação Livre', 'Terrain · Free Action', 'Terrain · Action Libre')}
                       </div>
                     </div>
                   </button>
@@ -1859,11 +2002,11 @@ export function ClashBattleArena({
                     <Backpack className="h-6 w-6 shrink-0 text-[#86efac] transition group-hover:scale-110" />
                     <div>
                       <div className="font-display text-sm font-black tracking-wide text-white">
-                        MOCHILA
+                        {tr('MOCHILA', 'BAG', 'SAC')}
                       </div>
                       <div className="text-[10px] text-white/70">
-                        {carryConsumables.length} itens
-                        {clash.allies.length > 0 ? ' · Equipe' : ''}
+                        {carryConsumables.length} {tr('itens', 'items', 'objets')}
+                        {clash.allies.length > 0 ? ` · ${tr('Equipe', 'Party', 'Équipe')}` : ''}
                       </div>
                     </div>
                   </button>
@@ -1880,10 +2023,10 @@ export function ClashBattleArena({
                     <Footprints className="h-6 w-6 shrink-0 text-white/80 transition group-hover:scale-110" />
                     <div>
                       <div className="font-display text-sm font-black tracking-wide text-white">
-                        FUGIR
+                        {tr('FUGIR', 'FLEE', 'FUIR')}
                       </div>
                       <div className="text-[10px] text-white/65">
-                        Recuar para história
+                        {tr('Recuar para história', 'Retreat to story', 'Replier vers l’histoire')}
                       </div>
                     </div>
                   </button>
@@ -1898,10 +2041,10 @@ export function ClashBattleArena({
                     className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Voltar</span>
+                    <span>{tr('Voltar', 'Back', 'Retour')}</span>
                   </button>
                   <span className="text-[10px] text-white/60">
-                    Escolha um golpe contra {focusedEnemy?.name}
+                    {tr('Escolha um golpe contra', 'Choose a move against', 'Choisissez une action contre')} {focusedEnemy?.name}
                   </span>
                 </div>
 
@@ -1920,7 +2063,7 @@ export function ClashBattleArena({
                             useSupplyBoost:
                               move.maneuverKind === 'defend' &&
                               clash.archetype === 'siege',
-                            label: `${move.name} (${focusedEnemy?.name ?? 'Alvo'})`,
+                            label: `${move.name} (${focusedEnemy?.name ?? tr('Alvo', 'Target', 'Cible')})`,
                           },
                           move.vfx,
                         )
@@ -1955,7 +2098,7 @@ export function ClashBattleArena({
                     className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Voltar</span>
+                    <span>{tr('Voltar', 'Back', 'Retour')}</span>
                   </button>
                   {hasMagicOrResources ? (
                     <div className="flex items-center gap-1 rounded-lg bg-white/8 p-0.5 text-[10px] font-bold">
@@ -1968,7 +2111,7 @@ export function ClashBattleArena({
                             : 'text-white/70'
                         }`}
                       >
-                        {vocab.spellSlotsShort} & Classe
+                        {vocab.spellSlotsShort} & {tr('Classe', 'Class', 'Classe')}
                       </button>
                       <button
                         type="button"
@@ -1979,12 +2122,12 @@ export function ClashBattleArena({
                             : 'text-white/70'
                         }`}
                       >
-                        Cenário & Livre
+                        {tr('Cenário & Livre', 'Terrain & Free', 'Terrain & Libre')}
                       </button>
                     </div>
                   ) : (
                     <span className="text-[10px] text-white/60">
-                      Cenário, Provas & Improviso
+                      {tr('Cenário, Provas & Improviso', 'Terrain, Evidence & Improvise', 'Terrain, Preuves & Improvisation')}
                     </span>
                   )}
                 </div>
@@ -2010,13 +2153,15 @@ export function ClashBattleArena({
                             className="rounded-xl border border-[#4ade80]/55 bg-[#4ade80]/14 px-2.5 py-2 text-left transition hover:bg-[#4ade80]/24 disabled:opacity-40"
                           >
                             <div className="flex items-center justify-between gap-1 text-xs font-bold text-[#bbf7d0]">
-                              <span className="truncate">{res.name}</span>
+                              <span className="truncate">{getClassResourceLabel(res.id, res.name, language)}</span>
                               <span className="font-mono-tech shrink-0 text-[9px]">
                                 {res.current}/{res.max}
                               </span>
                             </div>
                             <p className="mt-0.5 text-[9px] font-bold text-[#4ade80]">
-                              {isFreeSurge ? '⚡ AÇÃO EXTRA LIVRE' : '▲ AÇÃO BÔNUS (não encerra turno)'}
+                              {isFreeSurge
+                                ? tr('⚡ AÇÃO EXTRA LIVRE', '⚡ FREE EXTRA ACTION', '⚡ ACTION SUPPL. LIBRE')
+                                : tr('▲ AÇÃO BÔNUS (não encerra turno)', '▲ BONUS ACTION (free)', '▲ ACTION BONUS (libre)')}
                             </p>
                           </button>
                         );
@@ -2039,7 +2184,7 @@ export function ClashBattleArena({
                                 kind: 'spell',
                                 spellId: sp.id,
                                 targetEnemyId: focusedEnemy?.id,
-                                label: getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames),
+                                label: getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames, false, language),
                               },
                               'psychic',
                             );
@@ -2049,7 +2194,7 @@ export function ClashBattleArena({
                       >
                         <div className="flex items-center justify-between gap-1 text-xs font-bold text-[#bae6fd]">
                           <span className="truncate">
-                            {getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames)}
+                            {getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames, false, language)}
                           </span>
                           <span className="font-mono-tech shrink-0 text-[9px]">∞</span>
                         </div>
@@ -2093,7 +2238,7 @@ export function ClashBattleArena({
                                     spellId: sp.id,
                                     spellSlotLevel: sp.level,
                                     targetEnemyId: focusedEnemy?.id,
-                                    label: getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames),
+                                    label: getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames, false, language),
                                   },
                                   sp.kind === 'heal' ? 'heal' : 'limit',
                                 );
@@ -2103,14 +2248,14 @@ export function ClashBattleArena({
                           >
                             <div className="flex items-center justify-between gap-1 text-xs font-bold text-[#f3e8ff]">
                               <span className="truncate">
-                                {getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames)}
+                                {getThemedSpellLabel(sp.id, campaign.world.primaryTheme, useClassicDndNames, false, language)}
                               </span>
                               <span className="font-mono-tech shrink-0 text-[9px] text-[#e879f9]">
-                                {sp.level}º
+                                {language === 'pt-BR' ? `${sp.level}º` : language === 'fr' ? `Niv.${sp.level}` : `Lv.${sp.level}`}
                               </span>
                             </div>
                             <p className="mt-0.5 truncate text-[9px] text-white/75">
-                              {isBonus ? '▲ BÔNUS · ' : ''}
+                              {isBonus ? `▲ ${tr('BÔNUS', 'BONUS', 'BONUS')} · ` : ''}
                               {sp.healDice ?? sp.damageDice ?? sp.shortLabel}
                               {sp.concentration ? ' · Conc.' : ''}
                             </p>
@@ -2134,7 +2279,7 @@ export function ClashBattleArena({
                               terrainId: feat.id,
                               targetEnemyId: focusedEnemy?.id,
                               attribute: feat.attribute,
-                              label: `Usar ${feat.name} (${feat.effectLabel})`,
+                              label: `${tr('Usar', 'Use', 'Utiliser')} ${feat.name} (${feat.effectLabel})`,
                             },
                             feat.effectKind === 'cover_shield'
                               ? 'shield'
@@ -2169,7 +2314,7 @@ export function ClashBattleArena({
                             evidenceLabel: arg.label,
                             targetEnemyId: focusedEnemy?.id,
                             attribute: 'int',
-                            label: `Apresentar ${arg.kind}: ${arg.label}`,
+                            label: `${tr('Apresentar', 'Present', 'Présenter')} ${arg.kind}: ${arg.label}`,
                           },
                           'psychic',
                         )
@@ -2180,7 +2325,7 @@ export function ClashBattleArena({
                         {arg.kind}: {arg.label}
                       </div>
                       <p className="mt-0.5 text-[10px] text-white/70">
-                        Alto impacto na Defesa
+                        {tr('Alto impacto na Defesa', 'High Defense impact', 'Fort impact sur la Défense')}
                       </p>
                     </button>
                   ))}
@@ -2195,7 +2340,7 @@ export function ClashBattleArena({
                             kind: 'guild_support',
                             targetEnemyId: focusedEnemy?.id,
                             attribute: 'cha',
-                            label: `Apoio Tático: ${campaign.organization?.name}`,
+                            label: `${tr('Apoio Tático:', 'Tactical Support:', 'Soutien Tactique :')} ${campaign.organization?.name}`,
                           },
                           'limit',
                         )
@@ -2204,10 +2349,10 @@ export function ClashBattleArena({
                     >
                       <div className="flex items-center gap-1 text-xs font-bold text-[#fde047]">
                         <Crown className="h-3.5 w-3.5" />
-                        <span>Apoio da Guilda</span>
+                        <span>{tr('Apoio da Guilda', 'Guild Support', 'Soutien de Guilde')}</span>
                       </div>
                       <p className="mt-0.5 text-[10px] text-white/70">
-                        Pressão em área (1×)
+                        {tr('Pressão em área (1×)', 'Area pressure (1×)', 'Pression de zone (1×)')}
                       </p>
                     </button>
                   ) : null}
@@ -2219,10 +2364,10 @@ export function ClashBattleArena({
                   >
                     <div className="flex items-center gap-1 text-xs font-bold text-[var(--accent)]">
                       <Sparkles className="h-3.5 w-3.5" />
-                      <span>Ação Livre</span>
+                      <span>{tr('Ação Livre', 'Free Action', 'Action Libre')}</span>
                     </div>
                     <p className="mt-0.5 text-[10px] text-white/70">
-                      Digite sua própria ideia!
+                      {tr('Digite sua própria ideia!', 'Type your own idea!', 'Écrivez votre propre idée !')}
                     </p>
                   </button>
                 </div>
@@ -2236,7 +2381,7 @@ export function ClashBattleArena({
                   className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Voltar</span>
+                  <span>{tr('Voltar', 'Back', 'Retour')}</span>
                 </button>
                 <div className="flex gap-2">
                   <input
@@ -2247,7 +2392,11 @@ export function ClashBattleArena({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleFreeformSubmit();
                     }}
-                    placeholder="Ex.: Chuto a mesa contra ele e pulo pela janela..."
+                    placeholder={tr(
+                      'Ex.: Chuto a mesa contra ele e pulo pela janela...',
+                      'E.g.: Kick the table into them and dive out the window...',
+                      'Ex. : Je renverse la table sur lui et saute par la fenêtre...',
+                    )}
                     className="flex-1 rounded-xl border border-[var(--accent)]/50 bg-black/75 px-3 py-2 text-sm text-white outline-none focus:border-[var(--accent)]"
                   />
                   <button
@@ -2257,7 +2406,7 @@ export function ClashBattleArena({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-bold text-[var(--accent-contrast)] disabled:opacity-45"
                   >
                     <Send className="h-4 w-4" />
-                    <span>Agir</span>
+                    <span>{tr('Agir', 'Act', 'Agir')}</span>
                   </button>
                 </div>
               </div>
@@ -2270,10 +2419,14 @@ export function ClashBattleArena({
                     className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Voltar</span>
+                    <span>{tr('Voltar', 'Back', 'Retour')}</span>
                   </button>
                   <span className="text-[10px] text-white/60">
-                    Ação Bônus (não gasta turno) · Equipe
+                    {tr(
+                      'Ação Bônus (não gasta turno) · Equipe',
+                      'Bonus Action (does not spend turn) · Party',
+                      'Action Bonus (ne coûte pas le tour) · Équipe',
+                    )}
                   </span>
                 </div>
 
@@ -2304,7 +2457,7 @@ export function ClashBattleArena({
                   </div>
                 ) : (
                   <p className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/55">
-                    Nenhum consumível na mochila.
+                    {tr('Nenhum consumível na mochila.', 'No consumables in bag.', 'Aucun consommable dans le sac.')}
                   </p>
                 )}
 
@@ -2324,6 +2477,7 @@ export function ClashBattleArena({
                           <div className="flex gap-1">
                             {DIRECTIVE_ORDER.map((dir) => {
                               const dm = ALLY_DIRECTIVE_META[dir];
+                              const dmText = getAllyDirectiveText(dir, language);
                               const active = ally.directive === dir;
                               return (
                                 <button
@@ -2348,7 +2502,7 @@ export function ClashBattleArena({
                                       : 'border-white/15 text-white/55 hover:text-white'
                                   }`}
                                 >
-                                  {dm.short}
+                                  {dmText.short}
                                 </button>
                               );
                             })}

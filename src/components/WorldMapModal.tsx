@@ -17,6 +17,12 @@ import {
   LOCATION_KIND_META,
   LOCATION_STATUS_META,
 } from '../engine/rpgSystem';
+import { useI18n } from '../i18n';
+import {
+  getLocationKindLabel,
+  getLocationStatusLabel,
+} from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type { Campaign, LocationKind, LocationRecord } from '../types/game';
 import { ObsidianGraphMap } from './ObsidianGraphMap';
 import { ProceduralTerrainMap } from './ProceduralTerrainMap';
@@ -36,11 +42,11 @@ interface WorldMapModalProps {
 
 const DANGER_BADGE: Record<
   LocationRecord['danger'],
-  { label: string; color: string }
+  { pt: string; en: string; fr: string; color: string }
 > = {
-  safe: { label: 'Seguro', color: 'var(--success)' },
-  tense: { label: 'Tenso', color: 'var(--warning)' },
-  hostile: { label: 'Hostil', color: 'var(--danger)' },
+  safe: { pt: 'Seguro', en: 'Safe', fr: 'Sûr', color: 'var(--success)' },
+  tense: { pt: 'Tenso', en: 'Tense', fr: 'Tendu', color: 'var(--warning)' },
+  hostile: { pt: 'Hostil', en: 'Hostile', fr: 'Hostile', color: 'var(--danger)' },
 };
 
 const ALL_KINDS: LocationKind[] = [
@@ -66,6 +72,8 @@ export function WorldMapModal({
   onGenerateFictionalMapArt,
   onDeleteLocation,
 }: WorldMapModalProps) {
+  const { language } = useI18n();
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'cartographic' | 'graph'>('cartographic');
   const [cartoOverride, setCartoOverride] = useState<'auto' | 'real' | 'procedural'>('auto');
@@ -88,8 +96,8 @@ export function WorldMapModal({
     return [
       {
         id: 'loc_current_fallback',
-        name: campaign.currentLocation || 'Ponto de Partida',
-        description: campaign.world.premise || 'Local atual da crônica.',
+        name: campaign.currentLocation || pickLang(language, 'Ponto de Partida', 'Starting Point', 'Point de Départ'),
+        description: campaign.world.premise || pickLang(language, 'Local atual da crônica.', 'Current chronicle location.', 'Lieu actuel de la chronique.'),
         danger: 'tense',
         kind: 'city',
         status: 'explored',
@@ -97,7 +105,7 @@ export function WorldMapModal({
         firstVisitedTurn: 0,
       },
     ];
-  }, [campaign.codex.locations, campaign.currentLocation, campaign.world.premise]);
+  }, [campaign.codex.locations, campaign.currentLocation, campaign.world.premise, language]);
 
   const hasGeoCoords = useMemo(
     () =>
@@ -202,7 +210,7 @@ export function WorldMapModal({
                   Atlas · {campaign.world.title}
                 </h2>
                 <p className="truncate text-[11px] text-[var(--text-muted)]">
-                  {allLocations.length} locais descobertos
+                  {allLocations.length} {t('locais descobertos', 'discovered locations', 'lieux découverts')}
                   {campaign.mapMeta?.realWorldRegion
                     ? ` · ${campaign.mapMeta.realWorldRegion}`
                     : ''}
@@ -213,7 +221,7 @@ export function WorldMapModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fechar Atlas"
+              aria-label={t('Fechar Atlas', 'Close Atlas', 'Fermer l’Atlas')}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:hidden"
             >
               <X className="h-4 w-4" />
@@ -238,7 +246,11 @@ export function WorldMapModal({
                 ) : (
                   <MapIcon className="h-3.5 w-3.5" />
                 )}
-                <span>Mapa {effectiveCartoMode === 'real' ? 'Real' : 'Procedural'}</span>
+                <span>
+                  {effectiveCartoMode === 'real'
+                    ? t('Mapa Real', 'Real Map', 'Carte Réelle')
+                    : t('Mapa Procedural', 'Procedural Map', 'Carte Procédurale')}
+                </span>
               </button>
               <button
                 type="button"
@@ -250,7 +262,7 @@ export function WorldMapModal({
                 }`}
               >
                 <Network className="h-3.5 w-3.5" />
-                <span>Grafo Obsidian</span>
+                <span>{t('Grafo Obsidian', 'Obsidian Graph', 'Graphe Obsidian')}</span>
               </button>
             </div>
 
@@ -266,7 +278,7 @@ export function WorldMapModal({
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  Terra Real
+                  {t('Terra Real', 'Real Earth', 'Terre Réelle')}
                 </button>
                 <button
                   type="button"
@@ -277,7 +289,7 @@ export function WorldMapModal({
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  Procedural
+                  {t('Procedural', 'Procedural', 'Procédurale')}
                 </button>
               </div>
             ) : null}
@@ -287,7 +299,11 @@ export function WorldMapModal({
               type="button"
               onClick={onSyncMapGeocode}
               disabled={isSyncingGeo}
-              title="Usar IA para detectar regiões e posicionar todos os locais em coordenadas GPS reais"
+              title={t(
+                'Usar IA para detectar regiões e posicionar todos os locais em coordenadas GPS reais',
+                'Use AI to detect regions and plot all locations on real GPS coordinates',
+                'Utiliser l’IA pour détecter les régions et placer tous les lieux sur des coordonnées GPS réelles',
+              )}
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] transition hover:brightness-110 disabled:opacity-60"
             >
               {isSyncingGeo ? (
@@ -296,14 +312,16 @@ export function WorldMapModal({
                 <Sparkles className="h-3.5 w-3.5" />
               )}
               <span className="hidden md:inline">
-                {isSyncingGeo ? 'Sincronizando...' : 'Sincronizar GPS (IA)'}
+                {isSyncingGeo
+                  ? t('Sincronizando...', 'Syncing...', 'Synchronisation...')
+                  : t('Sincronizar GPS (IA)', 'Sync GPS (AI)', 'Synchroniser GPS (IA)')}
               </span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fechar Atlas"
+              aria-label={t('Fechar Atlas', 'Close Atlas', 'Fermer l’Atlas')}
               className="hidden h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:flex"
             >
               <X className="h-4 w-4" />
@@ -319,7 +337,11 @@ export function WorldMapModal({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar local, bairro ou região..."
+              placeholder={t(
+                'Buscar local, bairro ou região...',
+                'Search location, district, or region...',
+                'Rechercher un lieu, quartier ou région...',
+              )}
               className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 py-1.5 pr-7 pl-8 text-[16px] sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
             />
             {searchQuery ? (
@@ -343,7 +365,7 @@ export function WorldMapModal({
                   : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <span>Todos</span>
+              <span>{t('Todos', 'All', 'Tous')}</span>
               <span className="opacity-70">{allLocations.length}</span>
             </button>
 
@@ -365,7 +387,7 @@ export function WorldMapModal({
                     className="h-2 w-2 rounded-full"
                     style={{ backgroundColor: LOCATION_KIND_META[k].color }}
                   />
-                  <span>{LOCATION_KIND_META[k].label}</span>
+                  <span>{getLocationKindLabel(k, language)}</span>
                   {count > 0 ? <span className="opacity-65">{count}</span> : null}
                 </button>
               );
@@ -378,7 +400,7 @@ export function WorldMapModal({
           {filteredLocations.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <p className="text-sm text-[var(--text-secondary)]">
-                Nenhum local encontrado para esse filtro.
+                {t('Nenhum local encontrado para esse filtro.', 'No locations found for this filter.', 'Aucun lieu trouvé pour ce filtre.')}
               </p>
               <button
                 type="button"
@@ -388,7 +410,7 @@ export function WorldMapModal({
                 }}
                 className="rounded-full border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               >
-                Limpar filtros
+                {t('Limpar filtros', 'Clear filters', 'Effacer les filtres')}
               </button>
             </div>
           ) : activeTab === 'graph' ? (
@@ -442,7 +464,7 @@ export function WorldMapModal({
                 </span>
                 {isSelectedCurrent ? (
                   <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                    Você está aqui
+                    {t('Você está aqui', 'You are here', 'Vous êtes ici')}
                   </span>
                 ) : null}
                 {campaign.organization?.outposts.some(
@@ -452,7 +474,7 @@ export function WorldMapModal({
                       selectedLocation.name.toLowerCase(),
                 ) ? (
                   <span className="rounded-full border border-[#fbbf24]/45 bg-[#fbbf24]/15 px-2 py-0.5 text-[10px] font-semibold text-[#fbbf24]">
-                    ⚑ Posto · {campaign.organization.name}
+                    ⚑ {t('Posto', 'Outpost', 'Avant-Poste')} · {campaign.organization.name}
                   </span>
                 ) : null}
                 {selectedLocation.region ? (
@@ -467,7 +489,7 @@ export function WorldMapModal({
                       LOCATION_KIND_META[selectedLocation.kind ?? 'city'].color,
                   }}
                 >
-                  {LOCATION_KIND_META[selectedLocation.kind ?? 'city'].label}
+                  {getLocationKindLabel(selectedLocation.kind ?? 'city', language)}
                 </span>
                 <span
                   className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium"
@@ -477,10 +499,7 @@ export function WorldMapModal({
                         .color,
                   }}
                 >
-                  {
-                    LOCATION_STATUS_META[selectedLocation.status ?? 'explored']
-                      .label
-                  }
+                  {getLocationStatusLabel(selectedLocation.status ?? 'explored', language)}
                 </span>
                 <span
                   className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium"
@@ -488,7 +507,12 @@ export function WorldMapModal({
                     color: DANGER_BADGE[selectedLocation.danger].color,
                   }}
                 >
-                  {DANGER_BADGE[selectedLocation.danger].label}
+                  {pickLang(
+                    language,
+                    DANGER_BADGE[selectedLocation.danger].pt,
+                    DANGER_BADGE[selectedLocation.danger].en,
+                    DANGER_BADGE[selectedLocation.danger].fr,
+                  )}
                 </span>
                 {typeof selectedLocation.lat === 'number' &&
                 typeof selectedLocation.lng === 'number' ? (
@@ -499,13 +523,13 @@ export function WorldMapModal({
                 {selectedLocation.recommendedLevel ? (
                   <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
                     <Sparkles className="h-2.5 w-2.5 text-[var(--accent)]" />
-                    Nv.{selectedLocation.recommendedLevel}+
+                    {t('Nv.', 'Lv.', 'Niv.')}{selectedLocation.recommendedLevel}+
                   </span>
                 ) : null}
               </div>
               <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
                 {selectedLocation.description ||
-                  'Território registrado na sua crônica.'}
+                  t('Território registrado na sua crônica.', 'Territory recorded in your chronicle.', 'Territoire enregistré dans votre chronique.')}
               </p>
             </div>
 
@@ -513,7 +537,7 @@ export function WorldMapModal({
               {campaign.stronghold && isSelectedStronghold ? (
                 <span className="inline-flex items-center gap-1 rounded-xl border border-[var(--success)]/35 bg-[var(--success)]/10 px-3 py-2 text-xs font-medium text-[var(--success)]">
                   <Shield className="h-3.5 w-3.5" />
-                  Defesa {campaign.stronghold.defense}
+                  {t('Defesa', 'Defense', 'Défense')} {campaign.stronghold.defense}
                 </span>
               ) : null}
 
@@ -525,11 +549,15 @@ export function WorldMapModal({
                     setSelectedId(null);
                     onDeleteLocation(idToRemove);
                   }}
-                  title="Remover este marcador do Atlas (útil para limpar cômodos duplicados)"
+                  title={t(
+                    'Remover este marcador do Atlas (útil para limpar cômodos duplicados)',
+                    'Remove this marker from the Atlas (useful to clean duplicate rooms)',
+                    'Supprimer ce marqueur de l’Atlas (utile pour nettoyer les doublons)',
+                  )}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:border-[var(--danger)]/50 hover:text-[var(--danger)]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Remover</span>
+                  <span className="hidden sm:inline">{t('Remover', 'Remove', 'Supprimer')}</span>
                 </button>
               ) : null}
 
@@ -543,7 +571,7 @@ export function WorldMapModal({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#111] shadow transition hover:brightness-110"
                 >
                   <Navigation className="h-3.5 w-3.5" />
-                  <span>Viajar até aqui</span>
+                  <span>{t('Viajar até aqui', 'Travel here', 'Voyager ici')}</span>
                 </button>
               ) : null}
             </div>

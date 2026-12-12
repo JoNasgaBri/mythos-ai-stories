@@ -14,6 +14,8 @@ import {
   ATTRIBUTE_META,
   RARITY_META,
 } from '../engine/rpgSystem';
+import { getRarityLabel } from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type {
   AttributeId,
   Campaign,
@@ -158,8 +160,73 @@ export function WorkbenchModal({
     !isCrafting &&
     (effectiveMaterials > 0 || Boolean(secondaryItemId));
 
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
+  const localizedIdeaPresets: Record<
+    WorldThemeId,
+    { item: string[]; vehicle: string[] }
+  > = {
+    zombies: {
+      item: [
+        t('Instalar supressor & mira tática', 'Install suppressor & tactical sight', 'Installer silencieux & viseur tactique'),
+        t('Reforçar empunhadura e lâmina', 'Reinforce grip and blade', 'Renforcer la poignée et la lame'),
+        t('Adicionar placas balísticas leves', 'Add light ballistic plates', 'Ajouter des plaques balistiques légères'),
+        t('Montar kit de trauma aprimorado', 'Assemble upgraded trauma kit', 'Monter un kit de traumatologie amélioré'),
+      ],
+      vehicle: [
+        t('Instalar chapas e grades nas janelas', 'Install plates & grilles on windows', 'Installer plaques et grilles aux vitres'),
+        t('Reforçar para-choque dianteiro com correntes', 'Reinforce front bumper with chains', 'Renforcer le pare-chocs avec des chaînes'),
+        t('Adaptar tanque auxiliar de combustível', 'Fit auxiliary fuel tank', 'Adapter un réservoir auxiliaire'),
+        t('Silenciar escapamento para deslocamento furtivo', 'Silence exhaust for stealth travel', 'Assourdir l’échappement pour la discrétion'),
+      ],
+    },
+    apocalyptic: {
+      item: [
+        t('Reforçar arma com aço temperado', 'Reinforce weapon with tempered steel', 'Renforcer l’arme en acier trempé'),
+        t('Adaptar filtro avançado e vedação', 'Fit advanced filter & sealing', 'Adapter un filtre avancé et étanche'),
+        t('Calibrar mira de longo alcance', 'Calibrate long-range scope', 'Calibrer une lunette longue portée'),
+      ],
+      vehicle: [
+        t('Blindar cabine e pneus reforçados', 'Armor cabin & reinforce tires', 'Blinder la cabine et renforcer les pneus'),
+        t('Instalar grade frontal quebra-barricadas', 'Install barricade-breaker ram grille', 'Installer un pare-buffle brise-barricades'),
+        t('Melhorar eficiência do motor', 'Improve engine efficiency', 'Améliorer le rendement du moteur'),
+      ],
+    },
+    cyberpunk: {
+      item: [
+        t('Overclock de chip e mira inteligente', 'Overclock chip & smart sight', 'Overclock de puce & visée intelligente'),
+        t('Adicionar revestimento anti-scanner', 'Add anti-scanner coating', 'Ajouter un revêtement anti-scanner'),
+        t('Integrar módulo empunhadura háptica', 'Integrate haptic grip module', 'Intégrer un module de poignée haptique'),
+      ],
+      vehicle: [
+        t('Blindagem de fibra de carbono', 'Carbon-fiber armoring', 'Blindage en fibre de carbone'),
+        t('Injeção turbo e modo furtivo', 'Turbo injection & stealth mode', 'Injection turbo & mode furtif'),
+      ],
+    },
+    mystery: {
+      item: [
+        t('Ajustar mecanismo de precisão', 'Tune precision mechanism', 'Régler le mécanisme de précision'),
+        t('Esconder compartimento secreto', 'Hide secret compartment', 'Dissimuler un compartiment secret'),
+        t('Reforçar estojo e lentes de análise', 'Reinforce case & forensic lenses', 'Renforcer l’étui et les lentilles d’analyse'),
+      ],
+      vehicle: [
+        t('Revisão completa e chassi reforçado', 'Full overhaul & reinforced chassis', 'Révision complète & châssis renforcé'),
+        t('Compartimento oculto no porta-malas', 'Hidden compartment in trunk', 'Compartiment caché dans le coffre'),
+      ],
+    },
+    fantasy: {
+      item: [
+        t('Forjar lâmina com runas protetoras', 'Forge blade with ward runes', 'Forger la lame avec des runes protectrices'),
+        t('Reforçar armadura com placas nobres', 'Reinforce armor with noble plates', 'Renforcer l’armure avec des plaques nobles'),
+        t('Imbuir acessório com energia arcana', 'Imbue accessory with arcane energy', 'Imprégner l’accessoire d’énergie arcanique'),
+      ],
+      vehicle: [
+        t('Reforçar sela/carruagem com ferragens rúnicas', 'Reinforce saddle/carriage with runed iron', 'Renforcer selle/calèche avec ferrures runiques'),
+        t('Adicionar proteção lateral e alforjes extras', 'Add side armor & extra saddlebags', 'Ajouter protection latérale et sacoches'),
+      ],
+    },
+  };
   const presets =
-    IDEA_PRESETS[campaign.world.primaryTheme] ?? IDEA_PRESETS.zombies;
+    localizedIdeaPresets[campaign.world.primaryTheme] ?? IDEA_PRESETS.zombies;
   const activePresets =
     targetKind === 'vehicle' ? presets.vehicle : presets.item;
 
@@ -192,18 +259,22 @@ export function WorkbenchModal({
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-sm font-semibold text-[var(--text-primary)] sm:text-base">
-                  Bancada de Crafting & Oficina
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                  {t('Bancada de Crafting & Oficina', 'Crafting Workbench & Workshop', 'Établi de fabrication & Atelier')}
                 </h2>
                 {hasWorkshop ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success)]/45 bg-[var(--success)]/12 px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">
                     <Wrench className="h-2.5 w-2.5" />
-                    Oficina Ativa
+                    {t('Oficina Ativa', 'Workshop Active', 'Atelier actif')}
                   </span>
                 ) : null}
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Combine itens, componentes e Materiais da Base para criar melhorias reais
+                {t(
+                  'Combine itens, componentes e Materiais da Base para criar melhorias reais',
+                  'Combine items, parts, and Base Materials to forge real upgrades',
+                  'Combinez objets, composants et matériaux de base pour créer de vraies améliorations',
+                )}
               </p>
             </div>
           </div>
@@ -211,7 +282,7 @@ export function WorkbenchModal({
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[#fb923c]">
               <Package className="h-3.5 w-3.5" />
-              Materiais: <span className="font-mono-tech">{availableMaterials}</span>
+              {t('Materiais:', 'Materials:', 'Matériaux :')} <span className="font-mono-tech">{availableMaterials}</span>
             </span>
             <button
               type="button"
@@ -239,7 +310,7 @@ export function WorkbenchModal({
             }`}
           >
             <Shield className="h-3.5 w-3.5" />
-            Itens & Equipamentos ({campaign.player.inventory.length})
+            {t('Itens & Equipamentos', 'Items & Gear', 'Objets & Équipement')} ({campaign.player.inventory.length})
           </button>
           <button
             type="button"
@@ -255,7 +326,7 @@ export function WorkbenchModal({
             }`}
           >
             <Truck className="h-3.5 w-3.5" />
-            Frota & Veículos ({vehicles.length})
+            {t('Frota & Veículos', 'Fleet & Vehicles', 'Flotte & Véhicules')} ({vehicles.length})
           </button>
         </div>
 
@@ -264,7 +335,7 @@ export function WorkbenchModal({
           {/* Left: Target Picker */}
           <div className="flex flex-col overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-3.5 lg:border-r lg:border-b-0">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              1. Escolha o Alvo
+              {t('1. Escolha o Alvo', '1. Choose Target', '1. Choisir la cible')}
             </div>
 
             {targetKind === 'item' ? (
@@ -275,7 +346,7 @@ export function WorkbenchModal({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar item..."
+                    placeholder={t('Buscar item...', 'Search item...', 'Rechercher un objet...')}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pr-3 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>
@@ -305,7 +376,7 @@ export function WorkbenchModal({
                             className="shrink-0 text-[9px] font-bold uppercase"
                             style={{ color: rar.color }}
                           >
-                            {rar.label}
+                            {getRarityLabel(item.rarity ?? 'common', language)}
                           </span>
                         </div>
                         {item.note ? (
@@ -322,7 +393,11 @@ export function WorkbenchModal({
               <div className="flex-1 space-y-2 overflow-y-auto">
                 {vehicles.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
-                    Nenhum veículo na Garagem ainda. Use <strong>Auto-Organizar</strong> no Inventário se tiver um veículo na mochila.
+                    {t(
+                      'Nenhum veículo na Garagem ainda. Use Auto-Organizar no Inventário se tiver um veículo na mochila.',
+                      'No vehicles in the Garage yet. Use Auto-Sort in Inventory if you have a vehicle in your pack.',
+                      'Aucun véhicule au garage pour l’instant. Utilisez le tri automatique si vous en avez un dans le sac.',
+                    )}
                   </div>
                 ) : (
                   vehicles.map((veh) => {
@@ -347,8 +422,8 @@ export function WorkbenchModal({
                           </span>
                         </div>
                         <div className="mt-1.5 flex items-center gap-3 text-[10px] text-[var(--text-secondary)]">
-                          <span>Integridade: {veh.condition}%</span>
-                          <span>Combustível: {veh.fuel}%</span>
+                          <span>{t('Integridade:', 'Integrity:', 'Intégrité :')} {veh.condition}%</span>
+                          <span>{t('Combustível:', 'Fuel:', 'Carburant :')} {veh.fuel}%</span>
                         </div>
                         {veh.note ? (
                           <p className="mt-1 line-clamp-2 text-[10px] text-[var(--text-muted)]">
@@ -370,14 +445,14 @@ export function WorkbenchModal({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-[var(--success)]">
                     <CheckCircle2 className="h-4 w-4" />
-                    Projeto Concluído (+{lastResult.xpGain} XP)
+                    {t(`Projeto Concluído (+${lastResult.xpGain} XP)`, `Project Completed (+${lastResult.xpGain} XP)`, `Projet terminé (+${lastResult.xpGain} XP)`)}
                   </div>
                   <button
                     type="button"
                     onClick={onClearResult}
                     className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
-                    Fechar aviso
+                    {t('Fechar aviso', 'Dismiss', 'Fermer')}
                   </button>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-primary)]">
@@ -395,7 +470,7 @@ export function WorkbenchModal({
                         backgroundColor: 'var(--bg-surface)',
                       }}
                     >
-                      {RARITY_META[lastResult.upgradedItem.rarity].label}
+                      {getRarityLabel(lastResult.upgradedItem.rarity, language)}
                     </span>
                     {lastResult.upgradedItem.bonuses
                       ? Object.entries(lastResult.upgradedItem.bonuses)
@@ -406,7 +481,7 @@ export function WorkbenchModal({
                               className="font-mono-tech rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--success)]"
                             >
                               {k === 'maxVigor'
-                                ? `+${v} Vigor Máx`
+                                ? `+${v} ${t('Vigor Máx', 'Max Vigor', 'Vigueur max')}`
                                 : `+${v} ${ATTRIBUTE_META[k as AttributeId]?.short[language] ?? k.toUpperCase()}`}
                             </span>
                           ))
@@ -419,11 +494,11 @@ export function WorkbenchModal({
                       {lastResult.upgradedVehicle.name}
                     </span>
                     <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--success)]">
-                      +{lastResult.upgradedVehicle.conditionGain}% Integridade
+                      +{lastResult.upgradedVehicle.conditionGain}% {t('Integridade', 'Integrity', 'Intégrité')}
                     </span>
                     {lastResult.upgradedVehicle.fuelGain > 0 ? (
                       <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[#38bdf8]">
-                        +{lastResult.upgradedVehicle.fuelGain}% Combustível
+                        +{lastResult.upgradedVehicle.fuelGain}% {t('Combustível', 'Fuel', 'Carburant')}
                       </span>
                     ) : null}
                   </div>
@@ -435,7 +510,7 @@ export function WorkbenchModal({
               {/* Target Preview */}
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Alvo Selecionado
+                  {t('Alvo Selecionado', 'Selected Target', 'Cible sélectionnée')}
                 </div>
                 {targetKind === 'item' && selectedItem ? (
                   <div className="mt-1">
@@ -443,7 +518,7 @@ export function WorkbenchModal({
                       {selectedItem.name}
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                      {selectedItem.note || 'Equipamento padrão pronto para modificação na bancada.'}
+                      {selectedItem.note || t('Equipamento padrão pronto para modificação na bancada.', 'Standard gear ready for workbench modification.', 'Équipement standard prêt pour modification sur l’établi.')}
                     </p>
                   </div>
                 ) : targetKind === 'vehicle' && selectedVehicle ? (
@@ -452,12 +527,12 @@ export function WorkbenchModal({
                       {selectedVehicle.name} ({selectedVehicle.kind})
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                      {selectedVehicle.note || 'Veículo da frota pronto para blindagem, revisão ou customização.'}
+                      {selectedVehicle.note || t('Veículo da frota pronto para blindagem, revisão ou customização.', 'Fleet vehicle ready for armoring, tune-up, or customization.', 'Véhicule prêt pour blindage, révision ou personnalisation.')}
                     </p>
                   </div>
                 ) : (
                   <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    Selecione um item ou veículo na coluna à esquerda.
+                    {t('Selecione um item ou veículo na coluna à esquerda.', 'Select an item or vehicle from the left column.', 'Sélectionnez un objet ou véhicule dans la colonne de gauche.')}
                   </p>
                 )}
               </div>
@@ -465,14 +540,14 @@ export function WorkbenchModal({
               {/* Optional Secondary Component */}
               <div>
                 <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  2. Combinar com Outro Item (Opcional — será consumido)
+                  {t('2. Combinar com Outro Item (Opcional — será consumido)', '2. Combine with Another Item (Optional — will be consumed)', '2. Combiner avec un autre objet (Optionnel — sera consommé)')}
                 </label>
                 <select
                   value={secondaryItemId}
                   onChange={(e) => setSecondaryItemId(e.target.value)}
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                 >
-                  <option value="">Nenhum item secundário (apenas Materiais da Base)</option>
+                  <option value="">{t('Nenhum item secundário (apenas Materiais da Base)', 'No secondary item (Base Materials only)', 'Aucun objet secondaire (Matériaux de base uniquement)')}</option>
                   {secondaryOptions.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name} (x{item.quantity})
@@ -485,10 +560,10 @@ export function WorkbenchModal({
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-[11px]">
                   <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    3. Materiais da Base a Investir
+                    {t('3. Materiais da Base a Investir', '3. Base Materials to Invest', '3. Matériaux de base à investir')}
                   </span>
                   <span className="font-mono-tech font-semibold text-[#fb923c]">
-                    {effectiveMaterials} / {availableMaterials} disponíveis
+                    {effectiveMaterials} / {availableMaterials} {t('disponíveis', 'available', 'disponibles')}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -507,7 +582,7 @@ export function WorkbenchModal({
                             : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                         }`}
                       >
-                        {qty === 0 ? '0 (Só combinação)' : `${qty} Materiais`}
+                        {qty === 0 ? t('0 (Só combinação)', '0 (Combine only)', '0 (Combinaison seule)') : `${qty} ${t('Materiais', 'Materials', 'Matériaux')}`}
                       </button>
                     );
                   })}
@@ -517,13 +592,17 @@ export function WorkbenchModal({
               {/* Creative Idea */}
               <div>
                 <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  4. Qual melhoria você quer criar? (Opcional)
+                  {t('4. Qual melhoria você quer criar? (Opcional)', '4. What upgrade do you want to craft? (Optional)', '4. Quelle amélioration créer ? (Optionnel)')}
                 </label>
                 <textarea
                   rows={2}
                   value={blueprintIdea}
                   onChange={(e) => setBlueprintIdea(e.target.value)}
-                  placeholder="Ex.: Soldar chapas e correntes na caminhonete, instalar supressor na pistola, reforçar colete..."
+                  placeholder={t(
+                    'Ex.: Soldar chapas e correntes na caminhonete, instalar supressor na pistola, reforçar colete...',
+                    'e.g., Weld armor plates onto pickup, attach pistol suppressor, reinforce vest...',
+                    'Ex. : Souder des plaques sur le pick-up, monter un silencieux, renforcer le gilet...',
+                  )}
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -544,8 +623,8 @@ export function WorkbenchModal({
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
                 <p className="text-[11px] text-[var(--text-muted)]">
                   {availableMaterials === 0 && !secondaryItemId
-                    ? 'Você precisa de pelo menos 1 Material na Base ou 1 item secundário.'
-                    : 'A IA valida a coerência no universo e gera bônus e descrição permanentes.'}
+                    ? t('Você precisa de pelo menos 1 Material na Base ou 1 item secundário.', 'You need at least 1 Base Material or 1 secondary item.', 'Il faut au moins 1 matériau de base ou 1 objet secondaire.')
+                    : t('A IA valida a coerência no universo e gera bônus e descrição permanentes.', 'The AI validates universe consistency and generates permanent bonuses & description.', 'L’IA valide la cohérence de l’univers et génère des bonus et une description permanents.')}
                 </p>
                 <button
                   type="button"
@@ -557,10 +636,10 @@ export function WorkbenchModal({
                     className={`h-4 w-4 ${isCrafting ? 'animate-spin' : ''}`}
                   />
                   {isCrafting
-                    ? 'Trabalhando na Bancada...'
+                    ? t('Trabalhando na Bancada...', 'Working at Workbench...', 'Travail à l’établi...')
                     : targetKind === 'vehicle'
-                      ? 'Modificar Veículo'
-                      : 'Forjar / Aprimorar Item'}
+                      ? t('Modificar Veículo', 'Modify Vehicle', 'Modifier le véhicule')
+                      : t('Forjar / Aprimorar Item', 'Forge / Upgrade Item', 'Forger / Améliorer l’objet')}
                 </button>
               </div>
             </div>

@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
-  BOND_RANK_META,
   CAMP_INTERACTION_META,
   computeBondRank,
   computePartyBondBonuses,
@@ -27,6 +26,9 @@ import {
   getProficiencyBonus,
   MAX_SHORT_RESTS_PER_DAY,
 } from '../engine/rpgSystem';
+import { useI18n } from '../i18n';
+import { getBondRankText, getCampInteractionText } from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type { Campaign, CampInteractionKind, WorldThemeId } from '../types/game';
 
 export type RestKind = 'short' | 'long';
@@ -101,6 +103,8 @@ export function RestCampModal({
   onConfirmRest,
   onOpenRespec,
 }: RestCampModalProps) {
+  const { language } = useI18n();
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [kind, setKind] = useState<RestKind>('short');
   const [focus, setFocus] = useState<RestFocus>('quiet');
   const [companionName, setCompanionName] = useState('');
@@ -130,8 +134,8 @@ export function RestCampModal({
     ...aliveNpcs.filter((n) => n.inParty),
     ...aliveNpcs.filter((n) => !n.inParty),
   ];
-  const campfireCandidates = getCampfireTalkCandidates(aliveNpcs, campaign.turnCount);
-  const partyBondBonuses = computePartyBondBonuses(campaign.codex.npcs);
+  const campfireCandidates = getCampfireTalkCandidates(aliveNpcs, campaign.turnCount, language);
+  const partyBondBonuses = computePartyBondBonuses(campaign.codex.npcs, language);
   const skills = campaign.player.skillLevels ?? [];
 
   const recommendedHitDice =
@@ -165,8 +169,65 @@ export function RestCampModal({
 
   if (!open) return null;
 
+  const localizedFlavorByTheme: Record<
+    WorldThemeId,
+    { title: string; subtitle: string; longLabel: string; refugeLabel: string }
+  > = {
+    fantasy: {
+      title: t('Pausa & Acampamento', 'Rest & Camp', 'Pause & Campement'),
+      subtitle: t(
+        'Escolha como recuperar forças na estalagem, abrigo ou acampamento.',
+        'Choose how to recover strength at the inn, shelter, or camp.',
+        'Choisissez comment récupérer vos forces à l’auberge, à l’abri ou au camp.',
+      ),
+      longLabel: t('Descanso Longo (Dormir até o Amanhecer)', 'Long Rest (Sleep until Dawn)', 'Repos long (Dormir jusqu’à l’aube)'),
+      refugeLabel: t('Cuidar do acampamento, suprimentos e vigília', 'Tend camp, supplies, and watch', 'Veiller au camp, aux vivres et à la garde'),
+    },
+    cyberpunk: {
+      title: t('Pausa no Esconderijo', 'Safehouse Downtime', 'Pause à la planque'),
+      subtitle: t(
+        'Recupere o fôlego, revise implantes/equipamentos ou passe a noite em segurança.',
+        'Catch your breath, check cyberware/gear, or spend the night safely.',
+        'Reprenez votre souffle, vérifiez implants/équipement ou passez la nuit en sécurité.',
+      ),
+      longLabel: t('Descanso Longo (Pernoite no Esconderijo)', 'Long Rest (Overnight at Safehouse)', 'Repos long (Nuit à la planque)'),
+      refugeLabel: t('Checar travas, equipamentos e sinais da rede', 'Check locks, gear, and net signals', 'Vérifier verrous, équipement et signaux réseau'),
+    },
+    mystery: {
+      title: t('Pausa & Pernoite', 'Break & Overnight', 'Pause & Nuitée'),
+      subtitle: t(
+        'Organize suas pistas, converse com aliados ou durma até o dia seguinte.',
+        'Organize leads, talk with allies, or sleep until the next day.',
+        'Organisez vos indices, parlez aux alliés ou dormez jusqu’au lendemain.',
+      ),
+      longLabel: t('Descanso Longo (Dormir até o Dia Seguinte)', 'Long Rest (Sleep until Next Day)', 'Repos long (Dormir jusqu’au lendemain)'),
+      refugeLabel: t('Organizar anotações, pistas e recursos', 'Organize notes, leads, and resources', 'Organiser notes, indices et ressources'),
+    },
+    zombies: {
+      title: t('Pausa no Refúgio', 'Refuge Rest', 'Pause au refuge'),
+      subtitle: t(
+        'Descanse com segurança no apartamento/abrigo sem desconectar da sua cena.',
+        'Rest safely inside the apartment/shelter without losing scene flow.',
+        'Reposez-vous en sécurité dans l’appartement/abri sans couper la scène.',
+      ),
+      longLabel: t('Descanso Longo (Dormir até 07:30)', 'Long Rest (Sleep until 07:30)', 'Repos long (Dormir jusqu’à 07h30)'),
+      refugeLabel: t('Checar portas, estoque de comida e suprimentos', 'Check doors, food stocks, and supplies', 'Vérifier portes, vivres et provisions'),
+    },
+    apocalyptic: {
+      title: t('Pausa no Abrigo', 'Shelter Rest', 'Pause à l’abri'),
+      subtitle: t(
+        'Economize energia, faça manutenção ou passe a noite sob proteção.',
+        'Conserve energy, run maintenance, or spend the night under cover.',
+        'Économisez l’énergie, entretenez l’équipement ou passez la nuit à l’abri.',
+      ),
+      longLabel: t('Descanso Longo (Dormir até o Amanhecer)', 'Long Rest (Sleep until Dawn)', 'Repos long (Dormir jusqu’à l’aube)'),
+      refugeLabel: t('Reforçar abrigo, água e manutenção', 'Reinforce shelter, water, and maintenance', 'Renforcer l’abri, l’eau et l’entretien'),
+    },
+  };
   const flavor =
-    REST_FLAVOR[campaign.world.primaryTheme] ?? REST_FLAVOR.fantasy;
+    localizedFlavorByTheme[campaign.world.primaryTheme] ??
+    REST_FLAVOR[campaign.world.primaryTheme] ??
+    localizedFlavorByTheme.fantasy;
   const hasMedbay = Boolean(
     campaign.stronghold?.upgrades.some((u) => u.id === 'medbay'),
   );
@@ -198,7 +259,7 @@ export function RestCampModal({
       className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
-      aria-label="Descanso Contextual"
+      aria-label={t('Descanso Contextual', 'Contextual Rest', 'Repos contextuel')}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -215,7 +276,7 @@ export function RestCampModal({
                 {flavor.title}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {campaign.currentLocation} · Dia {campaign.worldClock?.day ?? 1} ({clockTime})
+                {campaign.currentLocation} · {t('Dia', 'Day', 'Jour')} {campaign.worldClock?.day ?? 1} ({clockTime})
               </p>
             </div>
           </div>
@@ -227,7 +288,7 @@ export function RestCampModal({
                   onClose();
                   onOpenRespec();
                 }}
-                title="Respec (Redistribuir atributos, talentos e perícias)"
+                title={t('Respec (Redistribuir atributos, talentos e perícias)', 'Respec (Reallocate attributes, feats, and skills)', 'Respec (Réattribuer caractéristiques, dons et compétences)')}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -251,7 +312,7 @@ export function RestCampModal({
 
           {isDnd && dndShortRestCap !== null ? (
             <div className="flex items-center justify-between rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-200">
-              <span>Modo Honra (Boa Sorte): máx. {dndShortRestCap} Descansos Curtos por dia.</span>
+              <span>{t(`Modo Honra (Boa Sorte): máx. ${dndShortRestCap} Descansos Curtos por dia.`, `Honour Mode (Good Luck): max ${dndShortRestCap} Short Rests per day.`, `Mode Honneur (Bonne Chance) : max ${dndShortRestCap} repos courts/jour.`)}</span>
               <span className="font-mono-tech font-bold text-amber-300">
                 {shortRestsLeft}/{dndShortRestCap}
               </span>
@@ -262,7 +323,12 @@ export function RestCampModal({
             <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--warning)]/50 bg-[var(--warning)]/10 p-3 text-xs text-[var(--warning)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                <strong>Tensão alta ({campaign.player.tension}%):</strong> descansar agora neste local pode exigir vigília ou atrair complicações se você não estiver protegido.
+                <strong>{t(`Tensão alta (${campaign.player.tension}%):`, `High tension (${campaign.player.tension}%):`, `Tension élevée (${campaign.player.tension} %) :`)}</strong>{' '}
+                {t(
+                  'descansar agora neste local pode exigir vigília ou atrair complicações se você não estiver protegido.',
+                  'resting here now may require watch duty or attract trouble if unsecured.',
+                  'se reposer ici maintenant peut exiger un tour de garde ou attirer des ennuis sans protection.',
+                )}
               </span>
             </div>
           ) : null}
@@ -282,7 +348,7 @@ export function RestCampModal({
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                   <Coffee className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  Descanso Curto
+                  {t('Descanso Curto', 'Short Rest', 'Repos court')}
                 </span>
                 <span className="font-mono-tech rounded bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 text-[10px] text-[var(--accent)]">
                   {isDnd
@@ -295,11 +361,11 @@ export function RestCampModal({
               <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-secondary)]">
                 {isDnd ? (
                   <>
-                    Avança <strong>+1h</strong>, permite gastar <strong>Dados de Vida</strong> (d{hitDieSize}{effConMod >= 0 ? `+${effConMod}` : effConMod}) e recarrega recursos curtos.
+                    {t('Avança', 'Advances', 'Avance de')} <strong>+1h</strong>{t(', permite gastar ', ', lets you spend ', ', permet de dépenser des ')}<strong>{t('Dados de Vida', 'Hit Dice', 'Dés de vie')}</strong> (d{hitDieSize}{effConMod >= 0 ? `+${effConMod}` : effConMod}){t(' e recarrega recursos curtos.', ' and recharges short-rest features.', ' et recharge les capacités courtes.')}
                   </>
                 ) : (
                   <>
-                    Avança <strong>+1h30</strong>, recupera <strong>+20 Vigor</strong> e mantém você na cena atual.
+                    {t('Avança', 'Advances', 'Avance de')} <strong>+1h30</strong>{t(', recupera ', ', restores ', ', restaure ')}<strong>+20 Vigor</strong>{t(' e mantém você na cena atual.', ' and keeps you in the current scene.', ' et vous garde dans la scène actuelle.')}
                   </>
                 )}
               </p>
@@ -317,7 +383,7 @@ export function RestCampModal({
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                   <Moon className="h-3.5 w-3.5 text-[#818cf8]" />
-                  Descanso Longo
+                  {t('Descanso Longo', 'Long Rest', 'Repos long')}
                 </span>
                 <span className="font-mono-tech rounded bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 text-[10px] text-[var(--success)]">
                   {isDnd ? '8h · 100%' : '07:30'}
@@ -326,11 +392,11 @@ export function RestCampModal({
               <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-secondary)]">
                 {isDnd ? (
                   <>
-                    <strong>100% PV</strong>, <strong>todos os Dados de Vida</strong>, Espaços de Magia, <strong>−1 Exaustão</strong>{hasMedbay ? `, +${campaign.player.level + pb} PV Temp` : ''}{partyBondBonuses.longRestInspiration ? ' e +1 Inspiração Heroica (Elo R4+)' : ''}.
+                    <strong>100% {t('PV', 'HP', 'PV')}</strong>, <strong>{t('todos os Dados de Vida', 'all Hit Dice', 'tous les Dés de vie')}</strong>, {t('Espaços de Magia', 'Spell Slots', 'Emplacements de sorts')}, <strong>−1 {t('Exaustão', 'Exhaustion', 'Épuisement')}</strong>{hasMedbay ? `, +${campaign.player.level + pb} ${t('PV Temp', 'Temp HP', 'PV temp')}` : ''}{partyBondBonuses.longRestInspiration ? t(' e +1 Inspiração Heroica (Elo R4+)', ' & +1 Heroic Inspiration (Bond R4+)', ' et +1 Inspiration héroïque (Lien R4+)') : ''}.
                   </>
                 ) : (
                   <>
-                    Passa para o <strong>Dia {(campaign.worldClock?.day ?? 1) + 1}</strong>, recupera <strong>+{longVigorGain} Vigor</strong>{hasMedbay ? ' (Enfermaria)' : ''} e alivia tensão.
+                    {t('Passa para o', 'Advances to', 'Passe au')} <strong>{t('Dia', 'Day', 'Jour')} {(campaign.worldClock?.day ?? 1) + 1}</strong>{t(', recupera ', ', restores ', ', restaure ')}<strong>+{longVigorGain} Vigor</strong>{hasMedbay ? t(' (Enfermaria)', ' (Medbay)', ' (Infirmerie)') : ''}{t(' e alivia tensão.', ' and eases tension.', ' et apaise la tension.')}
                   </>
                 )}
               </p>
@@ -342,10 +408,10 @@ export function RestCampModal({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 px-3.5 py-2.5 text-xs">
               <div>
                 <div className="font-semibold text-[var(--text-primary)]">
-                  Gastar Dados de Vida (d{hitDieSize}{effConMod >= 0 ? `+${effConMod}` : effConMod})
+                  {t('Gastar Dados de Vida', 'Spend Hit Dice', 'Dépenser des Dés de vie')} (d{hitDieSize}{effConMod >= 0 ? `+${effConMod}` : effConMod})
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)]">
-                  PV atual: {campaign.player.vigor}/{campaign.player.maxVigor} · Rolado ao confirmar
+                  {t('PV atual:', 'Current HP:', 'PV actuels :')} {campaign.player.vigor}/{campaign.player.maxVigor} · {t('Rolado ao confirmar', 'Rolled on confirm', 'Lancé à la confirmation')}
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -382,7 +448,7 @@ export function RestCampModal({
             <div className="rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/10 p-3">
               <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-[#fbbf24]">
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                <span>Alerta de Fogueira (!) — Aliados querem conversar</span>
+                <span>{t('Alerta de Fogueira (!) — Aliados querem conversar', 'Campfire Alert (!) — Allies want to talk', 'Alerte feu de camp (!) — Des alliés veulent parler')}</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {campfireCandidates.map((cand) => {
@@ -424,7 +490,7 @@ export function RestCampModal({
           {/* Focus Picker */}
           <div>
             <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              O que fazer durante essa pausa?
+              {t('O que fazer durante essa pausa?', 'What will you do during this rest?', 'Que faire pendant cette pause ?')}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -437,7 +503,7 @@ export function RestCampModal({
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                <span>Apenas descansar</span>
+                <span>{t('Apenas descansar', 'Just rest', 'Simplement se reposer')}</span>
               </button>
 
               <button
@@ -451,7 +517,7 @@ export function RestCampModal({
                 }`}
               >
                 <Heart className="h-3.5 w-3.5 shrink-0 text-[#f472b6]" />
-                <span>Vínculo com NPC</span>
+                <span>{t('Vínculo com NPC', 'Bond with NPC', 'Lien avec un PNJ')}</span>
               </button>
 
               <button
@@ -464,7 +530,7 @@ export function RestCampModal({
                 }`}
               >
                 <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
-                <span>Treinar habilidade</span>
+                <span>{t('Treinar habilidade', 'Train skill', 'Entraîner une compétence')}</span>
               </button>
 
               <button
@@ -477,7 +543,7 @@ export function RestCampModal({
                 }`}
               >
                 <Home className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
-                <span>Preparar / Refúgio</span>
+                <span>{t('Preparar / Refúgio', 'Prepare / Refuge', 'Préparer / Refuge')}</span>
               </button>
             </div>
 
@@ -485,7 +551,7 @@ export function RestCampModal({
               <div className="mt-2.5 space-y-2.5">
                 <div>
                   <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Com quem você quer interagir?
+                    {t('Com quem você quer interagir?', 'Who do you want to interact with?', 'Avec qui souhaitez-vous interagir ?')}
                   </label>
                   <select
                     value={companionName}
@@ -494,9 +560,10 @@ export function RestCampModal({
                   >
                     {partyFirst.map((n) => {
                       const rk = computeBondRank(n);
+                      const rkText = getBondRankText(rk, language);
                       return (
                         <option key={n.id} value={n.name}>
-                          {n.name} · R{rk} ({BOND_RANK_META[rk].title}) {n.inParty ? '· No Grupo' : ''}
+                          {n.name} · R{rk} ({rkText.title}) {n.inParty ? t('· No Grupo', '· In Party', '· Dans le groupe') : ''}
                           {n.wantsCampTalk ? ' · !' : ''}
                         </option>
                       );
@@ -506,7 +573,7 @@ export function RestCampModal({
 
                 <div>
                   <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Atividade de Vínculo na Pausa
+                    {t('Atividade de Vínculo na Pausa', 'Bond Activity during Rest', 'Activité de lien pendant la pause')}
                   </label>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                     {(
@@ -518,7 +585,8 @@ export function RestCampModal({
                         'romance_advance',
                       ] as CampInteractionKind[]
                     ).map((k) => {
-                      const meta = CAMP_INTERACTION_META[k];
+                      const meta = getCampInteractionText(k, language);
+                      const color = CAMP_INTERACTION_META[k].color;
                       const active = companionInteractionKind === k;
                       return (
                         <button
@@ -533,7 +601,7 @@ export function RestCampModal({
                         >
                           <div
                             className="flex items-center justify-between gap-1 text-[11px] font-semibold"
-                            style={{ color: meta.color }}
+                            style={{ color }}
                           >
                             <span>{meta.label}</span>
                             {k === 'spar_train' ? (
@@ -556,7 +624,7 @@ export function RestCampModal({
             {focus === 'train' ? (
               <div className="mt-2.5">
                 <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Qual habilidade praticar ou estudar?
+                  {t('Qual habilidade praticar ou estudar?', 'Which skill to practice or study?', 'Quelle compétence pratiquer ou étudier ?')}
                 </label>
                 {skills.length > 0 ? (
                   <select
@@ -566,7 +634,7 @@ export function RestCampModal({
                   >
                     {skills.map((sk) => (
                       <option key={sk.name} value={sk.name}>
-                        {sk.name} (Nv.{sk.level})
+                        {sk.name} ({t('Nv.', 'Lv.', 'Nv.')}{sk.level})
                       </option>
                     ))}
                   </select>
@@ -575,7 +643,7 @@ export function RestCampModal({
                     type="text"
                     value={skillName}
                     onChange={(e) => setSkillName(e.target.value)}
-                    placeholder="Ex: Primeiros Socorros, Combate, Negociação..."
+                    placeholder={t('Ex: Primeiros Socorros, Combate, Negociação...', 'e.g., First Aid, Combat, Negotiation...', 'Ex. : Premiers secours, Combat, Négociation...')}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                 )}
@@ -585,7 +653,7 @@ export function RestCampModal({
             {focus === 'refuge' ? (
               <p className="mt-2 text-[11px] text-[var(--text-muted)]">
                 <Shield className="mr-1 inline h-3 w-3 text-[var(--success)]" />
-                {flavor.refugeLabel} (Defesa atual: {campaign.stronghold?.defense ?? 20}).
+                {flavor.refugeLabel} ({t('Defesa atual:', 'Current defense:', 'Défense actuelle :')} {campaign.stronghold?.defense ?? 20}).
               </p>
             ) : null}
           </div>
@@ -593,13 +661,17 @@ export function RestCampModal({
           {/* Optional Note */}
           <div>
             <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Detalhe opcional para a IA (se quiser direcionar a pausa)
+              {t('Detalhe opcional para a IA (se quiser direcionar a pausa)', 'Optional note for the AI (if you want to steer the rest)', 'Détail optionnel pour l’IA (pour orienter la pause)')}
             </label>
             <input
               type="text"
               value={customNote}
               onChange={(e) => setCustomNote(e.target.value)}
-              placeholder="Ex: Chamo minha vizinha para jantar e conversar sobre o plano..."
+              placeholder={t(
+                'Ex: Chamo minha vizinha para jantar e conversar sobre o plano...',
+                'e.g., I invite my neighbor over for dinner to discuss the plan...',
+                'Ex. : J’invite ma voisine à dîner pour discuter du plan...',
+              )}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -608,10 +680,14 @@ export function RestCampModal({
           <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs">
             <div>
               <div className="font-medium text-[var(--text-primary)]">
-                Narrar cena de descanso com a IA
+                {t('Narrar cena de descanso com a IA', 'Narrate rest scene with AI', 'Narrer la scène de repos avec l’IA')}
               </div>
               <div className="text-[10px] text-[var(--text-muted)]">
-                Desmarque para apenas recuperar Vigor e avançar o relógio silenciosamente.
+                {t(
+                  'Desmarque para apenas recuperar Vigor e avançar o relógio silenciosamente.',
+                  'Uncheck to simply restore HP/Vigor and advance time quietly.',
+                  'Décochez pour simplement restaurer la Vigueur/PV et avancer l’horloge en silence.',
+                )}
               </div>
             </div>
             <input
@@ -630,7 +706,7 @@ export function RestCampModal({
             onClick={onClose}
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)]"
           >
-            Cancelar
+            {t('Cancelar', 'Cancel', 'Annuler')}
           </button>
           <button
             type="button"
@@ -645,8 +721,8 @@ export function RestCampModal({
             )}
             <span>
               {kind === 'short'
-                ? 'Fazer Descanso Curto'
-                : 'Fazer Descanso Longo'}
+                ? t('Fazer Descanso Curto', 'Take Short Rest', 'Prendre un repos court')
+                : t('Fazer Descanso Longo', 'Take Long Rest', 'Prendre un repos long')}
             </span>
           </button>
         </div>

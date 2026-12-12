@@ -7,7 +7,8 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { INTERACTIVE_TOUR_STEPS, type TourStep } from '../data/tourSteps';
+import { getInteractiveTourSteps, type TourStep } from '../data/tourSteps';
+import { useI18n } from '../i18n';
 
 interface InteractiveTourOverlayProps {
   open: boolean;
@@ -29,6 +30,7 @@ export function InteractiveTourOverlay({
   onClose,
   onPrepareStep,
 }: InteractiveTourOverlayProps) {
+  const { language, tr } = useI18n();
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
   const [viewport, setViewport] = useState(() => ({
@@ -36,8 +38,9 @@ export function InteractiveTourOverlay({
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
 
-  const step = INTERACTIVE_TOUR_STEPS[stepIdx] ?? INTERACTIVE_TOUR_STEPS[0];
-  const total = INTERACTIVE_TOUR_STEPS.length;
+  const steps = getInteractiveTourSteps(language);
+  const step = steps[stepIdx] ?? steps[0];
+  const total = steps.length;
   const isFirst = stepIdx === 0;
   const isLast = stepIdx === total - 1;
 
@@ -199,7 +202,7 @@ export function InteractiveTourOverlay({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Tour Interativo MYTHOS: ${step.title}`}
+      aria-label={`${tr('Tour Interativo MYTHOS:', 'MYTHOS Interactive Tour:', 'Visite Guidée MYTHOS :')} ${step.title}`}
       className="fixed inset-0 z-[95] overflow-hidden"
     >
       {/* Dimmed backdrop with smooth SVG spotlight cutout */}
@@ -255,16 +258,16 @@ export function InteractiveTourOverlay({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
             <Compass className="h-3 w-3" />
-            Tour Interativo · {stepIdx + 1} / {total}
+            {tr('Tour Interativo', 'Interactive Tour', 'Visite Guidée')} · {stepIdx + 1} / {total}
           </span>
 
           <button
             type="button"
             onClick={() => onClose(false)}
-            title="Pular Tour"
+            title={tr('Pular Tour', 'Skip Tour', 'Passer la visite')}
             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           >
-            <span>Pular</span>
+            <span>{tr('Pular', 'Skip', 'Passer')}</span>
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -298,7 +301,7 @@ export function InteractiveTourOverlay({
             className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-35"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Anterior</span>
+            <span>{tr('Anterior', 'Previous', 'Précédent')}</span>
           </button>
 
           <button
@@ -312,11 +315,11 @@ export function InteractiveTourOverlay({
             {isLast ? (
               <>
                 <Check className="h-3.5 w-3.5" />
-                <span>Concluir Tour</span>
+                <span>{tr('Concluir Tour', 'Finish Tour', 'Terminer')}</span>
               </>
             ) : (
               <>
-                <span>Próximo</span>
+                <span>{tr('Próximo', 'Next', 'Suivant')}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </>
             )}

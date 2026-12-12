@@ -24,10 +24,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildSagaGraph,
   computeSagaAnalytics,
+  getTimelineBranchColorLabel,
   pickNextBranchColor,
   TIMELINE_BRANCH_COLORS,
   type SagaGraphNode,
 } from '../engine/timelineSystem';
+import { useI18n } from '../i18n';
+import { pickLang } from '../i18n/pure';
 import type { Campaign, TimelineBranchPoint, TimelineNodeKind } from '../types/game';
 
 interface TimelineTreeModalProps {
@@ -47,45 +50,61 @@ interface TimelineTreeModalProps {
 
 const NODE_KIND_META: Record<
   TimelineNodeKind,
-  { label: string; icon: typeof CircleDot; badgeClass: string }
+  { pt: string; en: string; fr: string; icon: typeof CircleDot; badgeClass: string }
 > = {
   origin: {
-    label: 'Origem',
+    pt: 'Origem',
+    en: 'Origin',
+    fr: 'Origine',
     icon: Compass,
     badgeClass: 'text-[#d4af37] bg-[#d4af37]/15 border-[#d4af37]/40',
   },
   turn: {
-    label: 'Turno',
+    pt: 'Turno',
+    en: 'Turn',
+    fr: 'Tour',
     icon: CircleDot,
     badgeClass: 'text-[var(--text-secondary)] bg-[var(--bg-elevated)] border-[var(--border-subtle)]',
   },
   chapter: {
-    label: 'Capítulo',
+    pt: 'Capítulo',
+    en: 'Chapter',
+    fr: 'Chapitre',
     icon: Bookmark,
     badgeClass: 'text-[#38bdf8] bg-[#38bdf8]/15 border-[#38bdf8]/40',
   },
   world_event: {
-    label: 'Evento',
+    pt: 'Evento',
+    en: 'Event',
+    fr: 'Événement',
     icon: Zap,
     badgeClass: 'text-[#fbbf24] bg-[#fbbf24]/15 border-[#fbbf24]/40',
   },
   crisis: {
-    label: 'Crise',
+    pt: 'Crise',
+    en: 'Crisis',
+    fr: 'Crise',
     icon: AlertTriangle,
     badgeClass: 'text-[#f87171] bg-[#f87171]/15 border-[#f87171]/40',
   },
   branch_root: {
-    label: 'E Se?',
+    pt: 'E Se?',
+    en: 'What If?',
+    fr: 'Et Si ?',
     icon: GitBranch,
     badgeClass: 'text-[#a78bfa] bg-[#a78bfa]/15 border-[#a78bfa]/40',
   },
   manual_mark: {
-    label: 'Marco',
+    pt: 'Marco',
+    en: 'Milestone',
+    fr: 'Jalon',
     icon: Flag,
     badgeClass: 'text-[#4ade80] bg-[#4ade80]/15 border-[#4ade80]/40',
   },
   ending: {
-    label: 'Epílogo',
+    pt: 'Epílogo',
+    en: 'Epilogue',
+    fr: 'Épilogue',
     icon: Trophy,
     badgeClass: 'text-[#f472b6] bg-[#f472b6]/15 border-[#f472b6]/40',
   },
@@ -107,6 +126,8 @@ export function TimelineTreeModal({
   onSwitchCampaign,
   onCreateManualMark,
 }: TimelineTreeModalProps) {
+  const { language } = useI18n();
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [tab, setTab] = useState<'tree' | 'stats'>('tree');
   const [search, setSearch] = useState('');
   const [filterLaneCampaignId, setFilterLaneCampaignId] = useState<string | null>(null);
@@ -232,7 +253,7 @@ export function TimelineTreeModal({
 
   const handleOpenBranchForm = () => {
     if (!selectedNode) return;
-    setBranchName(`E se: ${selectedNode.title.slice(0, 32)}`);
+    setBranchName(`${t('E se:', 'What if:', 'Et si :')} ${selectedNode.title.slice(0, 32)}`);
     setBranchColor(pickNextBranchColor(graph.lanes.map((l) => l.branchColor)));
     setBranchFormOpen(true);
   };
@@ -244,7 +265,9 @@ export function TimelineTreeModal({
       await onBranchFromNode({
         sourceCampaignId: selectedNode.campaignId,
         node: selectedNode,
-        branchName: branchName.trim() || `E se: Turno ${selectedNode.turn}`,
+        branchName:
+          branchName.trim() ||
+          `${t('E se: Turno', 'What if: Turn', 'Et si : Tour')} ${selectedNode.turn}`,
         branchColor,
       });
       setBranchFormOpen(false);
@@ -255,7 +278,9 @@ export function TimelineTreeModal({
   };
 
   const handleSubmitMark = () => {
-    const clean = markLabel.trim() || `Checkpoint · Turno ${activeCampaign.turnCount}`;
+    const clean =
+      markLabel.trim() ||
+      `${t('Checkpoint · Turno', 'Checkpoint · Turn', 'Point de contrôle · Tour')} ${activeCampaign.turnCount}`;
     onCreateManualMark(clean);
     setMarkLabel('');
     setMarkInputOpen(false);
@@ -269,7 +294,7 @@ export function TimelineTreeModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Árvore de Linhas Temporais E Se?"
+        aria-label={t('Árvore de Linhas Temporais E Se?', 'What-If Timeline Tree', 'Arbre des Lignes Temporelles Et Si ?')}
         className="flex h-[94dvh] w-full max-w-[1360px] flex-col overflow-hidden rounded-t-3xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] shadow-[0_24px_80px_rgba(0,0,0,0.72)] sm:h-[90vh] sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -282,15 +307,21 @@ export function TimelineTreeModal({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display truncate text-base font-semibold text-[var(--text-primary)] sm:text-lg">
-                  Linhas Temporais · {activeCampaign.world.title}
+                  {t('Linhas Temporais', 'Timelines', 'Lignes Temporelles')} · {activeCampaign.world.title}
                 </h2>
                 <span className="rounded-full border border-[#a78bfa]/40 bg-[#a78bfa]/12 px-2 py-0.5 text-[10px] font-semibold text-[#c4b5fd]">
                   {graph.lanes.length}{' '}
-                  {graph.lanes.length === 1 ? 'linha' : 'linhas'}
+                  {graph.lanes.length === 1
+                    ? t('linha', 'timeline', 'ligne')
+                    : t('linhas', 'timelines', 'lignes')}
                 </span>
               </div>
               <p className="truncate text-[11px] text-[var(--text-muted)]">
-                Explore decisões passadas e ramifique futuros alternativos ("E Se?") sem perder seu save original.
+                {t(
+                  'Explore decisões passadas e ramifique futuros alternativos ("E Se?") sem perder seu save original.',
+                  'Explore past choices and branch into alternate futures ("What If?") without losing your original save.',
+                  'Explorez vos choix passés et créez des futurs alternatifs (« Et Si ? ») sans perdre votre sauvegarde d’origine.',
+                )}
               </p>
             </div>
           </div>
@@ -307,7 +338,7 @@ export function TimelineTreeModal({
                 }`}
               >
                 <GitBranch className="h-3.5 w-3.5" />
-                <span>Árvore</span>
+                <span>{t('Árvore', 'Tree', 'Arbre')}</span>
               </button>
               <button
                 type="button"
@@ -319,7 +350,7 @@ export function TimelineTreeModal({
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
-                <span>Estatísticas</span>
+                <span>{t('Estatísticas', 'Stats', 'Statistiques')}</span>
               </button>
             </div>
 
@@ -329,13 +360,13 @@ export function TimelineTreeModal({
               className="hidden items-center gap-1.5 rounded-xl border border-[#4ade80]/40 bg-[#4ade80]/12 px-3 py-1.5 text-xs font-semibold text-[#4ade80] transition hover:bg-[#4ade80]/20 sm:inline-flex"
             >
               <Flag className="h-3.5 w-3.5" />
-              <span>Marcar Agora</span>
+              <span>{t('Marcar Agora', 'Mark Now', 'Marquer')}</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fechar Linhas Temporais"
+              aria-label={t('Fechar Linhas Temporais', 'Close Timelines', 'Fermer les Lignes Temporelles')}
               className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
@@ -354,7 +385,7 @@ export function TimelineTreeModal({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSubmitMark();
               }}
-              placeholder={`Ex.: Antes de negociar no ${activeCampaign.currentLocation}`}
+              placeholder={`${t('Ex.: Antes de negociar no', 'e.g. Before negotiating at', 'Ex. : Avant de négocier à')} ${activeCampaign.currentLocation}`}
               className="min-w-[180px] flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[#4ade80]"
             />
             <button
@@ -362,14 +393,14 @@ export function TimelineTreeModal({
               onClick={handleSubmitMark}
               className="rounded-lg bg-[#4ade80] px-3 py-1.5 text-xs font-semibold text-[#08140d] transition hover:brightness-110"
             >
-              Salvar Marco Exato
+              {t('Salvar Marco Exato', 'Save Exact Milestone', 'Enregistrer le Jalon')}
             </button>
             <button
               type="button"
               onClick={() => setMarkInputOpen(false)}
               className="rounded-lg px-2 py-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
-              Cancelar
+              {t('Cancelar', 'Cancel', 'Annuler')}
             </button>
           </div>
         ) : null}
@@ -387,7 +418,7 @@ export function TimelineTreeModal({
                     : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                 }`}
               >
-                Todas ({graph.lanes.length})
+                {t('Todas', 'All', 'Toutes')} ({graph.lanes.length})
               </button>
               {graph.lanes.map((lane) => {
                 const activeFilter = filterLaneCampaignId === lane.campaignId;
@@ -414,7 +445,7 @@ export function TimelineTreeModal({
                     </span>
                     {lane.isActive ? (
                       <span className="rounded bg-[var(--accent)]/20 px-1 text-[9px] font-bold uppercase text-[var(--accent)]">
-                        Atual
+                        {t('Atual', 'Current', 'Actuel')}
                       </span>
                     ) : null}
                   </button>
@@ -429,7 +460,7 @@ export function TimelineTreeModal({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Filtrar cenas, locais..."
+                  placeholder={t('Filtrar cenas, locais...', 'Filter scenes, locations...', 'Filtrer scènes, lieux...')}
                   className="w-40 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-8 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:w-52"
                 />
               </div>
@@ -438,7 +469,7 @@ export function TimelineTreeModal({
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.65, +(z - 0.15).toFixed(2)))}
-                  title="Diminuir zoom"
+                  title={t('Diminuir zoom', 'Zoom out', 'Dézoomer')}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <ZoomOut className="h-3.5 w-3.5" />
@@ -449,7 +480,7 @@ export function TimelineTreeModal({
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.min(1.35, +(z + 0.15).toFixed(2)))}
-                  title="Aumentar zoom"
+                  title={t('Aumentar zoom', 'Zoom in', 'Zoomer')}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <ZoomIn className="h-3.5 w-3.5" />
@@ -457,7 +488,7 @@ export function TimelineTreeModal({
                 <button
                   type="button"
                   onClick={() => setZoom(1)}
-                  title="Resetar zoom"
+                  title={t('Resetar zoom', 'Reset zoom', 'Réinitialiser le zoom')}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <Maximize2 className="h-3.5 w-3.5" />
@@ -624,10 +655,10 @@ export function TimelineTreeModal({
                             className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${meta.badgeClass}`}
                           >
                             <Icon className="h-2.5 w-2.5" />
-                            {meta.label}
+                            {pickLang(language, meta.pt, meta.en, meta.fr)}
                           </span>
                           <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">
-                            T{node.turn} · C{node.chapter}
+                            {t('T', 'T', 'T')}{node.turn} · {t('C', 'Ch', 'Ch')}{node.chapter}
                           </span>
                         </div>
 
@@ -644,11 +675,11 @@ export function TimelineTreeModal({
                             <span
                               style={{ backgroundColor: node.branchColor }}
                               className="h-2 w-2 shrink-0 animate-pulse rounded-full"
-                              title="Posição Atual"
+                              title={t('Posição Atual', 'Current Position', 'Position Actuelle')}
                             />
                           ) : node.hasSnapshot ? (
                             <span
-                              title="Snapshot exato disponível"
+                              title={t('Snapshot exato disponível', 'Exact snapshot available', 'Instantané exact disponible')}
                               className="text-[9px] font-semibold text-[#4ade80]"
                             >
                               ●
@@ -666,7 +697,11 @@ export function TimelineTreeModal({
             <div className="flex-1 overflow-y-auto p-3 sm:hidden">
               <div className="mb-2.5 flex items-center justify-between">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  Toque em qualquer momento para inspecionar ou ramificar
+                  {t(
+                    'Toque em qualquer momento para inspecionar ou ramificar',
+                    'Tap any moment to inspect or branch',
+                    'Touchez un moment pour l’inspecter ou bifurquer',
+                  )}
                 </span>
                 <button
                   type="button"
@@ -674,7 +709,7 @@ export function TimelineTreeModal({
                   className="inline-flex items-center gap-1 rounded-lg border border-[#4ade80]/40 bg-[#4ade80]/12 px-2 py-1 text-[10px] font-semibold text-[#4ade80]"
                 >
                   <Flag className="h-3 w-3" />
-                  Marcar
+                  {t('Marcar', 'Mark', 'Marquer')}
                 </button>
               </div>
 
@@ -714,7 +749,7 @@ export function TimelineTreeModal({
                               className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-semibold uppercase ${meta.badgeClass}`}
                             >
                               <Icon className="h-2.5 w-2.5" />
-                              {meta.label}
+                              {pickLang(language, meta.pt, meta.en, meta.fr)}
                             </span>
                             <span
                               style={{ color: node.branchColor }}
@@ -724,7 +759,7 @@ export function TimelineTreeModal({
                             </span>
                           </div>
                           <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">
-                            T{node.turn} · Cap {node.chapter}
+                            T{node.turn} · {t('Cap', 'Ch', 'Ch')} {node.chapter}
                           </span>
                         </div>
                         <p className="mt-1.5 text-xs font-semibold text-[var(--text-primary)]">
@@ -769,8 +804,8 @@ export function TimelineTreeModal({
                       }`}
                     >
                       {selectedNode.hasSnapshot
-                        ? 'Snapshot Exato'
-                        : 'Corte Retroativo'}
+                        ? t('Snapshot Exato', 'Exact Snapshot', 'Instantané Exact')
+                        : t('Corte Retroativo', 'Retroactive Cut', 'Coupure Rétroactive')}
                     </span>
                   </div>
 
@@ -780,7 +815,7 @@ export function TimelineTreeModal({
 
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
                     <span className="font-mono-tech">
-                      Turno {selectedNode.turn} · Cap. {selectedNode.chapter}
+                      {t('Turno', 'Turn', 'Tour')} {selectedNode.turn} · {t('Cap.', 'Ch.', 'Ch.')} {selectedNode.chapter}
                     </span>
                     <span>·</span>
                     <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
@@ -792,7 +827,7 @@ export function TimelineTreeModal({
                   {selectedNode.choiceSummary ? (
                     <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-3">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Decisão / Momento
+                        {t('Decisão / Momento', 'Decision / Moment', 'Décision / Moment')}
                       </p>
                       <p className="mt-1 text-xs leading-relaxed text-[var(--text-primary)]">
                         {selectedNode.choiceSummary}
@@ -803,24 +838,26 @@ export function TimelineTreeModal({
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3 py-2">
                       <span className="text-[10px] text-[var(--text-muted)]">
-                        {activeCampaign.ruleset === 'dnd5e_2024' ? 'PV' : 'Vigor'}
+                        {activeCampaign.ruleset === 'dnd5e_2024'
+                          ? t('PV', 'HP', 'PV')
+                          : t('Vigor', 'Vigor', 'Vigueur')}
                       </span>
                       <div className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                         <Heart className="h-3.5 w-3.5 text-[var(--danger)]" />
                         <span>
                           {selectedNode.maxVigor
                             ? activeCampaign.ruleset === 'dnd5e_2024'
-                              ? `${selectedNode.vigor}/${selectedNode.maxVigor} PV`
+                              ? `${selectedNode.vigor}/${selectedNode.maxVigor} ${t('PV', 'HP', 'PV')}`
                               : `${Math.round((selectedNode.vigor / Math.max(1, selectedNode.maxVigor)) * 100)}%`
                             : activeCampaign.ruleset === 'dnd5e_2024'
-                              ? `${selectedNode.vigor} PV`
+                              ? `${selectedNode.vigor} ${t('PV', 'HP', 'PV')}`
                               : `${selectedNode.vigor}%`}
                         </span>
                       </div>
                     </div>
                     <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3 py-2">
                       <span className="text-[10px] text-[var(--text-muted)]">
-                        Tensão
+                        {t('Tensão', 'Tension', 'Tension')}
                       </span>
                       <div className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                         <Zap className="h-3.5 w-3.5 text-[var(--warning)]" />
@@ -832,7 +869,7 @@ export function TimelineTreeModal({
                   {selectedNode.highlights.length > 0 ? (
                     <div className="mt-3">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Consequências Registradas
+                        {t('Consequências Registradas', 'Recorded Consequences', 'Conséquences Enregistrées')}
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {selectedNode.highlights.map((h, i) => (
@@ -859,7 +896,7 @@ export function TimelineTreeModal({
                         className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--accent)] transition hover:brightness-110"
                       >
                         <ArrowRight className="h-3.5 w-3.5" />
-                        <span>Abrir Linha "{selectedNode.branchName}"</span>
+                        <span>{t('Abrir Linha', 'Open Timeline', 'Ouvrir la Ligne')} "{selectedNode.branchName}"</span>
                       </button>
                     ) : null}
 
@@ -870,41 +907,53 @@ export function TimelineTreeModal({
                         className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-3.5 py-2.5 text-xs font-semibold text-[var(--accent-contrast)] shadow-md transition hover:brightness-110"
                       >
                         <GitBranch className="h-4 w-4" />
-                        <span>Ramificar daqui ("E Se?")</span>
+                        <span>{t('Ramificar daqui ("E Se?")', 'Branch from here ("What If?")', 'Bifurquer ici (« Et Si ? »)')}</span>
                       </button>
                     ) : (
                       <div className="rounded-2xl border border-[#a78bfa]/45 bg-[#a78bfa]/8 p-3">
                         <p className="flex items-center gap-1.5 text-xs font-semibold text-[#c4b5fd]">
                           <Sparkles className="h-3.5 w-3.5" />
-                          Criar Linha Temporal Alternativa
+                          {t('Criar Linha Temporal Alternativa', 'Create Alternate Timeline', 'Créer une Ligne Temporelle Alternative')}
                         </p>
                         <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                           {selectedNode.hasSnapshot
-                            ? 'Clona o estado exato deste momento sem alterar sua campanha original.'
-                            : 'Cria uma nova campanha com a narrativa cortada até este turno (save original preservado).'}
+                            ? t(
+                                'Clona o estado exato deste momento sem alterar sua campanha original.',
+                                'Clones the exact state of this moment without altering your original campaign.',
+                                'Clone l’état exact de ce moment sans modifier votre campagne d’origine.',
+                              )
+                            : t(
+                                'Cria uma nova campanha com a narrativa cortada até este turno (save original preservado).',
+                                'Creates a new campaign with the narrative cut to this turn (original save preserved).',
+                                'Crée une nouvelle campagne coupée à ce tour (sauvegarde d’origine préservée).',
+                              )}
                         </p>
 
                         <label className="mt-2.5 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                          Nome da Linha Alternativa
+                          {t('Nome da Linha Alternativa', 'Alternate Timeline Name', 'Nom de la Ligne Alternative')}
                         </label>
                         <input
                           type="text"
                           value={branchName}
                           onChange={(e) => setBranchName(e.target.value)}
-                          placeholder="Ex.: E se eu aceitasse o acordo?"
+                          placeholder={t(
+                            'Ex.: E se eu aceitasse o acordo?',
+                            'e.g. What if I took the deal?',
+                            'Ex. : Et si j’acceptais l’accord ?',
+                          )}
                           className="mt-1 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[#a78bfa]"
                         />
 
                         <div className="mt-2.5 flex items-center gap-1.5">
                           <span className="text-[10px] text-[var(--text-muted)]">
-                            Cor:
+                            {t('Cor:', 'Color:', 'Couleur :')}
                           </span>
                           {TIMELINE_BRANCH_COLORS.map((c) => (
                             <button
                               key={c.id}
                               type="button"
                               onClick={() => setBranchColor(c.hex)}
-                              title={c.label}
+                              title={getTimelineBranchColorLabel(c.id, language)}
                               style={{ backgroundColor: c.hex }}
                               className={`h-5 w-5 rounded-full transition ${
                                 branchColor === c.hex
@@ -924,7 +973,9 @@ export function TimelineTreeModal({
                           >
                             <GitBranch className="h-3.5 w-3.5" />
                             <span>
-                              {isBranching ? 'Criando...' : 'Criar e Jogar'}
+                              {isBranching
+                                ? t('Criando...', 'Creating...', 'Création...')
+                                : t('Criar e Jogar', 'Create & Play', 'Créer & Jouer')}
                             </span>
                           </button>
                           <button
@@ -932,7 +983,7 @@ export function TimelineTreeModal({
                             onClick={() => setBranchFormOpen(false)}
                             className="rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           >
-                            Cancelar
+                            {t('Cancelar', 'Cancel', 'Annuler')}
                           </button>
                         </div>
                       </div>
@@ -942,7 +993,11 @@ export function TimelineTreeModal({
               ) : (
                 <div className="flex flex-1 flex-col items-center justify-center text-center text-xs text-[var(--text-muted)]">
                   <History className="mb-2 h-6 w-6 opacity-50" />
-                  Selecione um nó na árvore para inspecionar.
+                  {t(
+                    'Selecione um nó na árvore para inspecionar.',
+                    'Select a node in the tree to inspect.',
+                    'Sélectionnez un nœud de l’arbre pour l’inspecter.',
+                  )}
                 </div>
               )}
             </aside>
@@ -954,42 +1009,42 @@ export function TimelineTreeModal({
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
                   {
-                    label: 'Linhas Temporais',
+                    label: t('Linhas Temporais', 'Timelines', 'Lignes Temporelles'),
                     value: analytics.totalBranches,
                     color: '#a78bfa',
                   },
                   {
-                    label: 'Turnos Explorados',
+                    label: t('Turnos Explorados', 'Turns Explored', 'Tours Explorés'),
                     value: analytics.totalTurnsExplored,
                     color: '#d4af37',
                   },
                   {
-                    label: 'Locais Únicos',
+                    label: t('Locais Únicos', 'Unique Locations', 'Lieux Uniques'),
                     value: analytics.uniqueLocationsCount,
                     color: '#4ade80',
                   },
                   {
-                    label: 'NPCs Conhecidos',
+                    label: t('NPCs Conhecidos', 'Known NPCs', 'PNJ Connus'),
                     value: analytics.uniqueNpcsCount,
                     color: '#f472b6',
                   },
                   {
-                    label: 'Capítulo Máximo',
+                    label: t('Capítulo Máximo', 'Max Chapter', 'Chapitre Max'),
                     value: analytics.maxChapterReached,
                     color: '#38bdf8',
                   },
                   {
-                    label: 'Eventos Resolvidos',
+                    label: t('Eventos Resolvidos', 'Events Resolved', 'Événements Résolus'),
                     value: analytics.worldEventsResolved,
                     color: '#fbbf24',
                   },
                   {
-                    label: 'Crises Enfrentadas',
+                    label: t('Crises Enfrentadas', 'Crises Faced', 'Crises Affrontées'),
                     value: analytics.crisesFaced,
                     color: '#f87171',
                   },
                   {
-                    label: 'Finais Desbloqueados',
+                    label: t('Finais Desbloqueados', 'Endings Unlocked', 'Fins Débloquées'),
                     value: analytics.endingsUnlocked,
                     color: '#c084fc',
                   },
@@ -1013,7 +1068,7 @@ export function TimelineTreeModal({
 
               <div className="mt-6">
                 <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Linhas Temporais desta Saga ({graph.lanes.length})
+                  {t('Linhas Temporais desta Saga', 'Timelines in This Saga', 'Lignes Temporelles de cette Saga')} ({graph.lanes.length})
                 </h3>
                 <div className="mt-3 space-y-2.5">
                   {graph.lanes.map((lane) => (
@@ -1031,14 +1086,14 @@ export function TimelineTreeModal({
                             {lane.branchName}
                           </p>
                           <p className="text-xs text-[var(--text-muted)]">
-                            Turno {lane.turnCount} ·{' '}
+                            {t('Turno', 'Turn', 'Tour')} {lane.turnCount} ·{' '}
                             {lane.status === 'active'
-                              ? 'Ativa'
+                              ? t('Ativa', 'Active', 'Active')
                               : lane.status === 'ended_victory'
-                                ? 'Final Concluído'
+                                ? t('Final Concluído', 'Victory Ending', 'Fin Victorieuse')
                                 : lane.status === 'ended_fallen'
-                                  ? 'Caído'
-                                  : 'Em Crise'}
+                                  ? t('Caído', 'Fallen', 'Déchu')
+                                  : t('Em Crise', 'In Crisis', 'En Crise')}
                           </p>
                         </div>
                       </div>
@@ -1046,7 +1101,7 @@ export function TimelineTreeModal({
                       {lane.isActive ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#4ade80]/40 bg-[#4ade80]/15 px-3 py-1 text-xs font-semibold text-[#4ade80]">
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Linha Aberta
+                          {t('Linha Aberta', 'Active Timeline', 'Ligne Ouverte')}
                         </span>
                       ) : (
                         <button
@@ -1057,7 +1112,7 @@ export function TimelineTreeModal({
                           }}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
                         >
-                          <span>Alternar para esta Linha</span>
+                          <span>{t('Alternar para esta Linha', 'Switch to This Timeline', 'Basculer sur cette Ligne')}</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </button>
                       )}

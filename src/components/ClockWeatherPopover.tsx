@@ -16,11 +16,12 @@ import {
   advanceClockByMinutes,
   derivePeriodFromHour,
   formatClockTime,
-  TIME_ADVANCE_MODE_META,
   WEATHER_KEYS,
   WEATHER_META,
   WORLD_PERIOD_META,
 } from '../engine/rpgSystem';
+import { getTimeAdvanceMeta } from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type {
   LanguageId,
   TimeAdvanceMode,
@@ -106,6 +107,7 @@ export function ClockWeatherPopover({
 
   if (!open) return null;
 
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const period = derivePeriodFromHour(hour);
   const weatherMeta = WEATHER_META[weatherType];
   const ActiveWeatherIcon = WEATHER_ICON[weatherType];
@@ -137,7 +139,7 @@ export function ClockWeatherPopover({
 
     onUpdateClock(
       next,
-      `Relógio atualizado: Dia ${next.day} · ${formatClockTime(safeHour, safeMinute)} (${next.weather})`,
+      `${t('Relógio atualizado: Dia', 'Clock updated: Day', 'Horloge mise à jour : Jour')} ${next.day} · ${formatClockTime(safeHour, safeMinute)} (${next.weather})`,
     );
     onClose();
   };
@@ -160,7 +162,7 @@ export function ClockWeatherPopover({
     );
     onUpdateClock(
       next,
-      `Tempo avançado (${label}): Dia ${next.day} · ${formatClockTime(next.hour, next.minute)}`,
+      `${t('Tempo avançado', 'Time advanced', 'Temps avancé')} (${label}): ${t('Dia', 'Day', 'Jour')} ${next.day} · ${formatClockTime(next.hour, next.minute)}`,
     );
   };
 
@@ -169,7 +171,7 @@ export function ClockWeatherPopover({
       className="animate-backdrop-in fixed inset-0 z-50 flex items-start justify-center bg-black/55 p-4 pt-14 backdrop-blur-sm sm:pt-16"
       onClick={onClose}
       role="dialog"
-      aria-label="Personalizar Relógio e Clima"
+      aria-label={t('Personalizar Relógio e Clima', 'Customize Clock & Weather', 'Personnaliser l’Horloge et la Météo')}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -183,10 +185,10 @@ export function ClockWeatherPopover({
             </span>
             <div>
               <h2 className="font-display text-sm font-semibold tracking-wide text-[var(--text-primary)]">
-                Relógio, Ritmo & Clima do Mundo
+                {t('Relógio, Ritmo & Clima do Mundo', 'World Clock, Pace & Weather', 'Horloge, Rythme & Météo du Monde')}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Dia {day} · {formatClockTime(hour, minute)} ({WORLD_PERIOD_META[period].label[language]}) ·{' '}
+                {t('Dia', 'Day', 'Jour')} {day} · {formatClockTime(hour, minute)} ({WORLD_PERIOD_META[period].label[language]}) ·{' '}
                 {weatherMeta.label[language]}
               </p>
             </div>
@@ -207,7 +209,7 @@ export function ClockWeatherPopover({
             <div className="mb-2 flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 <FastForward className="h-3.5 w-3.5 text-[var(--accent)]" />
-                Avanço Rápido
+                {t('Avanço Rápido', 'Quick Advance', 'Avance Rapide')}
               </span>
               <span className="font-mono-tech text-xs font-semibold text-[var(--accent)]">
                 {formatClockTime(hour, minute)}
@@ -216,9 +218,9 @@ export function ClockWeatherPopover({
             <div className="grid grid-cols-4 gap-1.5">
               {[
                 { mins: 15, label: '+15 min' },
-                { mins: 60, label: '+1 hora' },
-                { mins: 180, label: '+3 horas' },
-                { mins: 360, label: '+6 horas' },
+                { mins: 60, label: t('+1 hora', '+1 hour', '+1 heure') },
+                { mins: 180, label: t('+3 horas', '+3 hours', '+3 heures') },
+                { mins: 360, label: t('+6 horas', '+6 hours', '+6 heures') },
               ].map((btn) => (
                 <button
                   key={btn.label}
@@ -235,42 +237,45 @@ export function ClockWeatherPopover({
           {/* Time Advance Mode */}
           <div>
             <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Como o Tempo Avança nos Turnos
+              {t('Como o Tempo Avança nos Turnos', 'How Time Advances Per Turn', 'Progression du Temps par Tour')}
             </label>
             <div className="grid grid-cols-3 gap-2">
               {(['ai_auto', 'fixed_step', 'manual'] as TimeAdvanceMode[]).map(
-                (mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setAdvanceMode(mode)}
-                    className={`rounded-xl border p-2.5 text-left transition ${
-                      advanceMode === mode
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    <div
-                      className={`text-xs font-semibold ${
+                (mode) => {
+                  const modeMeta = getTimeAdvanceMeta(mode, language);
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setAdvanceMode(mode)}
+                      className={`rounded-xl border p-2.5 text-left transition ${
                         advanceMode === mode
-                          ? 'text-[var(--accent)]'
-                          : 'text-[var(--text-primary)]'
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
                       }`}
                     >
-                      {TIME_ADVANCE_MODE_META[mode].label}
-                    </div>
-                    <div className="mt-0.5 text-[10px] leading-snug text-[var(--text-muted)]">
-                      {TIME_ADVANCE_MODE_META[mode].desc}
-                    </div>
-                  </button>
-                ),
+                      <div
+                        className={`text-xs font-semibold ${
+                          advanceMode === mode
+                            ? 'text-[var(--accent)]'
+                            : 'text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {modeMeta.label}
+                      </div>
+                      <div className="mt-0.5 text-[10px] leading-snug text-[var(--text-muted)]">
+                        {modeMeta.desc}
+                      </div>
+                    </button>
+                  );
+                },
               )}
             </div>
 
             {advanceMode === 'fixed_step' ? (
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-[var(--text-secondary)]">
-                  Avançar por turno:
+                  {t('Avançar por turno:', 'Advance per turn:', 'Avancer par tour :')}
                 </span>
                 {FIXED_STEPS.map((st) => (
                   <button
@@ -294,7 +299,7 @@ export function ClockWeatherPopover({
           <div className="grid grid-cols-3 gap-2.5">
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Dia
+                {t('Dia', 'Day', 'Jour')}
               </label>
               <input
                 type="number"
@@ -307,7 +312,7 @@ export function ClockWeatherPopover({
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Hora (0–23)
+                {t('Hora (0–23)', 'Hour (0–23)', 'Heure (0–23)')}
               </label>
               <input
                 type="number"
@@ -322,7 +327,7 @@ export function ClockWeatherPopover({
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Minuto (0–59)
+                {t('Minuto (0–59)', 'Minute (0–59)', 'Minute (0–59)')}
               </label>
               <input
                 type="number"
@@ -340,13 +345,17 @@ export function ClockWeatherPopover({
 
           <div>
             <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Calendário / Data Personalizada (opcional)
+              {t('Calendário / Data Personalizada (opcional)', 'Custom Calendar / Date (optional)', 'Calendrier / Date Personnalisée (optionnel)')}
             </label>
             <input
               type="text"
               value={dateLabel}
               onChange={(e) => setDateLabel(e.target.value)}
-              placeholder="Ex: 14 de Outubro, 2026 · ou · Lua Minguante, Ano 412"
+              placeholder={t(
+                'Ex: 14 de Outubro, 2026 · ou · Lua Minguante, Ano 412',
+                'e.g. October 14, 2026 · or · Waning Moon, Year 412',
+                'Ex. : 14 octobre 2026 · ou · Lune Décroissante, An 412',
+              )}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -355,7 +364,7 @@ export function ClockWeatherPopover({
           <div>
             <div className="mb-2 flex items-center justify-between">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Clima Atual
+                {t('Clima Atual', 'Current Weather', 'Météo Actuelle')}
               </label>
               <span
                 className="inline-flex items-center gap-1 text-[11px] font-medium"
@@ -393,7 +402,7 @@ export function ClockWeatherPopover({
               })}
             </div>
             <p className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 px-3 py-2 text-[11px] text-[var(--text-secondary)]">
-              <strong style={{ color: weatherMeta.color }}>Efeito no RPG:</strong>{' '}
+              <strong style={{ color: weatherMeta.color }}>{t('Efeito no RPG:', 'RPG Effect:', 'Effet JDR :')}</strong>{' '}
               {weatherMeta.effectHint[language]}
             </p>
           </div>
@@ -401,14 +410,18 @@ export function ClockWeatherPopover({
           {/* Optional Event Countdown */}
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
             <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Contagem Regressiva de Evento (Opcional)
+              {t('Contagem Regressiva de Evento (Opcional)', 'Event Countdown (Optional)', 'Compte à Rebours d’Événement (Optionnel)')}
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={countdownLabel}
                 onChange={(e) => setCountdownLabel(e.target.value)}
-                placeholder="Ex: Início do Surto / Eclipse / Chegada da Frota"
+                placeholder={t(
+                  'Ex: Início do Surto / Eclipse / Chegada da Frota',
+                  'e.g. Outbreak Start / Eclipse / Fleet Arrival',
+                  'Ex. : Début de l’Épidémie / Éclipse / Arrivée de la Flotte',
+                )}
                 className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
               />
               <input
@@ -417,12 +430,12 @@ export function ClockWeatherPopover({
                 max={999}
                 value={countdownDays}
                 onChange={(e) => setCountdownDays(Number(e.target.value))}
-                title="Dias restantes"
+                title={t('Dias restantes', 'Days remaining', 'Jours restants')}
                 className="font-mono-tech w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-center text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
               />
             </div>
             <p className="mt-1.5 text-[10px] text-[var(--text-muted)]">
-              Deixe em branco para ocultar a contagem regressiva.
+              {t('Deixe em branco para ocultar a contagem regressiva.', 'Leave blank to hide countdown.', 'Laissez vide pour masquer le compte à rebours.')}
             </p>
           </div>
         </div>
@@ -434,14 +447,14 @@ export function ClockWeatherPopover({
             onClick={onClose}
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            Cancelar
+            {t('Cancelar', 'Cancel', 'Annuler')}
           </button>
           <button
             type="button"
             onClick={handleApply}
             className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#111] shadow transition hover:brightness-110"
           >
-            Salvar Relógio & Clima
+            {t('Salvar Relógio & Clima', 'Save Clock & Weather', 'Enregistrer Horloge & Météo')}
           </button>
         </div>
       </div>

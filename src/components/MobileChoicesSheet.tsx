@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { INTENT_LABELS } from '../data/presets';
 import { assessSuggestedAction } from '../engine/diceEngine';
 import { ATTRIBUTE_META, formatModifier } from '../engine/rpgSystem';
+import { pickLang } from '../i18n';
 import type {
   ActionIntent,
   Campaign,
@@ -71,7 +72,7 @@ export function MobileChoicesSheet({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Suas Escolhas"
+      aria-label={pickLang(language, 'Suas Escolhas', 'Your Choices', 'Vos Choix')}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -93,10 +94,10 @@ export function MobileChoicesSheet({
             </span>
             <div>
               <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                Suas Escolhas
+                {pickLang(language, 'Suas Escolhas', 'Your Choices', 'Vos Choix')}
               </h3>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Toque para agir ou no lápis para editar
+                {pickLang(language, 'Toque para agir ou no lápis para editar', 'Tap to act or pencil to edit', 'Touchez pour agir ou le crayon pour éditer')}
               </p>
             </div>
           </div>
@@ -104,7 +105,7 @@ export function MobileChoicesSheet({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar escolhas"
+            aria-label={pickLang(language, 'Fechar escolhas', 'Close choices', 'Fermer choix')}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] active:scale-95"
           >
             <X className="h-4 w-4" />
@@ -178,7 +179,7 @@ export function MobileChoicesSheet({
                         </span>
                       ) : (
                         <span className="rounded-md bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 text-[10px] font-semibold tracking-normal normal-case text-[var(--success)]">
-                          Livre
+                          {pickLang(language, 'Livre', 'Free', 'Libre')}
                         </span>
                       )}
                       {action.unlockHint ? (
@@ -200,7 +201,7 @@ export function MobileChoicesSheet({
                     onClose();
                     onCustomizeAction(e, action);
                   }}
-                  aria-label="Editar escolha antes de enviar"
+                  aria-label={pickLang(language, 'Editar escolha antes de enviar', 'Edit choice before sending', 'Éditer le choix avant envoi')}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] active:scale-95"
                 >
                   <Pencil className="h-3.5 w-3.5" />

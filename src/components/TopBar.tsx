@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { UI_COPY } from '../data/presets';
 import { formatClockTime, WEATHER_META } from '../engine/rpgSystem';
-import type { AppSettings, AppView, Campaign } from '../types/game';
+import { SUPPORTED_LANGUAGES, useI18n } from '../i18n';
+import type { AppSettings, AppView, Campaign, LanguageId } from '../types/game';
 import { WEATHER_ICON } from './ClockWeatherPopover';
 import type { ZenRailMode } from './ZenLeftRail';
 
@@ -40,6 +41,7 @@ interface TopBarProps {
   onToggleColorMode: () => void;
   onOpenDocs?: () => void;
   onOpenSettings: (initialTab?: 'ai' | 'game' | 'reading') => void;
+  onChangeLanguage?: (lang: LanguageId) => void;
 }
 
 export function TopBar({
@@ -61,8 +63,10 @@ export function TopBar({
   onToggleColorMode,
   onOpenDocs,
   onOpenSettings,
+  onChangeLanguage,
 }: TopBarProps) {
   const copy = UI_COPY[settings.language];
+  const { tr } = useI18n();
   const isStage = view === 'stage' && Boolean(campaign);
   const clock = campaign?.worldClock;
   const weatherType = clock?.weatherType ?? 'cloudy';
@@ -90,10 +94,10 @@ export function TopBar({
                 onClick={onToggleLeftRail}
                 title={
                   leftRailMode === 'pinned'
-                    ? 'Modo Zen Compacto (Barra Esquerda)'
+                    ? tr('Modo Zen Compacto (Barra Esquerda)', 'Zen Compact Mode (Left Bar)', 'Mode Zen Compact (Barre Gauche)')
                     : leftRailMode === 'compact'
-                      ? 'Fixar Barra Esquerda em Split'
-                      : 'Mostrar Barra Esquerda'
+                      ? tr('Fixar Barra Esquerda em Split', 'Pin Left Bar in Split', 'Épingler Barre Gauche')
+                      : tr('Mostrar Barra Esquerda', 'Show Left Bar', 'Afficher Barre Gauche')
                 }
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
                   leftRailMode === 'pinned'
@@ -157,7 +161,7 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={onOpenClock}
-                  title={`Dia ${clock.day} · ${timeStr} · ${weatherMeta.label[settings.language]} — Clique para ajustar relógio, ritmo e clima`}
+                  title={`${tr('Dia', 'Day', 'Jour')} ${clock.day} · ${timeStr} · ${weatherMeta.label[settings.language]} — ${tr('Clique para ajustar relógio, ritmo e clima', 'Click to adjust clock, pacing & weather', 'Cliquer pour régler horloge, rythme et météo')}`}
                   className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
                 >
                   <WeatherIcon
@@ -178,7 +182,7 @@ export function TopBar({
               <button
                 type="button"
                 onClick={onOpenMap}
-                title={`Local atual: ${campaign.currentLocation} (Abrir Mapa Visual)`}
+                title={`${tr('Local atual:', 'Current location:', 'Lieu actuel :')} ${campaign.currentLocation} (${tr('Abrir Mapa Visual', 'Open Visual Map', 'Ouvrir Carte Visuelle')})`}
                 className="inline-flex h-7 max-w-[200px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 sm:px-2 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)] xl:max-w-[250px]"
               >
                 <MapPin className="h-3.5 w-3.5 md:h-3 md:w-3 shrink-0 text-[var(--accent)]" />
@@ -216,7 +220,7 @@ export function TopBar({
                   <button
                     type="button"
                     onClick={onOpenWorldEvent}
-                    title={`Evento ativo: ${campaign.activeWorldEvent.title} — Clique para decidir!`}
+                    title={`${tr('Evento ativo:', 'Active event:', 'Événement actif :')} ${campaign.activeWorldEvent.title} — ${tr('Clique para decidir!', 'Click to decide!', 'Cliquez pour décider !')}`}
                     className="inline-flex h-6 max-w-[165px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#fbbf24]/55 bg-[#fbbf24]/20 px-2.5 text-[10px] font-bold text-[#fbbf24] shadow-sm transition hover:scale-[1.03] hover:bg-[#fbbf24]/30"
                   >
                     <Zap className="h-3 w-3 shrink-0 animate-pulse" />
@@ -230,7 +234,7 @@ export function TopBar({
                   <span className="h-3.5 w-px bg-[var(--border-subtle)]" />
                   <span className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[#fbbf24]">
                     <Zap className="h-3 w-3 animate-pulse" />
-                    <span className="hidden sm:inline">Mundo...</span>
+                    <span className="hidden sm:inline">{tr('Mundo...', 'World...', 'Monde...')}</span>
                   </span>
                 </>
               ) : null}
@@ -246,18 +250,53 @@ export function TopBar({
           >
             {!isOnline ? (
               <span
-                title="Sem internet — Modo Leitura ativo (suas crônicas, Codex, Docs e Árvore funcionam offline)"
+                title={tr(
+                  'Sem internet — Modo Leitura ativo (suas crônicas, Codex, Docs e Árvore funcionam offline)',
+                  'Offline — Reader Mode active (chronicles, Codex, Docs & Timeline work offline)',
+                  'Hors ligne — Mode Lecture actif (chroniques, Codex, Docs et Arbre fonctionnent hors ligne)',
+                )}
                 className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--warning)]/45 bg-[var(--warning)]/15 px-2 text-[10px] font-semibold text-[var(--warning)]"
               >
                 <WifiOff className="h-3 w-3 shrink-0" />
-                <span className="hidden sm:inline">Offline · Leitura</span>
+                <span className="hidden sm:inline">{tr('Offline · Leitura', 'Offline · Read', 'Hors ligne')}</span>
               </span>
+            ) : null}
+
+            {view === 'home' && onChangeLanguage ? (
+              <div
+                className="mr-0.5 inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 p-0.5"
+                role="group"
+                aria-label={tr('Idioma da Interface', 'Interface Language', 'Langue de l’interface')}
+              >
+                {SUPPORTED_LANGUAGES.map((langOpt) => {
+                  const active = settings.language === langOpt.id;
+                  return (
+                    <button
+                      key={langOpt.id}
+                      type="button"
+                      onClick={() => onChangeLanguage(langOpt.id)}
+                      title={langOpt.label}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                        active
+                          ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {langOpt.short}
+                    </button>
+                  );
+                })}
+              </div>
             ) : null}
 
             <button
               type="button"
               onClick={() => onOpenSettings('ai')}
-              title={usingGemini ? 'Gemini IA Conectado' : 'Modo Demo Local'}
+              title={
+                usingGemini
+                  ? tr('Gemini IA Conectado', 'Gemini AI Connected', 'Gemini IA Connectée')
+                  : tr('Modo Demo Local', 'Local Demo Mode', 'Mode Démo Local')
+              }
               className={`inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[10px] font-semibold transition ${
                 usingGemini
                   ? 'text-[var(--success)] hover:bg-[var(--success)]/12'
@@ -266,7 +305,7 @@ export function TopBar({
             >
               <Sparkles className="h-3 w-3 shrink-0" />
               <span className="hidden sm:inline">
-                {usingGemini ? 'IA' : 'Demo'}
+                {usingGemini ? tr('IA', 'AI', 'IA') : tr('Demo', 'Demo', 'Démo')}
               </span>
             </button>
 
@@ -276,8 +315,8 @@ export function TopBar({
                 onClick={onToggleAmbientSound}
                 title={
                   settings.ambientSoundEnabled
-                    ? 'Silenciar Som Ambiente'
-                    : 'Ativar Som Ambiente'
+                    ? tr('Silenciar Som Ambiente', 'Mute Ambient Audio', 'Couper Ambiance Sonore')
+                    : tr('Ativar Som Ambiente', 'Enable Ambient Audio', 'Activer Ambiance Sonore')
                 }
                 className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
                   settings.ambientSoundEnabled
@@ -298,8 +337,8 @@ export function TopBar({
               onClick={onToggleColorMode}
               title={
                 settings.colorMode === 'dark'
-                  ? 'Modo Papel Claro'
-                  : 'Modo Atmosférico Escuro'
+                  ? tr('Modo Papel Claro', 'Light Paper Mode', 'Mode Papier Clair')
+                  : tr('Modo Atmosférico Escuro', 'Dark Atmospheric Mode', 'Mode Sombre Atmosphérique')
               }
               className="hidden h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] sm:flex"
             >
@@ -317,8 +356,8 @@ export function TopBar({
                 onClick={onOpenDocs}
                 title={
                   view === 'docs'
-                    ? 'Fechar Documentação e voltar'
-                    : 'Documentação & Guias do MYTHOS'
+                    ? tr('Fechar Documentação e voltar', 'Close Docs and return', 'Fermer la Docs et revenir')
+                    : tr('Documentação & Guias do MYTHOS', 'MYTHOS Docs & Guides', 'Documentation & Guides MYTHOS')
                 }
                 className={`inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[10px] font-semibold transition ${
                   view === 'docs'
@@ -334,7 +373,7 @@ export function TopBar({
             <button
               type="button"
               onClick={() => onOpenSettings('game')}
-              title="Configurações"
+              title={copy.settings}
               className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             >
               <Settings className="h-3.5 w-3.5" />
@@ -349,8 +388,8 @@ export function TopBar({
                   onClick={onToggleRightHud}
                   title={
                     rightHudOpen
-                      ? 'Recolher Painel Direito (Ficha & Mundo)'
-                      : 'Expandir Painel Direito (Ficha & Mundo)'
+                      ? tr('Recolher Painel Direito (Ficha & Mundo)', 'Collapse Right Panel (Sheet & World)', 'Replier Panneau Droit (Fiche & Monde)')
+                      : tr('Expandir Painel Direito (Ficha & Mundo)', 'Expand Right Panel (Sheet & World)', 'Déplier Panneau Droit (Fiche & Monde)')
                   }
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
                     rightHudOpen

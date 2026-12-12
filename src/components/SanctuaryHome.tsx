@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { DIFFICULTIES, UI_COPY, WORLD_THEMES } from '../data/presets';
+import { useI18n } from '../i18n';
 import type { PwaState } from '../hooks/usePwaInstall';
 import type {
   Campaign,
@@ -70,6 +71,7 @@ export function SanctuaryHome({
   onImportCampaign,
 }: SanctuaryHomeProps) {
   const copy = UI_COPY[language];
+  const { tr } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [freeformOpen, setFreeformOpen] = useState(false);
@@ -91,7 +93,13 @@ export function SanctuaryHome({
         <div className="max-w-2xl">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-medium text-[var(--accent)]">
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Interactive Narrative Engine · Adaptive Worlds</span>
+            <span>
+              {tr(
+                'Motor Narrativo Vivo · Mundos Adaptativos',
+                'Interactive Narrative Engine · Adaptive Worlds',
+                'Moteur Narratif Vivant · Mondes Adaptatifs',
+              )}
+            </span>
           </div>
 
           <h1 className="font-display text-3xl leading-tight font-semibold tracking-wide text-[var(--text-primary)] sm:text-5xl">
@@ -109,7 +117,13 @@ export function SanctuaryHome({
               className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-3.5 text-sm font-semibold text-[var(--accent-contrast)] shadow-lg transition hover:brightness-110"
             >
               <MessageSquare className="h-4 w-4" />
-              <span>História Livre (Estilo WebSim)</span>
+              <span>
+                {tr(
+                  'História Livre (Estilo WebSim)',
+                  'Freeform Story (WebSim Style)',
+                  'Histoire Libre (Style WebSim)',
+                )}
+              </span>
             </button>
 
             <button
@@ -136,7 +150,13 @@ export function SanctuaryHome({
               className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
             >
               <BookOpen className="h-4 w-4 text-[var(--accent)]" />
-              <span>Documentação & Guias</span>
+              <span>
+                {tr(
+                  'Documentação & Guias',
+                  'Docs & Guides',
+                  'Documentation & Guides',
+                )}
+              </span>
             </button>
 
             {onStartInteractiveTour ? (
@@ -146,7 +166,13 @@ export function SanctuaryHome({
                 className="inline-flex items-center gap-2 rounded-xl border border-[#a78bfa]/45 bg-[#a78bfa]/12 px-4 py-3.5 text-sm font-semibold text-[#c4b5fd] transition hover:border-[#a78bfa] hover:brightness-110"
               >
                 <Compass className="h-4 w-4" />
-                <span>Tour Interativo (2 min)</span>
+                <span>
+                  {tr(
+                    'Tour Interativo (2 min)',
+                    'Interactive Tour (2 min)',
+                    'Visite Guidée (2 min)',
+                  )}
+                </span>
               </button>
             ) : null}
           </div>
@@ -164,10 +190,18 @@ export function SanctuaryHome({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-sm font-semibold text-[var(--accent)]">
-                    Sessão Zero · Comece Conversando do Zero (Sem Lore Fixo)
+                    {tr(
+                      'Sessão Zero · Comece Conversando do Zero (Sem Lore Fixo)',
+                      'Session Zero · Start Conversing From Scratch (No Fixed Lore)',
+                      'Session Zéro · Commencez Sans Lore Figé',
+                    )}
                   </h3>
                   <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                    Escolha a dificuldade desejada e escreva o mundo, personagem e gênero diretamente no chat com o Mestre — com atributos BG3 (+6 pontos livres), evolução, vínculos e escolhas infinitas.
+                    {tr(
+                      'Escolha a dificuldade desejada e escreva o mundo, personagem e gênero diretamente no chat com o Mestre — com atributos BG3 (+6 pontos livres), evolução, vínculos e escolhas infinitas.',
+                      'Pick your difficulty and describe any world, protagonist, and genre straight in chat with the GM — with BG3 stats (+6 free points), leveling, bonds, and endless choices.',
+                      'Choisissez la difficulté et décrivez le monde, le héros et le genre directement dans le chat avec le MJ — avec stats BG3 (+6 points libres), progression, liens et choix infinis.',
+                    )}
                   </p>
                 </div>
               </div>
@@ -194,7 +228,9 @@ export function SanctuaryHome({
 
               <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  Visual atual: <strong className="text-[var(--text-primary)]">{WORLD_THEMES[previewTheme].name[language]}</strong> (mude abaixo se quiser)
+                  {tr('Visual atual:', 'Current theme:', 'Ambiance actuelle :')}{' '}
+                  <strong className="text-[var(--text-primary)]">{WORLD_THEMES[previewTheme].name[language]}</strong>{' '}
+                  {tr('(mude abaixo se quiser)', '(switch below if you like)', '(modifiable ci-dessous)')}
                 </span>
                 <button
                   type="button"
@@ -202,7 +238,9 @@ export function SanctuaryHome({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Começar Conversando →</span>
+                  <span>
+                    {tr('Começar Conversando →', 'Start Chatting →', 'Commencer à Jouer →')}
+                  </span>
                 </button>
               </div>
             </div>
@@ -213,7 +251,11 @@ export function SanctuaryHome({
         <div className="mt-10 border-t border-[var(--border-subtle)] pt-6">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-widest text-[var(--text-muted)]">
-              Atmosferas Camaleônicas — clique para testar a interface ao vivo
+              {tr(
+                'Atmosferas Camaleônicas — clique para testar a interface ao vivo',
+                'Chameleon Atmospheres — click to preview the live interface',
+                'Atmosphères Caméléon — cliquez pour tester l’interface en direct',
+              )}
             </span>
             <span className="text-xs text-[var(--accent)]">
               {WORLD_THEMES[previewTheme].aestheticLabel[language]}
@@ -270,7 +312,9 @@ export function SanctuaryHome({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--accent)] transition hover:border-[var(--accent)] hover:brightness-110"
               >
                 <QrCode className="h-3.5 w-3.5" />
-                <span>{language === 'en' ? 'Receive via QR / Code' : 'Receber QR / Código'}</span>
+                <span>
+                  {tr('Receber QR / Código', 'Receive via QR / Code', 'Recevoir QR / Code')}
+                </span>
               </button>
             ) : null}
             <input
@@ -361,15 +405,15 @@ export function SanctuaryHome({
                           ) : null}
                           {camp.status === 'ended_fallen' ? (
                             <span className="rounded-md bg-[var(--danger)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--danger)]">
-                              Caído
+                              {tr('Caído', 'Fallen', 'Tombé')}
                             </span>
                           ) : camp.status === 'ended_victory' ? (
                             <span className="rounded-md bg-[var(--success)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">
-                              Concluída
+                              {tr('Concluída', 'Completed', 'Terminée')}
                             </span>
                           ) : camp.status === 'crisis_vigor' || camp.status === 'crisis_tension' ? (
                             <span className="rounded-md bg-[var(--warning)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--warning)]">
-                              Em Crise
+                              {tr('Em Crise', 'In Crisis', 'En Crise')}
                             </span>
                           ) : null}
                         </div>
@@ -403,7 +447,7 @@ export function SanctuaryHome({
                       <span className="inline-flex items-center gap-1">
                         <Heart className="h-3 w-3 text-[var(--danger)]" />
                         {camp.ruleset === 'dnd5e_2024'
-                          ? `${camp.player.vigor}/${camp.player.maxVigor} PV`
+                          ? `${camp.player.vigor}/${camp.player.maxVigor} ${tr('PV', 'HP', 'PV')}`
                           : `${Math.round((camp.player.vigor / Math.max(1, camp.player.maxVigor)) * 100)}%`}
                       </span>
                     </div>
@@ -414,7 +458,7 @@ export function SanctuaryHome({
 
                     <div className="mt-5 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3.5">
                       <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
-                        Arco {camp.arcNumber} · T{camp.turnCount} · {camp.codex.npcs.length} NPCs · {camp.codex.canonFacts.length} Fatos
+                        {tr('Arco', 'Arc', 'Arc')} {camp.arcNumber} · T{camp.turnCount} · {camp.codex.npcs.length} NPCs · {camp.codex.canonFacts.length} {tr('Fatos', 'Facts', 'Faits')}
                       </span>
 
                       <div className="flex items-center gap-1.5">
@@ -422,11 +466,11 @@ export function SanctuaryHome({
                           <button
                             type="button"
                             onClick={() => onOpenCampaignTimeline(camp)}
-                            title={
-                              language === 'en'
-                                ? 'Timeline Tree ("What If?")'
-                                : 'Árvore de Linhas Temporais ("E Se?")'
-                            }
+                            title={tr(
+                              'Árvore de Linhas Temporais ("E Se?")',
+                              'Timeline Tree ("What If?")',
+                              'Arbre Temporel (« Et Si ? »)',
+                            )}
                             className="rounded-lg border border-[#a78bfa]/40 bg-[#a78bfa]/12 p-1.5 text-[#c4b5fd] transition hover:border-[#a78bfa] hover:brightness-110"
                           >
                             <GitBranch className="h-3.5 w-3.5" />
@@ -437,11 +481,11 @@ export function SanctuaryHome({
                           <button
                             type="button"
                             onClick={() => onShareCampaignQr(camp)}
-                            title={
-                              language === 'en'
-                                ? 'Send to Phone via QR Code'
-                                : 'Enviar para Celular por QR Code'
-                            }
+                            title={tr(
+                              'Enviar para Celular por QR Code',
+                              'Send to Phone via QR Code',
+                              'Envoyer par QR Code',
+                            )}
                             className="rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-1.5 text-[var(--accent)] transition hover:border-[var(--accent)] hover:brightness-110"
                           >
                             <QrCode className="h-3.5 w-3.5" />

@@ -1,8 +1,10 @@
 import type {
   Campaign,
+  LanguageId,
   StorytellerProfile,
   WorldEventCategory,
 } from '../types/game';
+import { pickLang } from '../i18n/pure.js';
 
 export interface StorytellerEvaluation {
   shouldTrigger: boolean;
@@ -26,8 +28,9 @@ export function evaluateStorytellerTrigger(params: {
   lastActionText?: string;
   dayChanged?: boolean;
   restedLong?: boolean;
+  lang?: LanguageId;
 }): StorytellerEvaluation {
-  const { campaign, profile, lastActionText = '', dayChanged, restedLong } = params;
+  const { campaign, profile, lastActionText = '', dayChanged, restedLong, lang = 'pt-BR' } = params;
 
   const fallbackResult: StorytellerEvaluation = {
     shouldTrigger: false,
@@ -77,18 +80,43 @@ export function evaluateStorytellerTrigger(params: {
     chance = turnsSince >= 7 ? 0.85 : 0.34;
   }
 
-  let triggerReason = 'ritmo orgânico do mundo';
+  let triggerReason = pickLang(
+    lang,
+    'ritmo orgânico do mundo',
+    'organic world rhythm',
+    'rythme organique du monde',
+  );
   if (restedLong || dayChanged) {
     chance = Math.min(0.95, chance + 0.28);
     triggerReason = restedLong
-      ? 'novo amanhecer após descanso'
-      : 'virada do dia no mundo';
+      ? pickLang(
+          lang,
+          'novo amanhecer após descanso',
+          'new dawn after rest',
+          'nouvelle aube après le repos',
+        )
+      : pickLang(
+          lang,
+          'virada do dia no mundo',
+          'world day turn',
+          'changement de jour dans le monde',
+        );
   } else if (countdownUrgent) {
     chance = Math.min(0.95, chance + 0.25);
-    triggerReason = 'marco crítico na contagem regressiva';
+    triggerReason = pickLang(
+      lang,
+      'marco crítico na contagem regressiva',
+      'critical countdown milestone',
+      'jalon critique du compte à rebours',
+    );
   } else if (IMPACTFUL_DECISION_PATTERN.test(lastActionText)) {
     chance = Math.min(0.9, chance + 0.14);
-    triggerReason = 'efeito borboleta da decisão recente';
+    triggerReason = pickLang(
+      lang,
+      'efeito borboleta da decisão recente',
+      'butterfly effect of recent decision',
+      'effet papillon de la décision récente',
+    );
   }
 
   const rolled = Math.random();

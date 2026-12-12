@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import {
   formatBytesCompact,
   normalizeSyncCode,
@@ -43,6 +44,7 @@ export function QrSyncModal({
   onClose,
   onCampaignReceived,
 }: QrSyncModalProps) {
+  const { tr } = useI18n();
   const [mode, setMode] = useState<'send' | 'receive'>(initialMode);
   const [includeMedia, setIncludeMedia] = useState(true);
   const [sessionNonce, setSessionNonce] = useState(0);
@@ -168,14 +170,20 @@ export function QrSyncModal({
   const startReceiving = (codeToUse: string) => {
     const clean = normalizeSyncCode(codeToUse);
     if (clean.length < 4) {
-      setReceiverError('Digite o código de 6 caracteres exibido no outro dispositivo.');
+      setReceiverError(
+        tr(
+          'Digite o código de 6 caracteres exibido no outro dispositivo.',
+          'Enter the 6-character code shown on the other device.',
+          'Saisissez le code à 6 caractères affiché sur l’autre appareil.',
+        ),
+      );
       setReceiverStatus('error');
       return;
     }
 
     receiverRef.current?.destroy();
     setReceiverStatus('connecting');
-    setReceiverStatusText(`Conectando ao código ${clean}...`);
+    setReceiverStatusText(`${tr('Conectando ao código', 'Connecting to code', 'Connexion au code')} ${clean}...`);
     setReceiverProgress(0);
     setReceiverMeta(null);
     setReceivedCampaign(null);
@@ -245,7 +253,7 @@ export function QrSyncModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Sincronizar Crônica por QR Code"
+      aria-label={tr('Sincronizar Crônica por QR Code', 'Sync Chronicle via QR Code', 'Synchroniser via QR Code')}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -260,10 +268,10 @@ export function QrSyncModal({
             </span>
             <div>
               <h2 className="font-display text-sm font-semibold text-[var(--text-primary)] sm:text-base">
-                Transferir por QR Code (P2P)
+                {tr('Transferir por QR Code (P2P)', 'Transfer via QR Code (P2P)', 'Transfert par QR Code (P2P)')}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Envie sua história direto entre PC e Celular sem JSON
+                {tr('Envie sua história direto entre PC e Celular sem JSON', 'Send your chronicle straight between PC & Phone without JSON', 'Transférez votre chronique entre PC et Mobile sans JSON')}
               </p>
             </div>
           </div>
@@ -271,7 +279,7 @@ export function QrSyncModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar QR Sync"
+            aria-label={tr('Fechar QR Sync', 'Close QR Sync', 'Fermer QR Sync')}
             className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
@@ -291,7 +299,7 @@ export function QrSyncModal({
             }`}
           >
             <Smartphone className="h-3.5 w-3.5" />
-            <span>Enviar (Gerar QR)</span>
+            <span>{tr('Enviar (Gerar QR)', 'Send (Generate QR)', 'Envoyer (Générer QR)')}</span>
           </button>
           <button
             type="button"
@@ -303,7 +311,7 @@ export function QrSyncModal({
             }`}
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Receber (Código)</span>
+            <span>{tr('Receber (Código)', 'Receive (Code)', 'Recevoir (Code)')}</span>
           </button>
         </div>
 
@@ -316,7 +324,7 @@ export function QrSyncModal({
                   {campaign.world.title}
                 </div>
                 <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                  Turno {campaign.turnCount} · {campaign.codex.locations.length} locais ·{' '}
+                  {tr('Turno', 'Turn', 'Tour')} {campaign.turnCount} · {campaign.codex.locations.length} {tr('locais', 'places', 'lieux')} ·{' '}
                   {campaign.codex.npcs.length} NPCs ·{' '}
                   <span className="font-mono-tech text-[var(--accent)]">
                     {senderBytes > 0
@@ -330,7 +338,7 @@ export function QrSyncModal({
               <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 px-3.5 py-2.5 text-left text-xs">
                 <span className="flex items-center gap-2 text-[var(--text-secondary)]">
                   <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
-                  <span>Incluir retratos e ilustrações</span>
+                  <span>{tr('Incluir retratos e ilustrações', 'Include portraits & illustrations', 'Inclure portraits et illustrations')}</span>
                 </span>
                 <input
                   type="checkbox"
@@ -344,7 +352,7 @@ export function QrSyncModal({
               {senderStatus === 'preparing' ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-10 text-xs text-[var(--text-muted)]">
                   <Loader2 className="h-7 w-7 animate-spin text-[var(--accent)]" />
-                  <span>Preparando túnel P2P criptografado...</span>
+                  <span>{tr('Preparando túnel P2P criptografado...', 'Preparing encrypted P2P tunnel...', 'Préparation du tunnel P2P chiffré...')}</span>
                 </div>
               ) : senderStatus === 'error' ? (
                 <div className="rounded-2xl border border-[var(--danger)]/45 bg-[var(--danger)]/10 p-4 text-xs text-[var(--danger)]">
@@ -356,18 +364,21 @@ export function QrSyncModal({
                     className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[#111]"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    <span>Tentar Novamente</span>
+                    <span>{tr('Tentar Novamente', 'Try Again', 'Réessayer')}</span>
                   </button>
                 </div>
               ) : senderStatus === 'done' ? (
                 <div className="rounded-2xl border border-[var(--success)]/45 bg-[var(--success)]/12 p-6 text-center">
                   <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-[var(--success)]" />
                   <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-                    Crônica enviada com sucesso!
+                    {tr('Crônica enviada com sucesso!', 'Chronicle sent successfully!', 'Chronique envoyée avec succès !')}
                   </h3>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    O outro dispositivo já recebeu e salvou sua história. Você
-                    pode fechar esta janela.
+                    {tr(
+                      'O outro dispositivo já recebeu e salvou sua história. Você pode fechar esta janela.',
+                      'The other device received and saved your story. You can close this window.',
+                      'L’autre appareil a reçu et enregistré votre histoire. Vous pouvez fermer.',
+                    )}
                   </p>
                   <button
                     type="button"
@@ -375,7 +386,7 @@ export function QrSyncModal({
                     className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)]"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    <span>Enviar para outro aparelho</span>
+                    <span>{tr('Enviar para outro aparelho', 'Send to another device', 'Envoyer à un autre appareil')}</span>
                   </button>
                 </div>
               ) : (
@@ -384,7 +395,7 @@ export function QrSyncModal({
                     {qrDataUrl ? (
                       <img
                         src={qrDataUrl}
-                        alt={`QR Code de sincronização ${syncCode}`}
+                        alt={`QR Code ${syncCode}`}
                         className="h-52 w-52 sm:h-56 sm:w-56"
                       />
                     ) : (
@@ -399,7 +410,7 @@ export function QrSyncModal({
                       <div className="flex items-center justify-between text-xs font-semibold text-[var(--accent)]">
                         <span className="inline-flex items-center gap-1.5">
                           <Wifi className="h-3.5 w-3.5 animate-pulse" />
-                          <span>Dispositivo conectado! Enviando...</span>
+                          <span>{tr('Dispositivo conectado! Enviando...', 'Device connected! Sending...', 'Appareil connecté ! Envoi...')}</span>
                         </span>
                         <span className="font-mono-tech">{senderProgress}%</span>
                       </div>
@@ -413,8 +424,11 @@ export function QrSyncModal({
                   ) : (
                     <div className="space-y-2.5">
                       <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                        Aponte a câmera do celular para o QR Code acima e mantenha
-                        esta janela aberta durante a leitura.
+                        {tr(
+                          'Aponte a câmera do celular para o QR Code acima e mantenha esta janela aberta durante a leitura.',
+                          'Point your phone camera at the QR Code above and keep this window open during transfer.',
+                          'Visez le QR Code avec votre mobile et laissez cette fenêtre ouverte pendant le transfert.',
+                        )}
                       </p>
 
                       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -430,13 +444,13 @@ export function QrSyncModal({
                             <>
                               <Check className="h-3.5 w-3.5 text-[var(--success)]" />
                               <span className="text-[var(--success)]">
-                                Link copiado!
+                                {tr('Link copiado!', 'Link copied!', 'Lien copié !')}
                               </span>
                             </>
                           ) : (
                             <>
                               <Copy className="h-3.5 w-3.5" />
-                              <span>Copiar Link</span>
+                              <span>{tr('Copiar Link', 'Copy Link', 'Copier Lien')}</span>
                             </>
                           )}
                         </button>
@@ -453,14 +467,14 @@ export function QrSyncModal({
                 <div className="rounded-2xl border border-[var(--success)]/45 bg-[var(--success)]/12 p-5 text-center">
                   <CheckCircle2 className="mx-auto mb-2.5 h-10 w-10 text-[var(--success)]" />
                   <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-                    Crônica recebida e salva!
+                    {tr('Crônica recebida e salva!', 'Chronicle received and saved!', 'Chronique reçue et enregistrée !')}
                   </h3>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
                     <strong className="text-[var(--text-primary)]">
                       {receivedCampaign.world.title}
                     </strong>{' '}
-                    · Turno {receivedCampaign.turnCount} ·{' '}
-                    {receivedCampaign.codex.locations.length} locais
+                    · {tr('Turno', 'Turn', 'Tour')} {receivedCampaign.turnCount} ·{' '}
+                    {receivedCampaign.codex.locations.length} {tr('locais', 'places', 'lieux')}
                   </p>
                   <button
                     type="button"
@@ -471,7 +485,7 @@ export function QrSyncModal({
                     className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-bold text-[#111] shadow-lg transition hover:brightness-110"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    <span>Abrir História Agora</span>
+                    <span>{tr('Abrir História Agora', 'Open Story Now', 'Ouvrir l’Histoire')}</span>
                   </button>
                 </div>
               ) : receiverStatus === 'connecting' ||
@@ -480,12 +494,12 @@ export function QrSyncModal({
                   <Loader2 className="mx-auto h-8 w-8 animate-spin text-[var(--accent)]" />
                   <div className="text-sm font-semibold text-[var(--text-primary)]">
                     {receiverMeta
-                      ? `Baixando "${receiverMeta.campaignTitle}"...`
-                      : receiverStatusText || 'Conectando...'}
+                      ? `${tr('Baixando', 'Downloading', 'Téléchargement')} "${receiverMeta.campaignTitle}"...`
+                      : receiverStatusText || tr('Conectando...', 'Connecting...', 'Connexion...')}
                   </div>
                   {receiverMeta ? (
                     <p className="text-xs text-[var(--text-muted)]">
-                      Turno {receiverMeta.turnCount} ·{' '}
+                      {tr('Turno', 'Turn', 'Tour')} {receiverMeta.turnCount} ·{' '}
                       {formatBytesCompact(receiverMeta.totalBytes)}
                     </p>
                   ) : null}
@@ -502,9 +516,11 @@ export function QrSyncModal({
               ) : (
                 <div className="space-y-3.5">
                   <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Para trazer uma história do celular para o PC (ou vice-versa),
-                    abra <strong>Enviar (Gerar QR)</strong> no outro aparelho e
-                    digite o código de 6 letras abaixo:
+                    {tr(
+                      'Para trazer uma história do celular para o PC (ou vice-versa), abra Enviar (Gerar QR) no outro aparelho e digite o código de 6 letras abaixo:',
+                      'To bring a story from phone to PC (or vice versa), open Send (Generate QR) on the other device and enter the 6-letter code below:',
+                      'Pour importer une histoire d’un mobile vers un PC (ou inversement), ouvrez Envoyer (Générer QR) sur l’autre appareil et saisissez le code à 6 lettres :',
+                    )}
                   </p>
 
                   {receiverStatus === 'error' && receiverError ? (
@@ -527,7 +543,7 @@ export function QrSyncModal({
                           startReceiving(inputCode);
                         }
                       }}
-                      placeholder="Ex.: 7K4P9M"
+                      placeholder={tr('Ex.: 7K4P9M', 'E.g. 7K4P9M', 'Ex. : 7K4P9M')}
                       maxLength={8}
                       className="flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-center font-mono-tech text-[16px] font-bold tracking-[0.22em] text-[var(--text-primary)] uppercase outline-none focus:border-[var(--accent)]"
                     />
@@ -538,7 +554,7 @@ export function QrSyncModal({
                       className="inline-flex h-[48px] items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 text-xs font-bold text-[#111] shadow transition hover:brightness-110 disabled:opacity-40"
                     >
                       <Download className="h-4 w-4" />
-                      <span>Baixar</span>
+                      <span>{tr('Baixar', 'Download', 'Recevoir')}</span>
                     </button>
                   </div>
                 </div>

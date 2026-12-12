@@ -61,12 +61,9 @@ import {
 } from '../engine/bondSystem';
 import { resolveFactionHierarchy } from '../engine/orgSystem';
 import {
-  DND_BACKGROUNDS,
-  DND_CLASSES,
   DND_CONDITIONS,
   DND_FEATS,
   DND_SKILLS,
-  DND_SPECIES,
   DND_SPELLS,
   DND_WEAPON_MASTERIES,
 } from '../data/dnd52Catalog';
@@ -92,7 +89,6 @@ import {
   ALL_EQUIP_SLOTS,
   ATTRIBUTE_KEYS,
   ATTRIBUTE_META,
-  EQUIP_SLOT_LABEL,
   formatModifier,
   getAttributeModifier,
   getAttributeTierMeta,
@@ -108,6 +104,23 @@ import {
   RELATIONSHIP_META,
   STRONGHOLD_UPGRADE_CATALOG,
 } from '../engine/rpgSystem';
+import {
+  getBackgroundText,
+  getClassResourceText,
+  getConditionText,
+  getEquipSlotLabel,
+  getFeatText,
+  getLocationKindLabel,
+  getLocationStatusLabel,
+  getMasteryText,
+  getRarityLabel,
+  getRelationshipLabel,
+  getSkillText,
+  getSpeciesText,
+  getSpellText,
+  getSubclassText,
+} from '../i18n/catalogLocalizers';
+import { fmtNumberForLang, pickLang } from '../i18n/pure';
 import type {
   AttributeId,
   Campaign,
@@ -144,6 +157,7 @@ interface ContextHudProps {
   onOpenEditProtagonist?: () => void;
   onOpenLevelUpModal?: () => void;
   onOpenRespec?: () => void;
+  onOpenPartyBuild?: (npcId?: string) => void;
   onMigrateToDnd52?: () => void;
   onMentionNpc: (npc: NpcRecord) => void;
   onTravelLocation: (loc: LocationRecord) => void;
@@ -173,29 +187,29 @@ const CATEGORY_ICON: Record<ItemCategory, typeof Sword> = {
 
 const STANCE_META: Record<
   NpcStance,
-  { label: string; color: string; bg: string }
+  { pt: string; en: string; fr: string; color: string; bg: string }
 > = {
-  ally: { label: 'Aliado', color: 'var(--success)', bg: 'rgba(110, 196, 134, 0.14)' },
-  neutral: { label: 'Neutro', color: 'var(--text-secondary)', bg: 'var(--bg-surface)' },
-  suspicious: { label: 'Suspeito', color: 'var(--warning)', bg: 'rgba(234, 179, 8, 0.14)' },
-  hostile: { label: 'Hostil', color: 'var(--danger)', bg: 'rgba(224, 93, 82, 0.14)' },
-  unknown: { label: 'Incerto', color: 'var(--text-muted)', bg: 'var(--bg-surface)' },
+  ally: { pt: 'Aliado', en: 'Ally', fr: 'Allié', color: 'var(--success)', bg: 'rgba(110, 196, 134, 0.14)' },
+  neutral: { pt: 'Neutro', en: 'Neutral', fr: 'Neutre', color: 'var(--text-secondary)', bg: 'var(--bg-surface)' },
+  suspicious: { pt: 'Suspeito', en: 'Suspicious', fr: 'Suspect', color: 'var(--warning)', bg: 'rgba(234, 179, 8, 0.14)' },
+  hostile: { pt: 'Hostil', en: 'Hostile', fr: 'Hostile', color: 'var(--danger)', bg: 'rgba(224, 93, 82, 0.14)' },
+  unknown: { pt: 'Incerto', en: 'Uncertain', fr: 'Incertain', color: 'var(--text-muted)', bg: 'var(--bg-surface)' },
 };
 
 const FACTION_META: Record<
   FactionStanding,
-  { label: string; color: string; bg: string }
+  { pt: string; en: string; fr: string; color: string; bg: string }
 > = {
-  allied: { label: 'Aliada', color: 'var(--success)', bg: 'rgba(110, 196, 134, 0.14)' },
-  neutral: { label: 'Neutra', color: 'var(--text-secondary)', bg: 'var(--bg-surface)' },
-  wary: { label: 'Cautelosa', color: 'var(--warning)', bg: 'rgba(234, 179, 8, 0.14)' },
-  hostile: { label: 'Hostil', color: 'var(--danger)', bg: 'rgba(224, 93, 82, 0.14)' },
+  allied: { pt: 'Aliada', en: 'Allied', fr: 'Alliée', color: 'var(--success)', bg: 'rgba(110, 196, 134, 0.14)' },
+  neutral: { pt: 'Neutra', en: 'Neutral', fr: 'Neutre', color: 'var(--text-secondary)', bg: 'var(--bg-surface)' },
+  wary: { pt: 'Cautelosa', en: 'Wary', fr: 'Méfiante', color: 'var(--warning)', bg: 'rgba(234, 179, 8, 0.14)' },
+  hostile: { pt: 'Hostil', en: 'Hostile', fr: 'Hostile', color: 'var(--danger)', bg: 'rgba(224, 93, 82, 0.14)' },
 };
 
-const DANGER_META: Record<LocationDanger, { label: string; color: string }> = {
-  safe: { label: 'Seguro', color: 'var(--success)' },
-  tense: { label: 'Tenso', color: 'var(--warning)' },
-  hostile: { label: 'Hostil', color: 'var(--danger)' },
+const DANGER_META: Record<LocationDanger, { pt: string; en: string; fr: string; color: string }> = {
+  safe: { pt: 'Seguro', en: 'Safe', fr: 'Sûr', color: 'var(--success)' },
+  tense: { pt: 'Tenso', en: 'Tense', fr: 'Tendu', color: 'var(--warning)' },
+  hostile: { pt: 'Hostil', en: 'Hostile', fr: 'Hostile', color: 'var(--danger)' },
 };
 
 export function ContextHud({
@@ -218,6 +232,7 @@ export function ContextHud({
   onOpenEditProtagonist,
   onOpenLevelUpModal,
   onOpenRespec,
+  onOpenPartyBuild,
   onMigrateToDnd52,
   onMentionNpc,
   onTravelLocation,
@@ -263,6 +278,7 @@ export function ContextHud({
   };
 
   const copy = UI_COPY[language];
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const { player, codex, world } = campaign;
   const isDnd = isDndRuleset(campaign);
   const dnd = player.dnd;
@@ -271,7 +287,7 @@ export function ContextHud({
   const difficultyMeta = DIFFICULTIES.find((d) => d.id === campaign.difficulty);
   const paceMeta = STORY_PACE_OPTIONS.find((p) => p.id === world.storyPace);
   const maxInsp = getMaxInspirationForRuleset(campaign.ruleset);
-  const acInfo = isDnd ? computeArmorClass(player) : null;
+  const acInfo = isDnd ? computeArmorClass(player, 0, language) : null;
   const initBonus = isDnd
     ? computeInitiativeBonus(player, campaign.difficulty, codex.npcs)
     : 0;
@@ -279,7 +295,7 @@ export function ContextHud({
   const passivePerception = isDnd
     ? computePassiveScore(player, 'perception', campaign.difficulty, codex.npcs)
     : 10;
-  const partyBondBonuses = computePartyBondBonuses(codex.npcs);
+  const partyBondBonuses = computePartyBondBonuses(codex.npcs, language);
   const spellcastingInfo = isDnd ? computeSpellcastingInfo(player, campaign.difficulty) : null;
   const hasPendingLevelChoices = Boolean(
     isDnd &&
@@ -369,10 +385,18 @@ export function ContextHud({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-200">
                       <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      Campanha no Modo Legado (MYTHOS Clássico)
+                      {t(
+                        'Campanha no Modo Legado (MYTHOS Clássico)',
+                        'Legacy Mode Campaign (Classic MYTHOS)',
+                        'Campagne en Mode Hérité (MYTHOS Classique)',
+                      )}
                     </div>
                     <p className="mt-0.5 text-[10px] leading-snug text-amber-100/80">
-                      Converta herói e aliados para D&amp;D 5e 2024 (CA, 18 Perícias, Salvaguardas, Magias &amp; Maestrias). Um backup automático é salvo antes.
+                      {t(
+                        'Converta herói e aliados para D&D 5e 2024 (CA, 18 Perícias, Salvaguardas, Magias & Maestrias). Um backup automático é salvo antes.',
+                        'Convert hero and allies to D&D 5e 2024 (AC, 18 Skills, Saving Throws, Spells & Masteries). An automatic backup is saved first.',
+                        'Convertissez héros et alliés vers D&D 5e 2024 (CA, 18 Compétences, Sauvegardes, Sorts & Maîtrises). Une sauvegarde automatique est créée avant.',
+                      )}
                     </p>
                   </div>
                 </div>
@@ -382,7 +406,11 @@ export function ContextHud({
                   className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 transition hover:brightness-110"
                 >
                   <Wand2 className="h-3.5 w-3.5" />
-                  Migrar para D&amp;D 5.2 (2024)
+                  {t(
+                    'Migrar para D&D 5.2 (2024)',
+                    'Migrate to D&D 5.2 (2024)',
+                    'Migrer vers D&D 5.2 (2024)',
+                  )}
                 </button>
               </div>
             ) : null}
@@ -397,20 +425,32 @@ export function ContextHud({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-amber-200">
                     <Award className="h-4 w-4 shrink-0 text-amber-400" />
-                    <span>Evolução Pendente (Nv.{player.level})!</span>
+                    <span>
+                      {t(
+                        `Evolução Pendente (Nv.${player.level})!`,
+                        `Pending Level Up (Lv.${player.level})!`,
+                        `Montée de niveau en attente (Nv.${player.level}) !`,
+                      )}
+                    </span>
                   </div>
                   <p className="mt-0.5 text-[10px] text-amber-100/80">
                     {[
-                      dnd?.pendingSubclassChoice ? 'Escolher Subclasse' : null,
-                      (dnd?.pendingAsiOrFeat ?? 0) > 0 ? 'ASI (+2) ou Talento' : null,
-                      dnd?.pendingEpicBoon ? 'Dádiva Épica (Nv.19)' : null,
+                      dnd?.pendingSubclassChoice
+                        ? t('Escolher Subclasse', 'Choose Subclass', 'Choisir Sous-classe')
+                        : null,
+                      (dnd?.pendingAsiOrFeat ?? 0) > 0
+                        ? t('ASI (+2) ou Talento', 'ASI (+2) or Feat', 'ASI (+2) ou Don')
+                        : null,
+                      dnd?.pendingEpicBoon
+                        ? t('Dádiva Épica (Nv.19)', 'Epic Boon (Lv.19)', 'Don épique (Nv.19)')
+                        : null,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
                 </div>
                 <span className="shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-bold text-slate-950">
-                  Escolher
+                  {t('Escolher', 'Choose', 'Choisir')}
                 </span>
               </button>
             ) : null}
@@ -428,7 +468,7 @@ export function ContextHud({
                         player.portraitEngine,
                       )
                     }
-                    title="Ampliar retrato"
+                    title={t('Ampliar retrato', 'Enlarge portrait', 'Agrandir le portrait')}
                     className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-md transition hover:border-[var(--accent)]"
                   >
                     <img
@@ -448,26 +488,26 @@ export function ContextHud({
                       {player.name}
                     </h3>
                     <span className="font-mono-tech shrink-0 rounded-md border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]">
-                      Nv.{player.level}
+                      {t(`Nv.${player.level}`, `Lv.${player.level}`, `Nv.${player.level}`)}
                     </span>
                   </div>
                   {isDnd && dnd ? (
                     <p className="truncate text-xs font-medium text-[var(--accent)]">
-                      {getThemedClassLabel(dnd.classId, world.primaryTheme, useClassicDndNames)}
+                      {getThemedClassLabel(dnd.classId, world.primaryTheme, useClassicDndNames, false, language)}
                       {dnd.subclassId
-                        ? ` (${DND_CLASSES[dnd.classId]?.subclasses.find((s) => s.id === dnd.subclassId)?.label ?? dnd.subclassId})`
+                        ? ` (${getSubclassText(dnd.classId, dnd.subclassId, language)?.label ?? dnd.subclassId})`
                         : ''}{' '}
-                      · {getThemedSpeciesLabel(dnd.speciesId, world.primaryTheme, useClassicDndNames)}
+                      · {getThemedSpeciesLabel(dnd.speciesId, world.primaryTheme, useClassicDndNames, false, language)}
                     </p>
                   ) : null}
                   <p className="truncate text-[11px] text-[var(--text-secondary)]">
                     {isDnd && dnd
-                      ? `${DND_BACKGROUNDS[dnd.backgroundId]?.label ?? player.occupation} · ${player.age} anos`
-                      : `${player.occupation} · ${player.age} anos${player.height ? ` · ${player.height}` : ''}`}
+                      ? `${getBackgroundText(dnd.backgroundId, language).label} · ${player.age} ${t('anos', 'yrs', 'ans')}`
+                      : `${player.occupation} · ${player.age} ${t('anos', 'yrs', 'ans')}${player.height ? ` · ${player.height}` : ''}`}
                   </p>
                   {player.physique ? (
                     <p className="truncate text-[10px] text-[var(--text-muted)]">
-                      Porte: {player.physique}
+                      {t('Porte:', 'Build:', 'Stature :')} {player.physique}
                     </p>
                   ) : null}
                 </div>
@@ -478,22 +518,36 @@ export function ContextHud({
                   <button
                     type="button"
                     onClick={onOpenEditProtagonist}
-                    title="Editar Nome, Altura, Porte Físico e Atributos"
+                    title={t(
+                      'Editar Nome, Altura, Porte Físico e Atributos',
+                      'Edit Name, Height, Build & Attributes',
+                      'Modifier Nom, Taille, Corpulence & Attributs',
+                    )}
                     className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent)] transition hover:brightness-110"
                   >
                     <Pencil className="h-3 w-3" />
-                    <span>Editar</span>
+                    <span>{t('Editar', 'Edit', 'Éditer')}</span>
                   </button>
                 ) : null}
                 <button
                   type="button"
                   disabled={isGeneratingPortrait}
                   onClick={onGeneratePortrait}
-                  title={player.portraitUrl ? 'Gerar novo retrato' : 'Gerar retrato do personagem'}
+                  title={
+                    player.portraitUrl
+                      ? t('Gerar novo retrato', 'Generate new portrait', 'Générer un nouveau portrait')
+                      : t('Gerar retrato do personagem', 'Generate character portrait', 'Générer un portrait')
+                  }
                   className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent)] transition hover:border-[var(--accent)] disabled:opacity-50"
                 >
                   <Camera className={`h-3.5 w-3.5 ${isGeneratingPortrait ? 'animate-spin' : ''}`} />
-                  <span>{isGeneratingPortrait ? '...' : player.portraitUrl ? 'Novo' : 'Retrato'}</span>
+                  <span>
+                    {isGeneratingPortrait
+                      ? '...'
+                      : player.portraitUrl
+                        ? t('Novo', 'New', 'Nouveau')
+                        : t('Retrato', 'Portrait', 'Portrait')}
+                  </span>
                 </button>
               </div>
             </div>
@@ -502,48 +556,52 @@ export function ContextHud({
             {isDnd && acInfo ? (
               <div className="grid grid-cols-4 gap-1.5">
                 <div
-                  title={`Classe de Armadura: ${acInfo.formula}`}
+                  title={`${t('Classe de Armadura:', 'Armor Class:', 'Classe d’armure :')} ${acInfo.formula}`}
                   className="flex flex-col items-center rounded-xl border border-sky-400/35 bg-sky-500/10 px-1.5 py-1.5 text-center"
                 >
                   <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase text-sky-300">
                     <Shield className="h-2.5 w-2.5" />
-                    CA
+                    {t('CA', 'AC', 'CA')}
                   </span>
                   <span className="font-mono-tech text-sm font-black text-[var(--text-primary)]">
                     {acInfo.ac}
                   </span>
                 </div>
                 <div
-                  title="Bônus de Iniciativa (1d20 + DES + talentos)"
+                  title={t(
+                    'Bônus de Iniciativa (1d20 + DES + talentos)',
+                    'Initiative Bonus (1d20 + DEX + feats)',
+                    'Bonus d’Initiative (1d20 + DEX + dons)',
+                  )}
                   className="flex flex-col items-center rounded-xl border border-amber-400/35 bg-amber-500/10 px-1.5 py-1.5 text-center"
                 >
                   <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase text-amber-300">
                     <Zap className="h-2.5 w-2.5" />
-                    Ini
+                    {t('Ini', 'Init', 'Ini')}
                   </span>
                   <span className="font-mono-tech text-sm font-black text-[var(--text-primary)]">
                     {formatModifier(initBonus)}
                   </span>
                 </div>
                 <div
-                  title={`Deslocamento: ${speedFeet} pés (${formatSpeedMetric(speedFeet)})`}
+                  title={`${t('Deslocamento:', 'Speed:', 'Vitesse :')} ${speedFeet} ${t('pés', 'ft', 'pi')} (${formatSpeedMetric(speedFeet)})`}
                   className="flex flex-col items-center rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-1.5 py-1.5 text-center"
                 >
                   <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase text-emerald-300">
                     <Footprints className="h-2.5 w-2.5" />
-                    Mov
+                    {t('Mov', 'Spd', 'Dépl')}
                   </span>
                   <span className="font-mono-tech text-sm font-black text-[var(--text-primary)]">
                     {formatSpeedMetric(speedFeet)}
                   </span>
                 </div>
                 <div
-                  title={`Percepção Passiva = 10 + Percepção (${formatModifier(computeSkillModifier(player, 'perception', campaign.difficulty))})`}
+                  title={`${t('Percepção Passiva = 10 + Percepção', 'Passive Perception = 10 + Perception', 'Perception passive = 10 + Perception')} (${formatModifier(computeSkillModifier(player, 'perception', campaign.difficulty))})`}
                   className="flex flex-col items-center rounded-xl border border-violet-400/35 bg-violet-500/10 px-1.5 py-1.5 text-center"
                 >
                   <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase text-violet-300">
                     <Eye className="h-2.5 w-2.5" />
-                    Pas
+                    {t('Pas', 'Pas', 'Pas')}
                   </span>
                   <span className="font-mono-tech text-sm font-black text-[var(--text-primary)]">
                     {passivePerception}
@@ -557,11 +615,15 @@ export function ContextHud({
               <div className="mb-1 flex items-center justify-between text-[11px]">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent)]">
                   <Award className="h-3.5 w-3.5" />
-                  Nível {player.level}/{MAX_LEVEL} · BP +{getEffectiveProficiencyBonus(player.level, campaign.difficulty)}
+                  {t(
+                    `Nível ${player.level}/${MAX_LEVEL} · BP +${getEffectiveProficiencyBonus(player.level, campaign.difficulty)}`,
+                    `Level ${player.level}/${MAX_LEVEL} · PB +${getEffectiveProficiencyBonus(player.level, campaign.difficulty)}`,
+                    `Niveau ${player.level}/${MAX_LEVEL} · BM +${getEffectiveProficiencyBonus(player.level, campaign.difficulty)}`,
+                  )}
                 </span>
                 <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
                   {player.level >= MAX_LEVEL
-                    ? 'NÍVEL MÁXIMO'
+                    ? t('NÍVEL MÁXIMO', 'MAX LEVEL', 'NIVEAU MAX')
                     : `${player.xp} / ${player.xpToNextLevel} XP`}
                 </span>
               </div>
@@ -582,32 +644,88 @@ export function ContextHud({
                   {(() => {
                     const nextAsi = getNextAsiLevel(player.level);
                     return nextAsi
-                      ? `Próximo ASI/Talento: Nv.${nextAsi}`
-                      : 'Todos os ASIs (4/8/12/16/19) alcançados';
+                      ? t(
+                          `Próximo ASI/Talento: Nv.${nextAsi}`,
+                          `Next ASI/Feat: Lv.${nextAsi}`,
+                          `Prochain ASI/Don : Nv.${nextAsi}`,
+                        )
+                      : t(
+                          'Todos os ASIs (4/8/12/16/19) alcançados',
+                          'All ASIs (4/8/12/16/19) unlocked',
+                          'Tous les ASI (4/8/12/16/19) atteints',
+                        );
                   })()}
                 </span>
-                <span>{isDnd ? 'D&D 5.2 (2024)' : `Teto Natural: ${NATURAL_ATTRIBUTE_CAP}`}</span>
+                <span>
+                  {isDnd
+                    ? 'D&D 5.2 (2024)'
+                    : t(
+                        `Teto Natural: ${NATURAL_ATTRIBUTE_CAP}`,
+                        `Natural Cap: ${NATURAL_ATTRIBUTE_CAP}`,
+                        `Plafond naturel : ${NATURAL_ATTRIBUTE_CAP}`,
+                      )}
+                </span>
               </div>
-              {player.attributePoints > 0 && onSpendAttributePoint && !isEnded ? (
+              {hasPendingLevelChoices && !isEnded && onOpenLevelUpModal ? (
+                <button
+                  type="button"
+                  onClick={onOpenLevelUpModal}
+                  className="mt-2 flex w-full items-center justify-between rounded-lg border border-amber-400/60 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 transition hover:brightness-110"
+                >
+                  <span>
+                    {t(
+                      '⚠ Pontos/Marcos pendentes — Clique para distribuir',
+                      '⚠ Pending points/milestones — Click to assign',
+                      '⚠ Points/Paliers en attente — Cliquez pour attribuer',
+                    )}
+                  </span>
+                  <span className="font-mono-tech text-amber-300">
+                    {t(`Nv.${player.level}`, `Lv.${player.level}`, `Nv.${player.level}`)}
+                  </span>
+                </button>
+              ) : player.attributePoints > 0 && onSpendAttributePoint && !isEnded ? (
                 <div className="mt-2 flex items-center justify-between rounded-lg border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent)]">
-                  <span>Pontos ASI disponíveis!</span>
+                  <span>{t('Pontos ASI disponíveis!', 'ASI points available!', 'Points ASI disponibles !')}</span>
                   <span className="font-mono-tech">+{player.attributePoints}</span>
                 </div>
-              ) : null}
+              ) : (
+                <div className="mt-2 flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-300">
+                  <span>
+                    {t(
+                      '✓ Build completa · 0 pts sobrando',
+                      '✓ Build complete · 0 pts left',
+                      '✓ Build complet · 0 pt restant',
+                    )}
+                  </span>
+                  <span className="font-mono-tech">
+                    {t(`Nv.${player.level}`, `Lv.${player.level}`, `Nv.${player.level}`)}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* 6-Attribute + Integrated Saving Throw Grid */}
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  {isDnd ? 'Atributos & Salvaguardas' : `Atributos (BG3 · Teto ${NATURAL_ATTRIBUTE_CAP})`}
+                  {isDnd
+                    ? t('Atributos & Salvaguardas', 'Attributes & Saving Throws', 'Attributs & Sauvegardes')
+                    : t(
+                        `Atributos (BG3 · Teto ${NATURAL_ATTRIBUTE_CAP})`,
+                        `Attributes (BG3 · Cap ${NATURAL_ATTRIBUTE_CAP})`,
+                        `Attributs (BG3 · Plafond ${NATURAL_ATTRIBUTE_CAP})`,
+                      )}
                 </h4>
                 <div className="flex items-center gap-2">
                   {isDnd && onOpenRespec && !isEnded ? (
                     <button
                       type="button"
                       onClick={onOpenRespec}
-                      title="Redistribuir build (Point Buy, Subclasse, Talentos e Perícias)"
+                      title={t(
+                        'Redistribuir build (Point Buy, Subclasse, Talentos e Perícias)',
+                        'Rebuild character (Point Buy, Subclass, Feats & Skills)',
+                        'Réattribuer le build (Point Buy, Sous-classe, Dons & Compétences)',
+                      )}
                       className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]"
                     >
                       <RotateCcw className="h-2.5 w-2.5" />
@@ -620,7 +738,9 @@ export function ContextHud({
                       onClick={onOpenEditProtagonist}
                       className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
                     >
-                      Recalibrar build
+                      {isDnd
+                        ? t('Editar Perfil', 'Edit Profile', 'Éditer le profil')
+                        : t('Recalibrar build', 'Recalibrate build', 'Recalibrer le build')}
                     </button>
                   ) : null}
                 </div>
@@ -632,7 +752,7 @@ export function ContextHud({
                   const effScore = effectiveAttrs[key];
                   const mod = getAttributeModifier(effScore);
                   const gearAdd = gearBonuses[key] ?? 0;
-                  const tier = getAttributeTierMeta(effScore);
+                  const tier = getAttributeTierMeta(effScore, language);
                   const saveProf = Boolean(isDnd && dnd?.savingThrowProficiencies.includes(key));
                   const saveMod = isDnd
                     ? computeSavingThrowModifier(player, key, campaign.difficulty, codex.npcs)
@@ -646,7 +766,13 @@ export function ContextHud({
                   return (
                     <div
                       key={key}
-                      title={`${meta.full[language]}: ${meta.hint[language]}${isDnd ? ` · Salvaguarda ${formatModifier(saveMod)}${saveProf ? ' (Proficiente)' : ''}` : ''}`}
+                      title={`${meta.full[language]}: ${meta.hint[language]}${
+                        isDnd
+                          ? ` · ${t('Salvaguarda', 'Saving Throw', 'Sauvegarde')} ${formatModifier(saveMod)}${
+                              saveProf ? t(' (Proficiente)', ' (Proficient)', ' (Maîtrisé)') : ''
+                            }`
+                          : ''
+                      }`}
                       className={`relative flex flex-col items-center rounded-xl border px-2 py-2 text-center transition ${
                         canSpend
                           ? 'border-[var(--accent)]/70 bg-[var(--accent-soft)]/50'
@@ -676,7 +802,9 @@ export function ContextHud({
                           }`}
                         >
                           <span>{saveProf ? '●' : '○'}</span>
-                          <span>Salv {formatModifier(saveMod)}</span>
+                          <span>
+                            {t('Salv', 'Save', 'Sauv')} {formatModifier(saveMod)}
+                          </span>
                         </span>
                       ) : (
                         <span
@@ -690,7 +818,11 @@ export function ContextHud({
                         <button
                           type="button"
                           onClick={() => onSpendAttributePoint?.(key)}
-                          title={`Aumentar ${meta.full[language]} (+1)`}
+                          title={t(
+                            `Aumentar ${meta.full[language]} (+1)`,
+                            `Increase ${meta.full[language]} (+1)`,
+                            `Augmenter ${meta.full[language]} (+1)`,
+                          )}
                           className="mt-1.5 w-full rounded-md bg-[var(--accent)] py-0.5 text-[10px] font-bold text-[var(--accent-contrast)] transition hover:brightness-110"
                         >
                           +1
@@ -708,7 +840,7 @@ export function ContextHud({
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                   <span className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
                     <Activity className="h-3.5 w-3.5 text-[var(--success)]" />
-                    {isDnd ? 'Pontos de Vida (PV)' : 'Vigor'}
+                    {isDnd ? t('Pontos de Vida (PV)', 'Hit Points (HP)', 'Points de vie (PV)') : t('Vigor', 'Stamina', 'Vigueur')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono-tech font-semibold text-[var(--text-primary)]">
@@ -716,7 +848,7 @@ export function ContextHud({
                     </span>
                     {isDnd && (dnd?.tempHp ?? 0) > 0 ? (
                       <span
-                        title="Pontos de Vida Temporários (absorvem dano primeiro)"
+                        title={t('Pontos de Vida Temporários (absorvem dano primeiro)', 'Temporary Hit Points (absorb damage first)', 'Points de vie temporaires (absorbent les dégâts d’abord)')}
                         className="font-mono-tech rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300"
                       >
                         +{dnd!.tempHp} Temp
@@ -741,14 +873,14 @@ export function ContextHud({
                 {isDnd && dnd ? (
                   <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
                     <span>
-                      🎲 Dados de Vida:{' '}
+                      {t('🎲 Dados de Vida:', '🎲 Hit Dice:', '🎲 Dés de vie :')}{' '}
                       <strong className="font-mono-tech text-[var(--text-secondary)]">
                         {dnd.hitDiceRemaining}/{player.level} d{dnd.hitDie}
                       </strong>
                     </span>
                     {player.vigor <= 0 ? (
                       <span className="font-mono-tech font-bold text-rose-400">
-                        Morte: ✓{dnd.deathSaves.successes} / ✕{dnd.deathSaves.failures}
+                        {t('Morte:', 'Death:', 'Mort :')} ✓{dnd.deathSaves.successes} / ✕{dnd.deathSaves.failures}
                       </span>
                     ) : null}
                   </div>
@@ -759,7 +891,7 @@ export function ContextHud({
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
                     <Flame className="h-3.5 w-3.5 text-[var(--warning)]" />
-                    Tensão da Cena
+                    {t('Tensão da Cena', 'Scene Tension', 'Tension de la scène')}
                   </span>
                   <span className="font-mono-tech text-[var(--text-primary)]">
                     {player.tension}%
@@ -781,13 +913,23 @@ export function ContextHud({
                 <span
                   title={
                     isDnd
-                      ? 'Inspiração Heroica (2024): binária (0/1). Gaste para rerrolar qualquer dado!'
-                      : "Gaste 1 Inspiração para rerrolar um dado d20 que falhou (Estilo Baldur's Gate 3)"
+                      ? t(
+                          'Inspiração Heroica (2024): binária (0/1). Gaste para rerrolar qualquer dado!',
+                          'Heroic Inspiration (2024): binary (0/1). Spend to reroll any die!',
+                          'Inspiration héroïque (2024) : binaire (0/1). Dépensez pour relancer n’importe quel dé !',
+                        )
+                      : t(
+                          "Gaste 1 Inspiração para rerrolar um dado d20 que falhou (Estilo Baldur's Gate 3)",
+                          "Spend 1 Inspiration to reroll a failed d20 check (Baldur's Gate 3 Style)",
+                          "Dépensez 1 Inspiration pour relancer un d20 raté (Style Baldur's Gate 3)",
+                        )
                   }
                   className="inline-flex items-center gap-1.5 font-medium text-[#fbbf24]"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  {isDnd ? 'Inspiração Heroica' : 'Inspiração BG3'}
+                  {isDnd
+                    ? t('Inspiração Heroica', 'Heroic Inspiration', 'Inspiration héroïque')
+                    : t('Inspiração BG3', 'BG3 Inspiration', 'Inspiration BG3')}
                 </span>
                 <div className="flex items-center gap-1">
                   {isDnd ? (
@@ -798,7 +940,7 @@ export function ContextHud({
                           : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
                       }`}
                     >
-                      {inspirationCount >= 1 ? '★ Ativa (1/1)' : '☆ 0/1'}
+                      {inspirationCount >= 1 ? t('★ Ativa (1/1)', '★ Active (1/1)', '★ Active (1/1)') : '☆ 0/1'}
                     </span>
                   ) : (
                     <>
@@ -839,14 +981,15 @@ export function ContextHud({
                       {dnd.conditions.map((condId) => {
                         const meta = DND_CONDITIONS[condId];
                         if (!meta) return null;
+                        const condText = getConditionText(condId, language);
                         return (
                           <span
                             key={condId}
-                            title={meta.summary}
+                            title={condText.summary}
                             className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
                           >
                             <span>{meta.icon}</span>
-                            <span>{meta.label}</span>
+                            <span>{condText.label}</span>
                           </span>
                         );
                       })}
@@ -865,10 +1008,10 @@ export function ContextHud({
             ) ? (
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
                 <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  <span>Recursos & Espaços de Magia</span>
+                  <span>{t('Recursos & Espaços de Magia', 'Resources & Spell Slots', 'Ressources & Emplacements')}</span>
                   {spellcastingInfo ? (
                     <span className="font-mono-tech text-[var(--accent)]">
-                      CD {spellcastingInfo.saveDc} · Atq {formatModifier(spellcastingInfo.attackBonus)}
+                      {t('CD', 'DC', 'DD')} {spellcastingInfo.saveDc} · {t('Atq', 'Atk', 'Atq')} {formatModifier(spellcastingInfo.attackBonus)}
                     </span>
                   ) : null}
                 </div>
@@ -876,10 +1019,14 @@ export function ContextHud({
                   {Object.entries(dnd.spellSlots.tiers ?? {}).map(([circle, tier]) => (
                     <span
                       key={`slot_${circle}`}
-                      title={`Espaços de ${circle}º Círculo: ${tier.current}/${tier.max}`}
+                      title={t(
+                        `Espaços de ${circle}º Círculo: ${tier.current}/${tier.max}`,
+                        `Level ${circle} Spell Slots: ${tier.current}/${tier.max}`,
+                        `Emplacements niveau ${circle} : ${tier.current}/${tier.max}`,
+                      )}
                       className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/12 px-2 py-1 text-[10px] font-semibold text-violet-200"
                     >
-                      <span>{circle}º</span>
+                      <span>{circle}{t('º', 'th', 'e')}</span>
                       <span className="tracking-tight text-violet-300">
                         {'●'.repeat(Math.max(0, tier.current))}
                         {'○'.repeat(Math.max(0, tier.max - tier.current))}
@@ -888,10 +1035,14 @@ export function ContextHud({
                   ))}
                   {(dnd.spellSlots.pactMax ?? 0) > 0 ? (
                     <span
-                      title={`Magia de Pacto (${dnd.spellSlots.pactSlotLevel ?? 1}º Círculo — recarrega em Descanso Curto)`}
+                      title={t(
+                        `Magia de Pacto (${dnd.spellSlots.pactSlotLevel ?? 1}º Círculo — recarrega em Descanso Curto)`,
+                        `Pact Magic (Level ${dnd.spellSlots.pactSlotLevel ?? 1} — recharges on Short Rest)`,
+                        `Magie de Pacte (Niveau ${dnd.spellSlots.pactSlotLevel ?? 1} — recharge en Repos court)`,
+                      )}
                       className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/15 px-2 py-1 text-[10px] font-semibold text-fuchsia-200"
                     >
-                      <span>Pacto {dnd.spellSlots.pactSlotLevel ?? 1}º</span>
+                      <span>{t('Pacto', 'Pact', 'Pacte')} {dnd.spellSlots.pactSlotLevel ?? 1}{t('º', '', 'e')}</span>
                       <span>
                         {'●'.repeat(Math.max(0, dnd.spellSlots.pactCurrent ?? 0))}
                         {'○'.repeat(
@@ -900,20 +1051,23 @@ export function ContextHud({
                       </span>
                     </span>
                   ) : null}
-                  {dnd.classResources.map((res) => (
+                  {dnd.classResources.map((res) => {
+                    const resText = getClassResourceText(res.id, language, res.name, res.shortName);
+                    return (
                     <span
                       key={res.id}
-                      title={`${res.name}: ${res.current}/${res.max}`}
+                      title={`${resText.name}: ${res.current}/${res.max}`}
                       className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2 py-1 text-[10px] font-semibold text-emerald-200"
                     >
-                      <span>{res.shortName}</span>
+                      <span>{resText.shortName}</span>
                       <span>
                         {res.max <= 6
                           ? `${'●'.repeat(Math.max(0, res.current))}${'○'.repeat(Math.max(0, res.max - res.current))}`
                           : `${res.current}/${res.max}`}
                       </span>
                     </span>
-                  ))}
+                    );
+                  })}
                   {dnd.concentrationSpellId ? (
                     <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2 py-1 text-[10px] font-semibold text-cyan-200">
                       <span>◎</span>
@@ -938,20 +1092,33 @@ export function ContextHud({
                   <Users className="h-3.5 w-3.5 text-[var(--accent)]" />
                   Seu Grupo ({partyMembers.length}/{MAX_PARTY_SIZE})
                 </span>
-                {onOpenRelationships ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenRelationships(partyMembers[0]?.id)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#f472b6]/35 bg-[#f472b6]/10 px-2 py-0.5 text-[10px] font-semibold text-[#f472b6] transition hover:bg-[#f472b6]/20"
-                  >
-                    <Heart className="h-2.5 w-2.5" />
-                    Fichas & Vínculos
-                  </button>
-                ) : partyMembers.length > 0 ? (
-                  <span className="text-[10px] text-[var(--success)]">
-                    Vantagem 2×d20 ativa
-                  </span>
-                ) : null}
+                <div className="flex items-center gap-1.5">
+                  {onOpenPartyBuild && partyMembers.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPartyBuild(partyMembers[0]?.id)}
+                      title="Personalizar Build, Atributos e Equipamentos do Grupo"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:brightness-110"
+                    >
+                      <Sword className="h-2.5 w-2.5" />
+                      Build &amp; Itens
+                    </button>
+                  ) : null}
+                  {onOpenRelationships ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenRelationships(partyMembers[0]?.id)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#f472b6]/35 bg-[#f472b6]/10 px-2 py-0.5 text-[10px] font-semibold text-[#f472b6] transition hover:bg-[#f472b6]/20"
+                    >
+                      <Heart className="h-2.5 w-2.5" />
+                      Vínculos
+                    </button>
+                  ) : partyMembers.length > 0 ? (
+                    <span className="text-[10px] text-[var(--success)]">
+                      Vantagem 2×d20 ativa
+                    </span>
+                  ) : null}
+                </div>
               </div>
 
               {partyMembers.length === 0 ? (
@@ -1019,7 +1186,7 @@ export function ContextHud({
                               </span>
                             )}
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1">
+                              <div className="flex flex-wrap items-center gap-1">
                                 <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
                                   {member.name}
                                 </span>
@@ -1035,6 +1202,14 @@ export function ContextHud({
                                     className="font-mono-tech shrink-0 rounded bg-[#f59e0b]/20 px-1 text-[9px] font-extrabold text-[#fbbf24]"
                                   >
                                     !
+                                  </span>
+                                ) : null}
+                                {(member.attributePoints ?? 0) > 0 ? (
+                                  <span
+                                    title="Pontos de atributo para distribuir neste companheiro"
+                                    className="font-mono-tech shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-300"
+                                  >
+                                    +{member.attributePoints} pts
                                   </span>
                                 ) : null}
                                 {isDnd && member.vigor !== undefined && member.maxVigor !== undefined ? (
@@ -1060,17 +1235,29 @@ export function ContextHud({
                               </div>
                             </div>
                           </button>
-                          {onTogglePartyMember && !isEnded ? (
-                            <button
-                              type="button"
-                              onClick={() => onTogglePartyMember(member.id)}
-                              title="Remover do grupo"
-                              className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--danger)]"
-                            >
-                              <UserMinus className="h-3 w-3" />
-                          </button>
-                        ) : null}
-                      </div>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            {onOpenPartyBuild ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPartyBuild(member.id)}
+                                title="Build & Equipamentos deste companheiro"
+                                className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)]"
+                              >
+                                <Sword className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                            {onTogglePartyMember && !isEnded ? (
+                              <button
+                                type="button"
+                                onClick={() => onTogglePartyMember(member.id)}
+                                title="Remover do grupo"
+                                className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--danger)]"
+                              >
+                                <UserMinus className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
                     );
                   })}
                   </div>
@@ -1123,7 +1310,7 @@ export function ContextHud({
                       return (
                         <span
                           key={skillId}
-                          title={`${DND_SKILLS[skillId]?.label} (${ATTRIBUTE_META[DND_SKILLS[skillId]?.attribute ?? 'wis'].short[language]})${isExp ? ' · Especialização (2× BP)' : ' · Proficiente'}`}
+                          title={`${getSkillText(skillId, world.primaryTheme, useClassicDndNames, false, language)} (${ATTRIBUTE_META[DND_SKILLS[skillId]?.attribute ?? 'wis'].short[language]})${isExp ? t(' · Especialização (2× BP)', ' · Expertise (2× PB)', ' · Expertise (2× BM)') : t(' · Proficiente', ' · Proficient', ' · Maîtrisé')}`}
                           className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium ${
                             isExp
                               ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
@@ -1134,7 +1321,7 @@ export function ContextHud({
                             {isExp ? '◈' : '●'}
                           </span>
                           <span>
-                            {getThemedSkillLabel(skillId, world.primaryTheme, useClassicDndNames)}
+                            {getThemedSkillLabel(skillId, world.primaryTheme, useClassicDndNames, false, language)}
                           </span>
                           <span className="font-mono-tech text-[10px] font-bold text-[var(--accent)]">
                             {formatModifier(mod)}
@@ -1172,7 +1359,7 @@ export function ContextHud({
                               {isExp ? '◈' : isProf ? '●' : '○'}
                             </span>
                             <span className="truncate">
-                              {getThemedSkillLabel(skillId, world.primaryTheme, useClassicDndNames)}
+                              {getThemedSkillLabel(skillId, world.primaryTheme, useClassicDndNames, false, language)}
                             </span>
                             <span className="text-[9px] text-[var(--text-muted)]">
                               {ATTRIBUTE_META[sk.attribute].short[language]}
@@ -1191,7 +1378,7 @@ export function ContextHud({
               /* Legacy Leveled Skills */
               <div>
                 <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Habilidades Evoluíveis
+                  {t('Habilidades Evoluíveis', 'Leveled Skills', 'Compétences évolutives')}
                 </h4>
                 <div className="space-y-1.5">
                   {player.skillLevels.length > 0 ? (
@@ -1209,7 +1396,7 @@ export function ContextHud({
                               {ATTRIBUTE_META[sk.attribute].short[language]}
                             </span>
                             <span className="font-mono-tech rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]">
-                              Nv.{sk.level} (+{sk.level})
+                              {t(`Nv.${sk.level}`, `Lv.${sk.level}`, `Niv.${sk.level}`)} (+{sk.level})
                             </span>
                           </div>
                         </div>
@@ -1225,7 +1412,11 @@ export function ContextHud({
                     ))
                   ) : (
                     <span className="text-xs text-[var(--text-muted)]">
-                      Treine ou pratique na história para desenvolver habilidades.
+                      {t(
+                        'Treine ou pratique na história para desenvolver habilidades.',
+                        'Train or practice in the story to develop skills.',
+                        'Entraînez-vous ou pratiquez dans l’histoire pour développer des compétences.',
+                      )}
                     </span>
                   )}
                 </div>
@@ -1241,7 +1432,7 @@ export function ContextHud({
                   className="flex w-full items-center justify-between text-left"
                 >
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Grimório, Maestrias &amp; Talentos ({dnd.featIds.length + dnd.weaponMasteries.length + dnd.cantripIds.length + dnd.preparedSpellIds.length})
+                    {t('Grimório, Maestrias & Talentos', 'Grimoire, Masteries & Feats', 'Grimoire, Maîtrises & Dons')} ({dnd.featIds.length + dnd.weaponMasteries.length + dnd.cantripIds.length + dnd.preparedSpellIds.length})
                   </span>
                   {showGrimoireSection ? (
                     <ChevronUp className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -1255,12 +1446,12 @@ export function ContextHud({
                     {dnd.weaponMasteries.length > 0 ? (
                       <div>
                         <div className="mb-1 text-[10px] font-bold uppercase text-amber-300">
-                          Maestrias de Arma (2024)
+                          {t('Maestrias de Arma (2024)', 'Weapon Masteries (2024)', 'Maîtrises d’arme (2024)')}
                         </div>
                         <div className="flex flex-wrap gap-1">
                           {dnd.weaponMasteries.map((mId) => {
-                            const m = DND_WEAPON_MASTERIES[mId];
-                            if (!m) return null;
+                            if (!DND_WEAPON_MASTERIES[mId]) return null;
+                            const m = getMasteryText(mId, language);
                             return (
                               <span
                                 key={mId}
@@ -1278,16 +1469,16 @@ export function ContextHud({
                     {(dnd.cantripIds.length > 0 || dnd.preparedSpellIds.length > 0) ? (
                       <div>
                         <div className="mb-1 text-[10px] font-bold uppercase text-violet-300">
-                          Truques &amp; Magias Preparadas
+                          {t('Truques & Magias Preparadas', 'Cantrips & Prepared Spells', 'Tours de magie & Sorts préparés')}
                         </div>
                         <div className="flex flex-wrap gap-1">
                           {dnd.cantripIds.map((spId) => (
                             <span
                               key={spId}
-                              title={DND_SPELLS[spId]?.summary}
+                              title={getSpellText(spId, language).summary}
                               className="rounded-md border border-cyan-400/30 bg-cyan-500/12 px-2 py-0.5 text-[10px] text-cyan-200"
                             >
-                              ✦ {getThemedSpellLabel(spId, world.primaryTheme, useClassicDndNames)}
+                              ✦ {getThemedSpellLabel(spId, world.primaryTheme, useClassicDndNames, false, language)}
                             </span>
                           ))}
                           {dnd.preparedSpellIds.map((spId) => {
@@ -1295,11 +1486,11 @@ export function ContextHud({
                             return (
                               <span
                                 key={spId}
-                                title={sp?.summary}
+                                title={getSpellText(spId, language).summary}
                                 className="rounded-md border border-violet-400/35 bg-violet-500/12 px-2 py-0.5 text-[10px] text-violet-200"
                               >
-                                {sp ? `${sp.level}º ` : ''}
-                                {getThemedSpellLabel(spId, world.primaryTheme, useClassicDndNames)}
+                                {sp ? t(`${sp.level}º `, `L${sp.level} `, `N${sp.level} `) : ''}
+                                {getThemedSpellLabel(spId, world.primaryTheme, useClassicDndNames, false, language)}
                               </span>
                             );
                           })}
@@ -1309,12 +1500,12 @@ export function ContextHud({
 
                     <div>
                       <div className="mb-1 text-[10px] font-bold uppercase text-[var(--accent)]">
-                        Talentos D&amp;D 5.2 &amp; Traços de Espécie
+                        {t('Talentos D&D 5.2 & Traços de Espécie', 'D&D 5.2 Feats & Species Traits', 'Dons D&D 5.2 & Traits d’espèce')}
                       </div>
                       <div className="space-y-1.5">
                         {dnd.featIds.map((fId) => {
-                          const f = DND_FEATS[fId];
-                          if (!f) return null;
+                          if (!DND_FEATS[fId]) return null;
+                          const f = getFeatText(fId, language);
                           return (
                             <div
                               key={fId}
@@ -1327,7 +1518,7 @@ export function ContextHud({
                             </div>
                           );
                         })}
-                        {(DND_SPECIES[dnd.speciesId]?.traits ?? []).map((tr) => (
+                        {(getSpeciesText(dnd.speciesId, world.primaryTheme, useClassicDndNames, false, language).traits ?? []).map((tr) => (
                           <div
                             key={tr}
                             className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-2.5 py-1 text-[10px] text-[var(--text-secondary)]"
@@ -1345,7 +1536,7 @@ export function ContextHud({
             {/* Traits */}
             <div>
               <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Traços
+                {t('Traços', 'Traits', 'Traits')}
               </h4>
               <div className="flex flex-wrap gap-1.5">
                 {player.traits.length > 0 ? (
@@ -1366,7 +1557,7 @@ export function ContextHud({
             {/* Story Talents / Passives */}
             <div>
               <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Talentos Narrativos ({player.talents.length})
+                {t('Talentos Narrativos', 'Narrative Talents', 'Talents narratifs')} ({player.talents.length})
               </h4>
               {player.talents.length > 0 ? (
                 <div className="space-y-2">
@@ -1387,7 +1578,11 @@ export function ContextHud({
                 </div>
               ) : (
                 <p className="text-xs text-[var(--text-muted)]">
-                  Novos talentos narrativos despertam conforme você supera marcos da crônica.
+                  {t(
+                    'Novos talentos narrativos despertam conforme você supera marcos da crônica.',
+                    'New narrative talents awaken as you overcome chronicle milestones.',
+                    'De nouveaux talents narratifs s’éveillent à mesure que vous franchissez les jalons de la chronique.',
+                  )}
                 </p>
               )}
             </div>
@@ -1400,10 +1595,10 @@ export function ContextHud({
             <div className="flex items-center justify-between rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)]/60 px-3.5 py-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
                 <Coins className="h-4 w-4" />
-                Recursos / Carteira
+                {t('Recursos / Carteira', 'Resources / Wallet', 'Ressources / Bourse')}
               </span>
               <span className="font-mono-tech text-sm font-bold text-[var(--text-primary)]">
-                {player.currency.amount.toLocaleString('pt-BR')} {player.currency.label}
+                {fmtNumberForLang(player.currency.amount, language)} {player.currency.label}
               </span>
             </div>
 
@@ -1415,7 +1610,7 @@ export function ContextHud({
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] py-2 text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-[#111]"
               >
                 <Shield className="h-3.5 w-3.5" />
-                <span>Abrir Personagem & Inventário Visual (BG3)</span>
+                <span>{t('Abrir Personagem & Inventário Visual (BG3)', 'Open Character & Visual Inventory (BG3)', 'Ouvrir Personnage & Inventaire Visuel (BG3)')}</span>
               </button>
             ) : null}
 
@@ -1436,10 +1631,10 @@ export function ContextHud({
                     }`}
                   >
                     <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      {EQUIP_SLOT_LABEL[slot]}
+                      {getEquipSlotLabel(slot, language)}
                     </div>
                     <div className="mt-0.5 truncate text-[10px] font-medium text-[var(--text-primary)]">
-                      {eq ? eq.name : 'Vazio'}
+                      {eq ? eq.name : t('Vazio', 'Empty', 'Vide')}
                     </div>
                   </button>
                 );
@@ -1448,7 +1643,7 @@ export function ContextHud({
 
             {player.inventory.length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-                Sua mochila está vazia.
+                {t('Sua mochila está vazia.', 'Your pack is empty.', 'Votre sac est vide.')}
               </p>
             ) : (
               player.inventory.map((item) => {
@@ -1465,7 +1660,7 @@ export function ContextHud({
                     }
                   }
                   if (item.bonuses.maxVigor) {
-                    bonusPills.push(`+${item.bonuses.maxVigor} Vigor Máx`);
+                    bonusPills.push(`+${item.bonuses.maxVigor} ${t('Vigor Máx', 'Max Vigor', 'Vigueur max')}`);
                   }
                 }
                 return (
@@ -1499,7 +1694,7 @@ export function ContextHud({
                                 backgroundColor: rarityMeta.bg,
                               }}
                             >
-                              {rarityMeta.label}
+                              {getRarityLabel(item.rarity ?? 'common', language)}
                             </span>
                           ) : null}
                         </div>
@@ -1535,8 +1730,8 @@ export function ContextHud({
                           }`}
                         >
                           {item.equipped
-                            ? `Equipado (${EQUIP_SLOT_LABEL[item.equipSlot]})`
-                            : `Equipar (${EQUIP_SLOT_LABEL[item.equipSlot]})`}
+                            ? t(`Equipado (${getEquipSlotLabel(item.equipSlot, language)})`, `Equipped (${getEquipSlotLabel(item.equipSlot, language)})`, `Équipé (${getEquipSlotLabel(item.equipSlot, language)})`)
+                            : t(`Equipar (${getEquipSlotLabel(item.equipSlot, language)})`, `Equip (${getEquipSlotLabel(item.equipSlot, language)})`, `Équiper (${getEquipSlotLabel(item.equipSlot, language)})`)}
                         </button>
                       ) : null}
                       <button
@@ -1555,7 +1750,7 @@ export function ContextHud({
           </div>
         ) : null}
 
-        {/* WORLD TAB: Lore + Memória IA + Códice */}
+        {/* WORLD TAB: Lore + AI Memory + Codex */}
         {activeTab === 'world' ? (
           <div className="space-y-4">
             {/* Sub-pills */}
@@ -1563,9 +1758,9 @@ export function ContextHud({
               {(
                 [
                   { id: 'lore', label: 'Lore' },
-                  { id: 'memory', label: `Memória` },
-                  { id: 'codex', label: `Códice` },
-                  { id: 'base', label: `Refúgio` },
+                  { id: 'memory', label: t('Memória', 'Memory', 'Mémoire') },
+                  { id: 'codex', label: t('Códice', 'Codex', 'Codex') },
+                  { id: 'base', label: t('Refúgio', 'Stronghold', 'Refuge') },
                 ] as const
               ).map((sub) => (
                 <button
@@ -1603,12 +1798,12 @@ export function ContextHud({
                           {isEditingLore ? (
                             <>
                               <X className="h-2.5 w-2.5" />
-                              Cancelar
+                              {t('Cancelar', 'Cancel', 'Annuler')}
                             </>
                           ) : (
                             <>
                               <Pencil className="h-2.5 w-2.5" />
-                              Editar Lore / Prompt
+                              {t('Editar Lore / Prompt', 'Edit Lore / Prompt', 'Modifier Lore / Prompt')}
                             </>
                           )}
                         </button>
@@ -1620,7 +1815,7 @@ export function ContextHud({
                     <div className="mt-3 space-y-2.5">
                       <div>
                         <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                          Momento / Época
+                          {t('Momento / Época', 'Time / Era', 'Époque / Période')}
                         </label>
                         <input
                           type="text"
@@ -1631,7 +1826,7 @@ export function ContextHud({
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                          História do Mundo
+                          {t('História do Mundo', 'World History', 'Histoire du monde')}
                         </label>
                         <textarea
                           rows={3}
@@ -1642,7 +1837,7 @@ export function ContextHud({
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                          Premissa Atual
+                          {t('Premissa Atual', 'Current Premise', 'Prémisse actuelle')}
                         </label>
                         <textarea
                           rows={2}
@@ -1653,13 +1848,17 @@ export function ContextHud({
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                          Direção Criativa da IA (Prompt)
+                          {t('Direção Criativa da IA (Prompt)', 'AI Creative Direction (Prompt)', 'Direction créative de l’IA (Prompt)')}
                         </label>
                         <textarea
                           rows={3}
                           value={draftCreativePrompt}
                           onChange={(e) => setDraftCreativePrompt(e.target.value)}
-                          placeholder="Ex: Ainda falta 1 semana para o surto, não existem infectados na rua ainda..."
+                          placeholder={t(
+                            'Ex: Ainda falta 1 semana para o surto, não existem infectados na rua ainda...',
+                            'e.g., 1 week before the outbreak, no infected in the streets yet...',
+                            'Ex. : Encore 1 semaine avant l’épidémie, aucun infecté dans les rues pour l’instant...',
+                          )}
                           className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                         />
                       </div>
@@ -1669,7 +1868,7 @@ export function ContextHud({
                           onClick={() => setIsEditingLore(false)}
                           className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]"
                         >
-                          Cancelar
+                          {t('Cancelar', 'Cancel', 'Annuler')}
                         </button>
                         <button
                           type="button"
@@ -1677,14 +1876,14 @@ export function ContextHud({
                           className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-contrast)] hover:brightness-110"
                         >
                           <Check className="h-3 w-3" />
-                          Salvar na Memória
+                          {t('Salvar na Memória', 'Save to Memory', 'Enregistrer en mémoire')}
                         </button>
                       </div>
                     </div>
                   ) : (
                     <>
                       <h4 className="font-display mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
-                        História do Mundo
+                        {t('História do Mundo', 'World History', 'Histoire du monde')}
                       </h4>
                       <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                         {world.history || world.premise}
@@ -1697,7 +1896,7 @@ export function ContextHud({
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                     <h4 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                       <Scale className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      Leis deste Universo
+                      {t('Leis deste Universo', 'Laws of This Universe', 'Lois de cet univers')}
                     </h4>
                     <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                       {world.worldLaws}
@@ -1709,7 +1908,7 @@ export function ContextHud({
                   <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3.5">
                     <h4 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
                       <Sparkles className="h-3.5 w-3.5" />
-                      Inspiração & Direção Criativa
+                      {t('Inspiração & Direção Criativa', 'Inspiration & Creative Direction', 'Inspiration & Direction créative')}
                     </h4>
                     <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-primary)]">
                       {world.creativePrompt}
@@ -1720,17 +1919,17 @@ export function ContextHud({
                 <div>
                   <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     <Flag className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    Facções em Conflito ({codex.factions.length})
+                    {t('Facções em Conflito', 'Factions in Conflict', 'Factions en conflit')} ({codex.factions.length})
                   </h4>
                   <div className="space-y-2">
                     {codex.factions.length === 0 ? (
                       <p className="text-xs text-[var(--text-muted)]">
-                        Nenhuma facção registrada ainda.
+                        {t('Nenhuma facção registrada ainda.', 'No factions recorded yet.', 'Aucune faction enregistrée pour le moment.')}
                       </p>
                     ) : (
                       codex.factions.map((fac) => {
                         const meta = FACTION_META[fac.standing] ?? FACTION_META.neutral;
-                        const h = resolveFactionHierarchy(fac, world.primaryTheme);
+                        const h = resolveFactionHierarchy(fac, world.primaryTheme, language);
                         const myRank = h.playerRankIndex >= 0 ? h.ranks[h.playerRankIndex] : null;
                         return (
                           <div
@@ -1745,7 +1944,7 @@ export function ContextHud({
                                 className="rounded-md px-2 py-0.5 text-[10px] font-semibold"
                                 style={{ color: meta.color, backgroundColor: meta.bg }}
                               >
-                                {meta.label}
+                                {meta[language === 'pt-BR' ? 'pt' : language]}
                               </span>
                             </div>
                             {fac.description ? (
@@ -1754,12 +1953,12 @@ export function ContextHud({
                               </p>
                             ) : null}
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[var(--accent)]">
-                              <span>Influência: {fac.influence}</span>
-                              <span>· Líder: {h.leaderTitle}</span>
+                              <span>{t('Influência:', 'Influence:', 'Influence :')} {fac.influence}</span>
+                              <span>· {t('Líder:', 'Leader:', 'Chef :')} {h.leaderTitle}</span>
                               {myRank ? (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-semibold text-[var(--accent)]">
                                   <Crown className="h-2.5 w-2.5" />
-                                  Patente: {myRank}
+                                  {t('Patente:', 'Rank:', 'Grade :')} {myRank}
                                 </span>
                               ) : null}
                             </div>
@@ -1777,9 +1976,13 @@ export function ContextHud({
                 <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] p-3 text-[11px] leading-relaxed text-[var(--text-secondary)]">
                   <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--accent)]">
                     <Brain className="h-3.5 w-3.5" />
-                    Memória Persistente da IA
+                    {t('Memória Persistente da IA', 'AI Persistent Memory', 'Mémoire persistante de l’IA')}
                   </div>
-                  A IA consulta todos estes fatos em cada turno — inclusive depois de você salvar e carregar semanas depois.
+                  {t(
+                    'A IA consulta todos estes fatos em cada turno — inclusive depois de você salvar e carregar semanas depois.',
+                    'The AI reads all of these facts on every turn — even after you save and reload weeks later.',
+                    'L’IA consulte tous ces faits à chaque tour — même après une sauvegarde et un rechargement des semaines plus tard.',
+                  )}
                 </div>
 
                 {/* Add custom fact */}
@@ -1789,13 +1992,13 @@ export function ContextHud({
                     value={newFactInput}
                     onChange={(e) => setNewFactInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handlePinFact()}
-                    placeholder="Fixar fato importante para a IA lembrar..."
+                    placeholder={t('Fixar fato importante para a IA lembrar...', 'Pin important fact for AI to remember...', 'Épingler un fait important pour l’IA...')}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                   <button
                     type="button"
                     onClick={handlePinFact}
-                    title="Fixar fato"
+                    title={t('Fixar fato', 'Pin fact', 'Épingler le fait')}
                     className="inline-flex shrink-0 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[var(--accent)] hover:bg-[var(--accent-soft)]"
                   >
                     <Plus className="h-4 w-4" />
@@ -1806,7 +2009,7 @@ export function ContextHud({
                 <div className="space-y-2">
                   {codex.canonFacts.length === 0 ? (
                     <p className="py-4 text-center text-xs text-[var(--text-muted)]">
-                      Nenhum fato fixado ainda.
+                      {t('Nenhum fato fixado ainda.', 'No pinned facts yet.', 'Aucun fait épinglé pour le moment.')}
                     </p>
                   ) : (
                     codex.canonFacts.map((fact) => (
@@ -1821,7 +2024,7 @@ export function ContextHud({
                               {fact.text}
                             </p>
                             <span className="font-mono-tech text-[9px] text-[var(--text-muted)]">
-                              Turno {fact.turn}
+                              {t(`Turno ${fact.turn}`, `Turn ${fact.turn}`, `Tour ${fact.turn}`)}
                             </span>
                           </div>
                         </div>
@@ -1829,7 +2032,7 @@ export function ContextHud({
                           type="button"
                           onClick={() => onRemoveCanonFact(fact.id)}
                           className="shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--danger)]"
-                          title="Remover fato"
+                          title={t('Remover fato', 'Remove fact', 'Supprimer le fait')}
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -1842,7 +2045,7 @@ export function ContextHud({
                 {campaign.eraSummaries.length > 0 ? (
                   <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
                     <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Arquivos de Arcos Anteriores ({campaign.eraSummaries.length})
+                      {t('Arquivos de Arcos Anteriores', 'Previous Arc Archives', 'Archives des arcs précédents')} ({campaign.eraSummaries.length})
                     </h4>
                     {campaign.eraSummaries.map((era) => (
                       <div
@@ -1868,7 +2071,7 @@ export function ContextHud({
                 <div>
                   <div className="mb-2.5 flex items-center justify-between gap-2">
                     <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Pessoas & Relações ({codex.npcs.length})
+                      {t('Pessoas & Relações', 'People & Relationships', 'Personnages & Relations')} ({codex.npcs.length})
                     </h4>
                     {onOpenRelationships ? (
                       <button
@@ -1877,13 +2080,13 @@ export function ContextHud({
                         className="inline-flex items-center gap-1 rounded-md border border-[#f472b6]/40 bg-[#f472b6]/10 px-2 py-0.5 text-[10px] font-semibold text-[#f472b6] hover:bg-[#f472b6]/20"
                       >
                         <Heart className="h-3 w-3" />
-                        Menu de Vínculos
+                        {t('Menu de Vínculos', 'Bonds Menu', 'Menu des liens')}
                       </button>
                     ) : null}
                   </div>
                   {codex.npcs.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
-                      Nenhum NPC registrado ainda.
+                      {t('Nenhum NPC registrado ainda.', 'No NPCs recorded yet.', 'Aucun PNJ enregistré pour le moment.')}
                     </p>
                   ) : (
                     <div className="space-y-2.5">
@@ -1950,14 +2153,14 @@ export function ContextHud({
                                     })()}
                                     {npc.inParty ? (
                                       <span className="rounded bg-[var(--success)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--success)]">
-                                        GRUPO
+                                        {t('GRUPO', 'PARTY', 'GROUPE')}
                                       </span>
                                     ) : null}
                                   </div>
                                   <div className="truncate text-[11px] text-[var(--text-muted)]">
                                     {npc.role}
                                     {npc.assistAttribute
-                                      ? ` · Ajuda ${ATTRIBUTE_META[npc.assistAttribute].short[language]}`
+                                      ? ` · ${t('Ajuda', 'Assists', 'Aide')} ${ATTRIBUTE_META[npc.assistAttribute].short[language]}`
                                       : ''}
                                   </div>
                                 </div>
@@ -1972,10 +2175,10 @@ export function ContextHud({
                                 }}
                               >
                                 {npc.status === 'dead'
-                                  ? 'Morto'
+                                  ? t('Morto', 'Dead', 'Mort')
                                   : npc.status === 'missing'
-                                    ? 'Sumido'
-                                    : rel.label}
+                                    ? t('Sumido', 'Missing', 'Disparu')
+                                    : getRelationshipLabel(npc.relationship ?? 'stranger', language)}
                               </span>
                             </div>
 
@@ -1985,7 +2188,7 @@ export function ContextHud({
                                 <div className="mb-0.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
                                   <span className="inline-flex items-center gap-1">
                                     <Heart className="h-2.5 w-2.5" style={{ color: rel.color }} />
-                                    Afinidade
+                                    {t('Afinidade', 'Affinity', 'Affinité')}
                                   </span>
                                   <span className="font-mono-tech" style={{ color: rel.color }}>
                                     {affinity > 0 ? `+${affinity}` : affinity}
@@ -2019,11 +2222,11 @@ export function ContextHud({
                                     <button
                                       type="button"
                                       onClick={() => onOpenRelationships(npc.id)}
-                                      title="Ver Ficha Completa, Atributos e Vínculo"
+                                      title={t('Ver Ficha Completa, Atributos e Vínculo', 'View Full Sheet, Attributes & Bond', 'Voir la fiche complète, attributs et lien')}
                                       className="inline-flex items-center gap-1 rounded-md border border-[#f472b6]/40 bg-[#f472b6]/10 px-2 py-1 text-[10px] font-semibold text-[#f472b6] hover:bg-[#f472b6]/20"
                                     >
                                       <Heart className="h-2.5 w-2.5" />
-                                      Ficha
+                                      {t('Ficha', 'Sheet', 'Fiche')}
                                     </button>
                                   ) : null}
                                   {onGenerateNpcPortrait ? (
@@ -2031,7 +2234,7 @@ export function ContextHud({
                                       type="button"
                                       disabled={Boolean(generatingNpcPortraitId)}
                                       onClick={() => onGenerateNpcPortrait(npc.id)}
-                                      title="Gerar retrato deste NPC"
+                                      title={t('Gerar retrato deste NPC', 'Generate portrait for this NPC', 'Générer le portrait de ce PNJ')}
                                       className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-45"
                                     >
                                       <Camera
@@ -2043,7 +2246,7 @@ export function ContextHud({
                                       />
                                       {generatingNpcPortraitId === npc.id
                                         ? '...'
-                                        : 'Retrato'}
+                                        : t('Retrato', 'Portrait', 'Portrait')}
                                     </button>
                                   ) : null}
                                   {onTogglePartyMember ? (
@@ -2063,12 +2266,12 @@ export function ContextHud({
                                       {npc.inParty ? (
                                         <>
                                           <UserMinus className="h-2.5 w-2.5" />
-                                          No Grupo
+                                          {t('No Grupo', 'In Party', 'Dans le groupe')}
                                         </>
                                       ) : (
                                         <>
                                           <UserPlus className="h-2.5 w-2.5" />
-                                          Convidar
+                                          {t('Convidar', 'Invite', 'Inviter')}
                                         </>
                                       )}
                                     </button>
@@ -2079,7 +2282,7 @@ export function ContextHud({
                                     className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
                                   >
                                     <MessageSquare className="h-2.5 w-2.5" />
-                                    Falar
+                                    {t('Falar', 'Talk', 'Parler')}
                                   </button>
                                 </div>
                               ) : null}
@@ -2104,7 +2307,7 @@ export function ContextHud({
                         className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
                       >
                         <MapIcon className="h-3 w-3" />
-                        Mapa Visual
+                        {t('Mapa Visual', 'Visual Map', 'Carte visuelle')}
                       </button>
                     ) : null}
                   </div>
@@ -2139,7 +2342,7 @@ export function ContextHud({
                               className="text-[10px] font-semibold"
                               style={{ color: danger.color }}
                             >
-                              {danger.label}
+                              {danger[language === 'pt-BR' ? 'pt' : language]}
                             </span>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -2147,17 +2350,17 @@ export function ContextHud({
                               className="rounded bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 font-semibold"
                               style={{ color: kindMeta.color }}
                             >
-                              {kindMeta.label}
+                              {getLocationKindLabel(loc.kind ?? 'city', language)}
                             </span>
                             <span
                               className="rounded bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 font-medium"
                               style={{ color: statusMeta.color }}
                             >
-                              {statusMeta.label}
+                              {getLocationStatusLabel(loc.status ?? 'explored', language)}
                             </span>
                             {loc.recommendedLevel ? (
                               <span className="font-mono-tech rounded bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 text-[var(--text-muted)]">
-                                Nv.{loc.recommendedLevel}+
+                                {t(`Nv.${loc.recommendedLevel}+`, `Lv.${loc.recommendedLevel}+`, `Niv.${loc.recommendedLevel}+`)}
                               </span>
                             ) : null}
                           </div>
@@ -2173,7 +2376,7 @@ export function ContextHud({
                               className="mt-2 inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent)] hover:underline"
                             >
                               <Navigation className="h-2.5 w-2.5" />
-                              Seguir para este local
+                              {t('Seguir para este local', 'Travel to this location', 'Se rendre à cet endroit')}
                             </button>
                           ) : null}
                         </div>
@@ -2192,7 +2395,7 @@ export function ContextHud({
                       <Home className="h-4 w-4 text-[var(--accent)]" />
                       <div>
                         <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                          {campaign.stronghold?.name || 'Refúgio'}
+                          {campaign.stronghold?.name || t('Refúgio', 'Stronghold', 'Refuge')}
                         </h4>
                         <p className="text-[11px] text-[var(--text-muted)]">
                           {campaign.stronghold?.location || campaign.currentLocation}
@@ -2200,15 +2403,15 @@ export function ContextHud({
                       </div>
                     </div>
                     <span className="font-mono-tech rounded-lg border border-[var(--success)]/35 bg-[var(--success)]/12 px-2 py-0.5 text-[11px] font-semibold text-[var(--success)]">
-                      Defesa {campaign.stronghold?.defense ?? 20}
+                      {t('Defesa', 'Defense', 'Défense')} {campaign.stronghold?.defense ?? 20}
                     </span>
                   </div>
                   <div className="mt-2.5 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[11px]">
-                    <span className="text-[var(--text-muted)]">Recursos disponíveis</span>
+                    <span className="text-[var(--text-muted)]">{t('Recursos disponíveis', 'Available resources', 'Ressources disponibles')}</span>
                     <span className="font-mono-tech inline-flex items-center gap-1 font-semibold text-[#fbbf24]">
                       <Coins className="h-3 w-3" />
-                      {(player.currency?.amount ?? 0).toLocaleString('pt-BR')}{' '}
-                      {player.currency?.label ?? 'Ouro'}
+                      {fmtNumberForLang(player.currency?.amount ?? 0, language)}{' '}
+                      {player.currency?.label ?? t('Ouro', 'Gold', 'Or')}
                     </span>
                   </div>
                   {onOpenBaseBlueprint ? (
@@ -2218,7 +2421,7 @@ export function ContextHud({
                       className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--accent)]/55 bg-[var(--accent-soft)] py-1.5 text-[11px] font-semibold text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-[#111]"
                     >
                       <Layers className="h-3.5 w-3.5" />
-                      <span>Abrir Planta Visual da Base</span>
+                      <span>{t('Abrir Planta Visual da Base', 'Open Visual Base Blueprint', 'Ouvrir le plan visuel de la base')}</span>
                     </button>
                   ) : null}
                 </div>
@@ -2227,7 +2430,7 @@ export function ContextHud({
                 {(campaign.stronghold?.upgrades?.length ?? 0) > 0 ? (
                   <div>
                     <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Melhorias Instaladas ({campaign.stronghold?.upgrades.length})
+                      {t('Melhorias Instaladas', 'Installed Upgrades', 'Améliorations installées')} ({campaign.stronghold?.upgrades.length})
                     </h4>
                     <div className="space-y-2">
                       {campaign.stronghold?.upgrades.map((up) => (
@@ -2240,7 +2443,7 @@ export function ContextHud({
                               {up.name}
                             </span>
                             <span className="text-[10px] font-semibold text-[var(--success)]">
-                              Ativo ✓
+                              {t('Ativo ✓', 'Active ✓', 'Actif ✓')}
                             </span>
                           </div>
                           <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
@@ -2256,7 +2459,7 @@ export function ContextHud({
                 <div>
                   <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     <Hammer className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    Construir & Fortificar
+                    {t('Construir & Fortificar', 'Build & Fortify', 'Construire & Fortifier')}
                   </h4>
                   <div className="space-y-2.5">
                     {STRONGHOLD_UPGRADE_CATALOG.map((bp) => {
@@ -2274,7 +2477,7 @@ export function ContextHud({
                               {bp.name[language]}
                             </span>
                             <span className="font-mono-tech shrink-0 text-[11px] font-semibold text-[#fbbf24]">
-                              {bp.cost} {player.currency?.label ?? 'Ouro'}
+                              {bp.cost} {player.currency?.label ?? t('Ouro', 'Gold', 'Or')}
                             </span>
                           </div>
                           <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
@@ -2297,10 +2500,10 @@ export function ContextHud({
                               }`}
                             >
                               {alreadyBuilt
-                                ? 'Já instalado ✓'
+                                ? t('Já instalado ✓', 'Already installed ✓', 'Déjà installé ✓')
                                 : canAfford
-                                  ? `Construir (${bp.cost} ${player.currency?.label ?? 'Ouro'})`
-                                  : `Recursos insuficientes (${bp.cost})`}
+                                  ? t(`Construir (${bp.cost} ${player.currency?.label ?? 'Ouro'})`, `Build (${bp.cost} ${player.currency?.label ?? 'Gold'})`, `Construire (${bp.cost} ${player.currency?.label ?? 'Or'})`)
+                                  : t(`Recursos insuficientes (${bp.cost})`, `Insufficient resources (${bp.cost})`, `Ressources insuffisantes (${bp.cost})`)}
                             </button>
                           ) : null}
                         </div>
@@ -2318,7 +2521,7 @@ export function ContextHud({
             <div className="space-y-2.5">
               {activeQuests.length === 0 ? (
                 <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-                  Nenhum objetivo ativo no momento.
+                  {t('Nenhum objetivo ativo no momento.', 'No active objectives right now.', 'Aucun objectif actif pour le moment.')}
                 </p>
               ) : (
                 activeQuests.map((q) => (
@@ -2347,7 +2550,7 @@ export function ContextHud({
             {resolvedQuests.length > 0 ? (
               <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Histórico
+                  {t('Histórico', 'History', 'Historique')}
                 </span>
                 {resolvedQuests.map((q) => (
                   <div
@@ -2377,7 +2580,7 @@ export function ContextHud({
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] py-2 text-xs font-semibold text-[var(--accent)] transition hover:brightness-110 disabled:opacity-50"
               >
                 <FilePlus2 className="h-3.5 w-3.5" />
-                <span>{isSummarizing ? 'Arquivando...' : copy.summarizeNow}</span>
+                <span>{isSummarizing ? t('Arquivando...', 'Archiving...', 'Archivage...') : copy.summarizeNow}</span>
               </button>
 
               {!isEnded ? (
@@ -2388,7 +2591,7 @@ export function ContextHud({
                   className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40"
                 >
                   <Award className="h-3.5 w-3.5" />
-                  <span>Encerrar & Gerar Epílogo</span>
+                  <span>{t('Encerrar & Gerar Epílogo', 'Conclude & Generate Epilogue', 'Terminer & Générer l’épilogue')}</span>
                 </button>
               ) : null}
             </div>
@@ -2396,7 +2599,7 @@ export function ContextHud({
             {campaign.eraSummaries.length > 0 ? (
               <div className="space-y-2">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                  Livros / Arcos Anteriores
+                  {t('Livros / Arcos Anteriores', 'Previous Books / Arcs', 'Livres / Arcs précédents')}
                 </span>
                 {campaign.eraSummaries.map((era) => (
                   <div
@@ -2416,7 +2619,11 @@ export function ContextHud({
 
             {player.journal.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs leading-relaxed text-[var(--text-muted)]">
-                A crônica resume os últimos capítulos automaticamente a cada 5 turnos, arquivando eras completas sem perder a memória do mundo.
+                {t(
+                  'A crônica resume os últimos capítulos automaticamente a cada 5 turnos, arquivando eras completas sem perder a memória do mundo.',
+                  'The chronicle automatically summarizes recent chapters every 5 turns, archiving complete eras without losing world memory.',
+                  'La chronique résume automatiquement les derniers chapitres tous les 5 tours, archivant des ères entières sans perdre la mémoire du monde.',
+                )}
               </div>
             ) : (
               <div className="relative space-y-4 border-l border-[var(--border-strong)] pl-4">
@@ -2425,7 +2632,7 @@ export function ContextHud({
                     <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border border-[var(--bg-surface)] bg-[var(--accent)]" />
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[var(--accent)]">
-                        Cap. {entry.chapter} · {entry.turnRange}
+                        {t('Cap.', 'Ch.', 'Ch.')} {entry.chapter} · {entry.turnRange}
                       </span>
                     </div>
                     <h4 className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">

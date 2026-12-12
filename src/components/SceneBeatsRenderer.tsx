@@ -7,6 +7,8 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { RELATIONSHIP_META } from '../engine/rpgSystem';
+import { useI18n } from '../i18n';
+import { getRelationshipLabel } from '../i18n/catalogLocalizers';
 import type { Campaign, NpcRecord, StoryBeat } from '../types/game';
 
 interface SceneBeatsRendererProps {
@@ -48,16 +50,19 @@ function getInitials(name: string): string {
   );
 }
 
-function inferMessageStyle(channel?: string): {
+function inferMessageStyle(
+  channel?: string,
+  defaultLabel = 'Mensagem',
+): {
   Icon: typeof Smartphone;
   accent: string;
   bg: string;
   border: string;
   label: string;
 } {
-  const ch = (channel || 'Mensagem').trim();
+  const ch = (channel || defaultLabel).trim();
   const lower = ch.toLowerCase();
-  if (/r[aá]dio|frequ[eê]ncia|walkie|transmiss|sinal/.test(lower)) {
+  if (/r[aá]dio|frequ[eê]ncia|walkie|transmiss|sinal|frequency|fr[eé]quence/.test(lower)) {
     return {
       Icon: Radio,
       accent: '#fbbf24',
@@ -66,7 +71,7 @@ function inferMessageStyle(channel?: string): {
       label: ch,
     };
   }
-  if (/carta|bilhete|nota|pergaminho|e-?mail|correio/.test(lower)) {
+  if (/carta|bilhete|nota|pergaminho|e-?mail|correio|letter|note|scroll|lettre|courrier/.test(lower)) {
     return {
       Icon: Mail,
       accent: '#c084fc',
@@ -111,7 +116,7 @@ function parseLegacyTextToBeats(
         text: body,
         isProtagonist:
           speaker.toLowerCase() === protagLower ||
-          speaker.toLowerCase() === 'você',
+          /^(voc[eê]|you|vous)$/.test(speaker.trim().toLowerCase()),
       };
     }
 
@@ -127,7 +132,7 @@ function parseLegacyTextToBeats(
         text: body,
         isProtagonist:
           speaker.toLowerCase() === protagLower ||
-          speaker.toLowerCase() === 'você',
+          /^(voc[eê]|you|vous)$/.test(speaker.trim().toLowerCase()),
       };
     }
 
@@ -140,8 +145,8 @@ export function extractPlayerSpeech(
 ): { isSpeech: boolean; recipient?: string; spokenText: string } {
   const trimmed = rawText.trim();
 
-  // "Para Nome: mensagem"
-  const toMatch = trimmed.match(/^Para\s+([^:]{1,36}):\s*(.+)$/is);
+  // "Para Nome: mensagem" / "To Name: message" / "Pour Nom : message"
+  const toMatch = trimmed.match(/^(?:Para|To|Pour)\s+([^:]{1,36}):\s*(.+)$/is);
   if (toMatch) {
     return {
       isSpeech: true,
@@ -161,9 +166,9 @@ export function extractPlayerSpeech(
     };
   }
 
-  // "Mostrando X, você diz: \"...\""
+  // "Mostrando X, você diz: \"...\"" / "Showing X, you say:" / "En montrant X, vous dites :"
   const showSayMatch = trimmed.match(
-    /^Mostrando\s+(.+?),\s*voc[eê]\s+diz\s*:\s*[«"“]?(.+?)[»"”]?$/is,
+    /^(?:Mostrando|Showing|En montrant)\s+(.+?),\s*(?:voc[eê]\s+diz|you\s+say|vous\s+dites)\s*:\s*[«"“]?(.+?)[»"”]?$/is,
   );
   if (showSayMatch) {
     return {
@@ -183,6 +188,7 @@ export function SceneBeatsRenderer({
   dialogueStyle,
   onOpenRelationships,
 }: SceneBeatsRendererProps) {
+  const { language, tr } = useI18n();
   if (dialogueStyle === 'classic') {
     return (
       <div className="font-reading space-y-4 text-[var(--text-primary)]">
@@ -230,7 +236,7 @@ export function SceneBeatsRenderer({
           matchedNpc?.relationship === 'partner';
         const speakerLabel = isProtag
           ? player.name
-          : matchedNpc?.name || beat.speaker || 'Personagem';
+          : matchedNpc?.name || beat.speaker || tr('Personagem', 'Character', 'Personnage');
         const accentColor = isProtag
           ? 'var(--accent)'
           : relMeta?.color || 'var(--accent)';
@@ -240,7 +246,10 @@ export function SceneBeatsRenderer({
 
         // Phone / WhatsApp / SMS / Radio / Letter Message Card
         if (beat.kind === 'message') {
-          const msgStyle = inferMessageStyle(beat.channel);
+          const msgStyle = inferMessageStyle(
+            beat.channel,
+            tr('Mensagem', 'Message', 'Message'),
+          );
           const ChannelIcon = msgStyle.Icon;
 
           return (
@@ -271,11 +280,11 @@ export function SceneBeatsRenderer({
                   <span className="inline-flex items-center gap-1 font-mono-tech opacity-85">
                     {isProtag ? (
                       <>
-                        Enviada
+                        {tr('Enviada', 'Sent', 'Envoyé')}
                         <CheckCheck className="h-3 w-3" />
                       </>
                     ) : (
-                      'Recebida'
+                      tr('Recebida', 'Received', 'Reçu')
                     )}
                   </span>
                 </div>
@@ -291,7 +300,11 @@ export function SceneBeatsRenderer({
                     className="shrink-0 disabled:cursor-default"
                     title={
                       matchedNpc
-                        ? `Abrir ficha de ${matchedNpc.name}`
+                        ? tr(
+                            `Abrir ficha de ${matchedNpc.name}`,
+                            `Open ${matchedNpc.name}'s sheet`,
+                            `Ouvrir la fiche de ${matchedNpc.name}`,
+                          )
                         : speakerLabel
                     }
                   >
@@ -366,7 +379,11 @@ export function SceneBeatsRenderer({
               onClick={() => matchedNpc && onOpenRelationships?.(matchedNpc.id)}
               title={
                 matchedNpc
-                  ? `Abrir Ficha Completa de ${matchedNpc.name}`
+                  ? tr(
+                      `Abrir Ficha Completa de ${matchedNpc.name}`,
+                      `Open Full Sheet for ${matchedNpc.name}`,
+                      `Ouvrir la fiche complète de ${matchedNpc.name}`,
+                    )
                   : speakerLabel
               }
               className="mt-0.5 shrink-0 transition hover:scale-105 disabled:cursor-default disabled:hover:scale-100"
@@ -416,7 +433,7 @@ export function SceneBeatsRenderer({
                 </button>
                 {matchedNpc && relMeta && !isRomantic ? (
                   <span className="text-[10px] text-[var(--text-muted)]">
-                    · {relMeta.label}
+                    · {getRelationshipLabel(matchedNpc.relationship ?? 'stranger', language)}
                   </span>
                 ) : null}
                 {beat.emotion ? (

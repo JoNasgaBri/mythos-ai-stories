@@ -7,6 +7,12 @@ import {
   EPIC_BOON_ATTRIBUTE_CAP,
   NATURAL_ATTRIBUTE_CAP,
 } from '../engine/rpgSystem';
+import {
+  getClassText,
+  getFeatText,
+  getSubclassText,
+} from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type { AttributeId, Campaign, LanguageId } from '../types/game';
 
 export interface LevelUpChoicePayload {
@@ -36,8 +42,10 @@ export function LevelUpModal({
   onClose,
   onConfirm,
 }: LevelUpModalProps) {
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const dnd = campaign.player.dnd;
   const cls = dnd ? DND_CLASSES[dnd.classId] : undefined;
+  const clsText = cls ? getClassText(cls.id, campaign.world.primaryTheme, false, false, language) : undefined;
 
   const needsSubclass = Boolean(dnd?.pendingSubclassChoice && !dnd.subclassId && cls);
   const needsAsi = (dnd?.pendingAsiOrFeat ?? 0) > 0;
@@ -95,7 +103,11 @@ export function LevelUpModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Evolução de Nível D&D 5.2"
+      aria-label={t(
+        'Evolução de Nível D&D 5.2',
+        'D&D 5.2 Level Up',
+        'Montée de niveau D&D 5.2',
+      )}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
     >
       <div
@@ -109,10 +121,19 @@ export function LevelUpModal({
             </span>
             <div>
               <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
-                Evolução D&D 5.2 · Nível {campaign.player.level}
+                {t(
+                  `Evolução D&D 5.2 · Nível ${campaign.player.level}`,
+                  `D&D 5.2 Level Up · Level ${campaign.player.level}`,
+                  `Évolution D&D 5.2 · Niveau ${campaign.player.level}`,
+                )}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {cls.label} · Escolha os avanços desbloqueados
+                {clsText?.label ?? cls.label} ·{' '}
+                {t(
+                  'Escolha os avanços desbloqueados',
+                  'Choose your unlocked advancements',
+                  'Choisissez les améliorations débloquées',
+                )}
               </p>
             </div>
           </div>
@@ -130,34 +151,43 @@ export function LevelUpModal({
           {needsSubclass ? (
             <div className="space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-                1. Escolha sua Subclasse (Nível 3)
+                {t(
+                  '1. Escolha sua Subclasse (Nível 3)',
+                  '1. Choose your Subclass (Level 3)',
+                  '1. Choisissez votre Sous-classe (Niveau 3)',
+                )}
               </h3>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {cls.subclasses.map((sub) => (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => setSubclassId(sub.id)}
-                    className={`rounded-2xl border p-3 text-left transition ${
-                      subclassId === sub.id
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-[var(--text-primary)]">
-                        {sub.label}
-                      </span>
-                      <span className="rounded bg-black/30 px-1.5 py-0.5 text-[9px] uppercase text-[var(--text-muted)]">
-                        {sub.source === 'srd52' ? 'SRD 5.2' : 'MYTHOS'}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{sub.summary}</p>
-                    <p className="mt-1.5 text-[10px] font-semibold text-[var(--accent)]">
-                      ★ {sub.bonusFeatureLabel}
-                    </p>
-                  </button>
-                ))}
+                {cls.subclasses.map((sub) => {
+                  const subText = getSubclassText(cls.id, sub.id, language);
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setSubclassId(sub.id)}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        subclassId === sub.id
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-[var(--text-primary)]">
+                          {subText?.label ?? sub.label}
+                        </span>
+                        <span className="rounded bg-black/30 px-1.5 py-0.5 text-[9px] uppercase text-[var(--text-muted)]">
+                          {sub.source === 'srd52' ? 'SRD 5.2' : 'MYTHOS'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                        {subText?.summary ?? sub.summary}
+                      </p>
+                      <p className="mt-1.5 text-[10px] font-semibold text-[var(--accent)]">
+                        ★ {subText?.bonusFeatureLabel ?? sub.bonusFeatureLabel}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : null}
@@ -167,7 +197,11 @@ export function LevelUpModal({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-                  Aprimoramento (ASI) ou Talento Geral
+                  {t(
+                    'Aprimoramento (ASI) ou Talento Geral',
+                    'Ability Score Improvement (ASI) or General Feat',
+                    'Amélioration (ASI) ou Don général',
+                  )}
                 </h3>
                 <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-semibold">
                   <button
@@ -177,7 +211,7 @@ export function LevelUpModal({
                       asiMode === 'asi' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-secondary)]'
                     }`}
                   >
-                    +2 Atributos
+                    {t('+2 Atributos', '+2 Attributes', '+2 Attributs')}
                   </button>
                   <button
                     type="button"
@@ -186,7 +220,7 @@ export function LevelUpModal({
                       asiMode === 'feat' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-secondary)]'
                     }`}
                   >
-                    Talento (+1)
+                    {t('Talento (+1)', 'Feat (+1)', 'Don (+1)')}
                   </button>
                 </div>
               </div>
@@ -194,7 +228,22 @@ export function LevelUpModal({
               {asiMode === 'asi' ? (
                 <div>
                   <p className="mb-2 text-[11px] text-[var(--text-muted)]">
-                    Distribua <strong>{2 - spentAsi}</strong> ponto(s) restante(s) (teto natural {NATURAL_ATTRIBUTE_CAP}):
+                    {language === 'en' ? (
+                      <>
+                        Distribute <strong>{2 - spentAsi}</strong> remaining point(s) (natural cap{' '}
+                        {NATURAL_ATTRIBUTE_CAP}):
+                      </>
+                    ) : language === 'fr' ? (
+                      <>
+                        Répartissez <strong>{2 - spentAsi}</strong> point(s) restant(s) (plafond naturel{' '}
+                        {NATURAL_ATTRIBUTE_CAP}) :
+                      </>
+                    ) : (
+                      <>
+                        Distribua <strong>{2 - spentAsi}</strong> ponto(s) restante(s) (teto natural{' '}
+                        {NATURAL_ATTRIBUTE_CAP}):
+                      </>
+                    )}
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     {ATTRIBUTE_KEYS.map((key) => {
@@ -240,6 +289,7 @@ export function LevelUpModal({
                   <div className="grid max-h-[240px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                     {GENERAL_FEATS.map((f) => {
                       const alreadyOwned = dnd.featIds.includes(f.id);
+                      const fText = getFeatText(f.id, language);
                       return (
                         <button
                           key={f.id}
@@ -253,14 +303,14 @@ export function LevelUpModal({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-bold text-[var(--text-primary)]">{f.label}</span>
+                            <span className="text-xs font-bold text-[var(--text-primary)]">{fText.label}</span>
                             {alreadyOwned ? (
                               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                                Já possui
+                                {t('Já possui', 'Already owned', 'Déjà acquis')}
                               </span>
                             ) : null}
                           </div>
-                          <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">{f.summary}</p>
+                          <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">{fText.summary}</p>
                         </button>
                       );
                     })}
@@ -268,8 +318,16 @@ export function LevelUpModal({
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
                     <span className="text-[var(--text-secondary)]">
                       {selectedFeatId === 'resilient'
-                        ? '+1 Atributo & Proficiência em Salvaguarda:'
-                        : '+1 em Atributo (2024):'}
+                        ? t(
+                            '+1 Atributo & Proficiência em Salvaguarda:',
+                            '+1 Attribute & Saving Throw Proficiency:',
+                            '+1 Attribut & Maîtrise de Sauvegarde :',
+                          )
+                        : t(
+                            '+1 em Atributo (2024):',
+                            '+1 Attribute (2024):',
+                            '+1 Attribut (2024) :',
+                          )}
                     </span>
                     <div className="flex flex-wrap gap-1">
                       {featOpts.map((a) => {
@@ -283,9 +341,17 @@ export function LevelUpModal({
                             onClick={() => setFeatAbility(a)}
                             title={
                               alreadySave
-                                ? 'Você já possui proficiência nesta salvaguarda'
+                                ? t(
+                                    'Você já possui proficiência nesta salvaguarda',
+                                    'You already have proficiency in this saving throw',
+                                    'Vous maîtrisez déjà ce jet de sauvegarde',
+                                  )
                                 : selectedFeatId === 'resilient'
-                                  ? 'Nova proficiência em Salvaguarda!'
+                                  ? t(
+                                      'Nova proficiência em Salvaguarda!',
+                                      'New Saving Throw proficiency!',
+                                      'Nouvelle maîtrise de sauvegarde !',
+                                    )
                                   : undefined
                             }
                             className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
@@ -312,27 +378,40 @@ export function LevelUpModal({
           {needsBoon ? (
             <div className="space-y-2.5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#fbbf24]">
-                Dádiva Épica (Nível 19 · +1 Atributo até {EPIC_BOON_ATTRIBUTE_CAP})
+                {t(
+                  `Dádiva Épica (Nível 19 · +1 Atributo até ${EPIC_BOON_ATTRIBUTE_CAP})`,
+                  `Epic Boon (Level 19 · +1 Attribute up to ${EPIC_BOON_ATTRIBUTE_CAP})`,
+                  `Don épique (Niveau 19 · +1 Attribut jusqu'à ${EPIC_BOON_ATTRIBUTE_CAP})`,
+                )}
               </h3>
               <div className="space-y-2">
-                {EPIC_BOONS.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setEpicBoonId(b.id)}
-                    className={`w-full rounded-xl border p-3 text-left transition ${
-                      epicBoonId === b.id
-                        ? 'border-[#fbbf24] bg-[#fbbf24]/15'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-[#fef08a]">{b.label}</div>
-                    <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{b.summary}</p>
-                  </button>
-                ))}
+                {EPIC_BOONS.map((b) => {
+                  const bText = getFeatText(b.id, language);
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setEpicBoonId(b.id)}
+                      className={`w-full rounded-xl border p-3 text-left transition ${
+                        epicBoonId === b.id
+                          ? 'border-[#fbbf24] bg-[#fbbf24]/15'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-[#fef08a]">{bText.label}</div>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{bText.summary}</p>
+                    </button>
+                  );
+                })}
               </div>
               <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
-                <span>Atributo +1 (teto 30):</span>
+                <span>
+                  {t(
+                    'Atributo +1 (teto 30):',
+                    'Attribute +1 (cap 30):',
+                    'Attribut +1 (plafond 30) :',
+                  )}
+                </span>
                 <div className="flex gap-1">
                   {ATTRIBUTE_KEYS.map((a) => (
                     <button
@@ -360,7 +439,7 @@ export function LevelUpModal({
             onClick={onClose}
             className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)]"
           >
-            Depois
+            {t('Depois', 'Later', 'Plus tard')}
           </button>
           <button
             type="button"
@@ -370,7 +449,7 @@ export function LevelUpModal({
           >
             <Check className="h-4 w-4" />
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Confirmar Evolução</span>
+            <span>{t('Confirmar Evolução', 'Confirm Level Up', 'Confirmer la progression')}</span>
           </button>
         </div>
       </div>

@@ -23,6 +23,7 @@ import type {
   WorldPeriod,
   WorldThemeId,
 } from '../types/game';
+import { pickLang } from '../i18n/pure.js';
 
 export const MAX_INSPIRATION = 4;
 export const MAX_PARTY_SIZE = 3;
@@ -140,19 +141,65 @@ export function getNextAsiLevel(level: number): number | null {
   return null;
 }
 
-export function getAttributeTierMeta(score: number): {
+export function getAttributeTierMeta(
+  score: number,
+  lang: LanguageId = 'pt-BR',
+): {
   label: string;
   color: string;
 } {
-  if (score <= 7) return { label: 'Fraco', color: '#f87171' };
-  if (score <= 9) return { label: 'Abaixo da Média', color: '#fb923c' };
-  if (score <= 11) return { label: 'Comum', color: '#94a3b8' };
-  if (score <= 13) return { label: 'Treinado', color: '#86efac' };
-  if (score <= 15) return { label: 'Profissional', color: '#38bdf8' };
-  if (score <= 17) return { label: 'Elite', color: '#a78bfa' };
-  if (score <= 19) return { label: 'Ápice Humano', color: '#fbbf24' };
-  if (score === 20) return { label: 'Sobre-humano (Teto)', color: '#f472b6' };
-  return { label: 'Mítico (Equip./Relíquia)', color: '#f59e0b' };
+  if (score <= 7) {
+    return {
+      label: pickLang(lang, 'Fraco', 'Weak', 'Faible'),
+      color: '#f87171',
+    };
+  }
+  if (score <= 9) {
+    return {
+      label: pickLang(lang, 'Abaixo da Média', 'Below Average', 'Sous la moyenne'),
+      color: '#fb923c',
+    };
+  }
+  if (score <= 11) {
+    return {
+      label: pickLang(lang, 'Comum', 'Common', 'Commun'),
+      color: '#94a3b8',
+    };
+  }
+  if (score <= 13) {
+    return {
+      label: pickLang(lang, 'Treinado', 'Trained', 'Entraîné'),
+      color: '#86efac',
+    };
+  }
+  if (score <= 15) {
+    return {
+      label: pickLang(lang, 'Profissional', 'Professional', 'Professionnel'),
+      color: '#38bdf8',
+    };
+  }
+  if (score <= 17) {
+    return {
+      label: pickLang(lang, 'Elite', 'Elite', 'Élite'),
+      color: '#a78bfa',
+    };
+  }
+  if (score <= 19) {
+    return {
+      label: pickLang(lang, 'Ápice Humano', 'Human Peak', 'Apogée humain'),
+      color: '#fbbf24',
+    };
+  }
+  if (score === 20) {
+    return {
+      label: pickLang(lang, 'Sobre-humano (Teto)', 'Superhuman (Cap)', 'Surhumain (Plafond)'),
+      color: '#f472b6',
+    };
+  }
+  return {
+    label: pickLang(lang, 'Mítico (Equip./Relíquia)', 'Mythic (Gear/Relic)', 'Mythique (Équip./Relique)'),
+    color: '#f59e0b',
+  };
 }
 
 export const BG3_BUILD_PRESETS: Array<{
@@ -668,25 +715,29 @@ export function getWeatherRollModifier(
   weatherType: WeatherType | undefined,
   attribute: AttributeId,
   intent: ActionIntent,
+  lang: LanguageId = 'pt-BR',
 ): { mod: number; label?: string } {
   if (!weatherType) return { mod: 0 };
   if (weatherType === 'fog' && intent === 'stealth') {
-    return { mod: 2, label: 'Neblina' };
+    return { mod: 2, label: WEATHER_META.fog.label[lang] };
   }
   if ((weatherType === 'rain' || weatherType === 'storm' || weatherType === 'ash') && intent === 'stealth') {
-    return { mod: 1, label: WEATHER_META[weatherType].label['pt-BR'] };
+    return { mod: 1, label: WEATHER_META[weatherType].label[lang] };
   }
   if (weatherType === 'clear' && attribute === 'wis' && intent === 'investigate') {
-    return { mod: 1, label: 'Céu Limpo' };
+    return { mod: 1, label: WEATHER_META.clear.label[lang] };
   }
   if (weatherType === 'snow' && attribute === 'wis' && intent === 'investigate') {
-    return { mod: 1, label: 'Pegadas na Neve' };
+    return {
+      mod: 1,
+      label: pickLang(lang, 'Pegadas na Neve', 'Tracks in Snow', 'Traces dans la Neige'),
+    };
   }
   if (weatherType === 'storm' && intent === 'bold') {
-    return { mod: -1, label: 'Tempestade' };
+    return { mod: -1, label: WEATHER_META.storm.label[lang] };
   }
   if ((weatherType === 'heatwave' || weatherType === 'ash') && attribute === 'con' && intent === 'survival') {
-    return { mod: -1, label: WEATHER_META[weatherType].label['pt-BR'] };
+    return { mod: -1, label: WEATHER_META[weatherType].label[lang] };
   }
   return { mod: 0 };
 }
@@ -955,14 +1006,51 @@ export const SUPPLY_KEYS: SupplyType[] = [
 
 export function getSupplyMetaForTheme(
   theme: WorldThemeId,
+  lang: LanguageId = 'pt-BR',
 ): Record<SupplyType, { label: string; unit: string; color: string; maxBar: number }> {
   if (theme === 'fantasy') {
+    if (lang === 'en') {
+      return {
+        ammo: { label: 'Arrows & Charges', unit: 'pcs', color: '#fbbf24', maxBar: 100 },
+        fuel: { label: 'Oil & Firewood', unit: 'pcs', color: '#fb923c', maxBar: 30 },
+        food: { label: 'Rations & Water', unit: 'days', color: '#4ade80', maxBar: 30 },
+        meds: { label: 'Potions & Herbs', unit: 'doses', color: '#f472b6', maxBar: 20 },
+        materials: { label: 'Ore & Parts', unit: 'pcs', color: '#94a3b8', maxBar: 50 },
+      };
+    }
+    if (lang === 'fr') {
+      return {
+        ammo: { label: 'Flèches & Charges', unit: 'u.', color: '#fbbf24', maxBar: 100 },
+        fuel: { label: 'Huile & Bois', unit: 'u.', color: '#fb923c', maxBar: 30 },
+        food: { label: 'Rations & Eau', unit: 'j.', color: '#4ade80', maxBar: 30 },
+        meds: { label: 'Potions & Herbes', unit: 'doses', color: '#f472b6', maxBar: 20 },
+        materials: { label: 'Minerai & Pièces', unit: 'u.', color: '#94a3b8', maxBar: 50 },
+      };
+    }
     return {
       ammo: { label: 'Flechas & Cargas', unit: 'un.', color: '#fbbf24', maxBar: 100 },
       fuel: { label: 'Óleo & Lenha', unit: 'un.', color: '#fb923c', maxBar: 30 },
       food: { label: 'Rações & Água', unit: 'dias', color: '#4ade80', maxBar: 30 },
       meds: { label: 'Poções & Ervas', unit: 'doses', color: '#f472b6', maxBar: 20 },
       materials: { label: 'Minério & Peças', unit: 'un.', color: '#94a3b8', maxBar: 50 },
+    };
+  }
+  if (lang === 'en') {
+    return {
+      ammo: { label: 'Ammo', unit: 'rds', color: '#fbbf24', maxBar: 200 },
+      fuel: { label: 'Fuel', unit: 'gal.', color: '#fb923c', maxBar: 30 },
+      food: { label: 'Food & Water', unit: 'days', color: '#4ade80', maxBar: 30 },
+      meds: { label: 'Medicine', unit: 'kits', color: '#f472b6', maxBar: 20 },
+      materials: { label: 'Materials & Parts', unit: 'pcs', color: '#60a5fa', maxBar: 50 },
+    };
+  }
+  if (lang === 'fr') {
+    return {
+      ammo: { label: 'Munitions', unit: 'u.', color: '#fbbf24', maxBar: 200 },
+      fuel: { label: 'Carburant', unit: 'gal.', color: '#fb923c', maxBar: 30 },
+      food: { label: 'Nourriture & Eau', unit: 'j.', color: '#4ade80', maxBar: 30 },
+      meds: { label: 'Soins', unit: 'kits', color: '#f472b6', maxBar: 20 },
+      materials: { label: 'Matériaux & Pièces', unit: 'u.', color: '#60a5fa', maxBar: 50 },
     };
   }
   return {
@@ -981,9 +1069,35 @@ export function defaultBaseSuppliesForTheme(theme: WorldThemeId): BaseSupplies {
   return { ammo: 0, fuel: 0, food: 3, meds: 1, materials: 5 };
 }
 
+export function normalizeVehicleKey(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+export function vehiclesMatchName(a: string, b: string): boolean {
+  const ka = normalizeVehicleKey(a);
+  const kb = normalizeVehicleKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  // Avoid duplicate entries for brand prefix variants like "Ford F-250" vs "F250"
+  return (
+    ka === `ford${kb}` ||
+    kb === `ford${ka}` ||
+    ka === `chevrolet${kb}` ||
+    kb === `chevrolet${ka}`
+  );
+}
+
 export function isVehicleLikeItem(name: string): boolean {
-  return /\b(caminhonete|ford\s+f-?\d+|carro|ve[ií]culo|moto|motocicleta|jipe|van|barco|lancha|cavalo|montaria|carro[cç]a|nave|helic[oó]ptero|pickup|truck|car\b|jeep|motorcycle|boat|horse|ship)\b/i.test(
-    name,
+  const clean = name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return /\b(caminhonete|picape|f-?\d{3}|ford\s+f-?\d+|oshkosh|blindad[oa]|mrap|humvee|hummer|tanque|viatura|suv|furgao|trailer|onibus|carro|veiculo|moto|motocicleta|jipe|van|barco|lancha|cavalo|montaria|carroca|nave|helicoptero|quadriciclo|pickup|truck|car|jeep|motorcycle|boat|horse|ship|armored|apc)\b/i.test(
+    clean,
   );
 }
 

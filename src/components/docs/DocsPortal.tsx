@@ -20,11 +20,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DOC_ARTICLES,
-  DOC_CATEGORIES,
   getArticleHeadings,
+  getDocArticles,
+  getDocCategories,
 } from '../../data/docsCatalog';
 import type { DocBadgeKind, DocIconName } from '../../data/docsTypes';
+import { useI18n } from '../../i18n';
+import { pickLang } from '../../i18n/pure';
 import { DocBlockRenderer } from './DocBlockRenderer';
 import { DocsSearchModal } from './DocsSearchModal';
 
@@ -41,12 +43,12 @@ const CATEGORY_ICON: Record<DocIconName, typeof Rocket> = {
 
 const BADGE_META: Record<
   DocBadgeKind,
-  { label: string; color: string }
+  { color: string }
 > = {
-  essential: { label: 'Essencial', color: '#4ade80' },
-  mechanics: { label: 'Mecânica', color: '#38bdf8' },
-  reference: { label: 'Referência Técnica', color: '#c084fc' },
-  'pro-tip': { label: 'Guia Avançado', color: '#fbbf24' },
+  essential: { color: '#4ade80' },
+  mechanics: { color: '#38bdf8' },
+  reference: { color: '#c084fc' },
+  'pro-tip': { color: '#fbbf24' },
 };
 
 interface DocsPortalProps {
@@ -77,10 +79,15 @@ export function DocsPortal({
   onReturn,
   onStartInteractiveTour,
 }: DocsPortalProps) {
+  const { language } = useI18n();
+  const tr = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
+  const docArticles = useMemo(() => getDocArticles(language), [language]);
+  const docCategories = useMemo(() => getDocCategories(language), [language]);
+
   const [activeArticleId, setActiveArticleId] = useState<string>(
-    initialArticleId && DOC_ARTICLES.some((a) => a.id === initialArticleId)
+    initialArticleId && docArticles.some((a) => a.id === initialArticleId)
       ? initialArticleId
-      : DOC_ARTICLES[0].id,
+      : docArticles[0].id,
   );
   const [readIds, setReadIds] = useState<string[]>(() => loadReadIds());
   const [searchOpen, setSearchOpen] = useState(false);
@@ -92,27 +99,27 @@ export function DocsPortal({
   useEffect(() => {
     if (
       initialArticleId &&
-      DOC_ARTICLES.some((a) => a.id === initialArticleId)
+      docArticles.some((a) => a.id === initialArticleId)
     ) {
       setActiveArticleId(initialArticleId);
     }
-  }, [initialArticleId]);
+  }, [initialArticleId, docArticles]);
 
   const activeIndex = useMemo(
-    () => Math.max(0, DOC_ARTICLES.findIndex((a) => a.id === activeArticleId)),
-    [activeArticleId],
+    () => Math.max(0, docArticles.findIndex((a) => a.id === activeArticleId)),
+    [activeArticleId, docArticles],
   );
-  const activeArticle = DOC_ARTICLES[activeIndex] ?? DOC_ARTICLES[0];
+  const activeArticle = docArticles[activeIndex] ?? docArticles[0];
   const activeCategory = useMemo(
     () =>
-      DOC_CATEGORIES.find((c) => c.id === activeArticle.categoryId) ??
-      DOC_CATEGORIES[0],
-    [activeArticle.categoryId],
+      docCategories.find((c) => c.id === activeArticle.categoryId) ??
+      docCategories[0],
+    [activeArticle.categoryId, docCategories],
   );
-  const prevArticle = activeIndex > 0 ? DOC_ARTICLES[activeIndex - 1] : null;
+  const prevArticle = activeIndex > 0 ? docArticles[activeIndex - 1] : null;
   const nextArticle =
-    activeIndex < DOC_ARTICLES.length - 1
-      ? DOC_ARTICLES[activeIndex + 1]
+    activeIndex < docArticles.length - 1
+      ? docArticles[activeIndex + 1]
       : null;
 
   const headings = useMemo(
@@ -199,7 +206,15 @@ export function DocsPortal({
 
   const isRead = readIds.includes(activeArticle.id);
   const badgeMeta = BADGE_META[activeArticle.badge];
-  const progressPct = Math.round((readIds.length / DOC_ARTICLES.length) * 100);
+  const badgeLabel =
+    activeArticle.badge === 'essential'
+      ? tr('Essencial', 'Essential', 'Essentiel')
+      : activeArticle.badge === 'mechanics'
+        ? tr('Mecânica', 'Mechanics', 'Mécanique')
+        : activeArticle.badge === 'reference'
+          ? tr('Referência Técnica', 'Technical Reference', 'Référence Technique')
+          : tr('Guia Avançado', 'Pro Guide', 'Guide Avancé');
+  const progressPct = Math.round((readIds.length / docArticles.length) * 100);
 
   const renderSidebarNav = () => (
     <div className="space-y-4">
@@ -211,7 +226,7 @@ export function DocsPortal({
       >
         <span className="inline-flex items-center gap-2">
           <Search className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>Buscar nos guias...</span>
+          <span>{tr('Buscar nos guias...', 'Search guides...', 'Rechercher dans les guides...')}</span>
         </span>
         <kbd className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono-tech text-[10px]">
           Ctrl K
@@ -222,10 +237,10 @@ export function DocsPortal({
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-3">
         <div className="flex items-center justify-between text-[11px]">
           <span className="font-semibold text-[var(--text-primary)]">
-            Trilha de Domínio
+            {tr('Trilha de Domínio', 'Mastery Track', 'Parcours de Maîtrise')}
           </span>
           <span className="font-mono-tech text-[var(--accent)]">
-            {readIds.length}/{DOC_ARTICLES.length}
+            {readIds.length}/{docArticles.length}
           </span>
         </div>
         <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
@@ -237,10 +252,10 @@ export function DocsPortal({
       </div>
 
       {/* Category Groups */}
-      <nav aria-label="Sumário da Documentação" className="space-y-4">
-        {DOC_CATEGORIES.map((cat) => {
+      <nav aria-label={tr('Sumário da Documentação', 'Documentation Navigation', 'Navigation de la Documentation')} className="space-y-4">
+        {docCategories.map((cat) => {
           const Icon = CATEGORY_ICON[cat.icon];
-          const articles = DOC_ARTICLES.filter((a) => a.categoryId === cat.id);
+          const articles = docArticles.filter((a) => a.categoryId === cat.id);
           return (
             <div key={cat.id}>
               <div className="mb-1.5 flex items-center gap-2 px-2 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -291,7 +306,7 @@ export function DocsPortal({
           className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)]"
         >
           <Menu className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>Tópicos</span>
+          <span>{tr('Tópicos', 'Topics', 'Sujets')}</span>
         </button>
 
         <button
@@ -300,7 +315,7 @@ export function DocsPortal({
           className="flex flex-1 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 px-3 py-1.5 text-xs text-[var(--text-muted)]"
         >
           <Search className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span className="truncate">Buscar nos guias...</span>
+          <span className="truncate">{tr('Buscar nos guias...', 'Search guides...', 'Rechercher...')}</span>
         </button>
 
         <button
@@ -309,7 +324,7 @@ export function DocsPortal({
           className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[#111]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>{hasActiveCampaign ? 'Jogo' : 'Início'}</span>
+          <span>{hasActiveCampaign ? tr('Jogo', 'Game', 'Jeu') : tr('Início', 'Home', 'Accueil')}</span>
         </button>
       </div>
 
@@ -326,8 +341,8 @@ export function DocsPortal({
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="truncate">
                 {hasActiveCampaign
-                  ? `Voltar: ${activeCampaignTitle || 'Crônica'}`
-                  : 'Voltar para a Tela Inicial'}
+                  ? `${tr('Voltar:', 'Back:', 'Retour :')} ${activeCampaignTitle || tr('Crônica', 'Chronicle', 'Chronique')}`
+                  : tr('Voltar para a Tela Inicial', 'Back to Home Screen', 'Retour à l’Accueil')}
               </span>
             </button>
             {renderSidebarNav()}
@@ -359,11 +374,11 @@ export function DocsPortal({
                     color: badgeMeta.color,
                   }}
                 >
-                  {badgeMeta.label}
+                  {badgeLabel}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
                   <Clock className="h-3 w-3" />
-                  {activeArticle.readMinutes} min de leitura
+                  {activeArticle.readMinutes} {tr('min de leitura', 'min read', 'min de lecture')}
                 </span>
                 <span className="font-mono-tech rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-0.5 text-[10px] text-[var(--text-muted)]">
                   {activeArticle.updatedVersion}
@@ -388,8 +403,10 @@ export function DocsPortal({
                     <span className="inline-flex items-center gap-2">
                       <List className="h-3.5 w-3.5 text-[var(--accent)]" />
                       <span>
-                        Nesta página ({headings.length}{' '}
-                        {headings.length === 1 ? 'seção' : 'seções'})
+                        {tr('Nesta página', 'On this page', 'Sur cette page')} ({headings.length}{' '}
+                        {headings.length === 1
+                          ? tr('seção', 'section', 'section')
+                          : tr('seções', 'sections', 'sections')})
                       </span>
                     </span>
                     <ChevronDown
@@ -426,10 +443,18 @@ export function DocsPortal({
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[var(--text-primary)]">
-                      Prefere aprender clicando diretamente na interface?
+                      {tr(
+                        'Prefere aprender clicando diretamente na interface?',
+                        'Prefer learning by clicking directly in the interface?',
+                        'Vous préférez apprendre en cliquant directement dans l’interface ?',
+                      )}
                     </p>
                     <p className="text-[11px] text-[var(--text-secondary)]">
-                      Faça o Tour Interativo guiado de 9 passos com destaques ao vivo no palco.
+                      {tr(
+                        'Faça o Tour Interativo guiado de 9 passos com destaques ao vivo no palco.',
+                        'Take the guided 9-step Interactive Tour with live stage highlights.',
+                        'Suivez le Tour Interactif guidé en 9 étapes avec mise en évidence en direct.',
+                      )}
                     </p>
                   </div>
                 </div>
@@ -438,7 +463,7 @@ export function DocsPortal({
                   onClick={onStartInteractiveTour}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#a78bfa] px-3.5 py-2 text-xs font-semibold text-[#110b22] transition hover:brightness-110"
                 >
-                  <span>Iniciar Tour Interativo</span>
+                  <span>{tr('Iniciar Tour Interativo', 'Start Interactive Tour', 'Lancer le Tour Interactif')}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -457,12 +482,12 @@ export function DocsPortal({
               <div>
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
                   {isRead
-                    ? 'Guia concluído na sua trilha!'
-                    : 'Terminou de ler este guia?'}
+                    ? tr('Guia concluído na sua trilha!', 'Guide completed in your track!', 'Guide terminé dans votre parcours !')
+                    : tr('Terminou de ler este guia?', 'Finished reading this guide?', 'Vous avez fini de lire ce guide ?')}
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Marque para acompanhar seu progresso de domínio ({readIds.length}/
-                  {DOC_ARTICLES.length}).
+                  {tr('Marque para acompanhar seu progresso de domínio', 'Mark to track your mastery progress', 'Cochez pour suivre votre progression')} ({readIds.length}/
+                  {docArticles.length}).
                 </p>
               </div>
               <button
@@ -475,7 +500,7 @@ export function DocsPortal({
                 }`}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>{isRead ? 'Concluído' : 'Marcar como lido'}</span>
+                <span>{isRead ? tr('Concluído', 'Completed', 'Terminé') : tr('Marcar como lido', 'Mark as read', 'Marquer comme lu')}</span>
               </button>
             </div>
 
@@ -489,7 +514,7 @@ export function DocsPortal({
                 >
                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     <ArrowLeft className="h-3 w-3 transition-transform group-hover:-translate-x-0.5" />
-                    <span>Anterior</span>
+                    <span>{tr('Anterior', 'Previous', 'Précédent')}</span>
                   </span>
                   <span className="mt-1 font-display text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)]">
                     {prevArticle.shortTitle}
@@ -506,7 +531,7 @@ export function DocsPortal({
                   className="group flex flex-col items-end rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 p-4 text-right transition hover:border-[var(--accent)] hover:bg-[var(--bg-elevated)]"
                 >
                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    <span>Próximo</span>
+                    <span>{tr('Próximo', 'Next', 'Suivant')}</span>
                     <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
                   </span>
                   <span className="mt-1 font-display text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)]">
@@ -524,7 +549,7 @@ export function DocsPortal({
             {headings.length > 0 ? (
               <div>
                 <h3 className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Nesta página
+                  {tr('Nesta página', 'On this page', 'Sur cette page')}
                 </h3>
                 <ul className="space-y-1 border-l border-[var(--border-subtle)] pl-3 text-xs">
                   {headings.map((h) => {
@@ -553,10 +578,14 @@ export function DocsPortal({
 
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5">
               <p className="text-[11px] font-semibold text-[var(--text-primary)]">
-                Atalho Rápido
+                {tr('Atalho Rápido', 'Quick Shortcut', 'Raccourci Rapide')}
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                Pressione <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono-tech text-[10px]">Ctrl K</kbd> ou <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono-tech text-[10px]">/</kbd> para pesquisar qualquer regra ou sistema.
+                {tr('Pressione', 'Press', 'Appuyez sur')}{' '}
+                <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono-tech text-[10px]">Ctrl K</kbd>{' '}
+                {tr('ou', 'or', 'ou')}{' '}
+                <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono-tech text-[10px]">/</kbd>{' '}
+                {tr('para pesquisar qualquer regra ou sistema.', 'to search any rule or system.', 'pour rechercher toute règle ou mécanique.')}
               </p>
             </div>
           </div>
@@ -587,7 +616,7 @@ export function DocsPortal({
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
-                aria-label="Fechar menu de tópicos"
+                aria-label={tr('Fechar menu de tópicos', 'Close topics menu', 'Fermer le menu des sujets')}
                 className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-secondary)]"
               >
                 <X className="h-4 w-4" />

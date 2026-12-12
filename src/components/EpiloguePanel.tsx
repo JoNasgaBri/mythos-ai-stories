@@ -7,6 +7,7 @@ import {
   Skull,
   Users,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 import type { CampaignEpilogue } from '../types/game';
 
 interface EpiloguePanelProps {
@@ -22,6 +23,7 @@ export function EpiloguePanel({
   onExport,
   onBackHome,
 }: EpiloguePanelProps) {
+  const { tr } = useI18n();
   const isFallen = epilogue.outcome === 'fallen';
 
   return (
@@ -49,7 +51,9 @@ export function EpiloguePanel({
             isFallen ? 'text-[var(--danger)]' : 'text-[var(--accent)]'
           }`}
         >
-          {isFallen ? 'Epílogo · O Fim da Jornada' : 'Epílogo · Crônica Encerrada'}
+          {isFallen
+            ? tr('Epílogo · O Fim da Jornada', 'Epilogue · Journey’s End', 'Épilogue · Fin du Périple')
+            : tr('Epílogo · Crônica Encerrada', 'Epilogue · Chronicle Complete', 'Épilogue · Chronique Achevée')}
         </span>
 
         <h2 className="font-display mt-2 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
@@ -86,28 +90,28 @@ export function EpiloguePanel({
           <div className="font-mono-tech text-lg font-bold text-[var(--text-primary)]">
             {epilogue.stats.turns}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">Turnos Vividos</div>
+          <div className="text-[11px] text-[var(--text-muted)]">{tr('Turnos Vividos', 'Turns Lived', 'Tours Vécus')}</div>
         </div>
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-center">
           <div className="font-mono-tech flex items-center justify-center gap-1 text-lg font-bold text-[var(--text-primary)]">
             <Users className="h-4 w-4 text-[var(--accent)]" />
             {epilogue.stats.npcsMet}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">NPCs no Códice</div>
+          <div className="text-[11px] text-[var(--text-muted)]">{tr('NPCs no Códice', 'Codex NPCs', 'PNJ du Codex')}</div>
         </div>
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-center">
           <div className="font-mono-tech flex items-center justify-center gap-1 text-lg font-bold text-[var(--text-primary)]">
             <Compass className="h-4 w-4 text-[var(--accent)]" />
             {epilogue.stats.locationsDiscovered}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">Locais Mapeados</div>
+          <div className="text-[11px] text-[var(--text-muted)]">{tr('Locais Mapeados', 'Mapped Locations', 'Lieux Cartographiés')}</div>
         </div>
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-center">
           <div className="font-mono-tech flex items-center justify-center gap-1 text-lg font-bold text-[var(--text-primary)]">
             <BookOpen className="h-4 w-4 text-[var(--accent)]" />
             {epilogue.stats.criticalHits}/{epilogue.stats.criticalFails}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">Críticos (20/1)</div>
+          <div className="text-[11px] text-[var(--text-muted)]">{tr('Críticos (20/1)', 'Criticals (20/1)', 'Critiques (20/1)')}</div>
         </div>
       </div>
 
@@ -119,7 +123,7 @@ export function EpiloguePanel({
           className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
         >
           <FolderOpen className="h-3.5 w-3.5" />
-          <span>Carregar Salvamento</span>
+          <span>{tr('Carregar Salvamento', 'Load Save', 'Charger Sauvegarde')}</span>
         </button>
 
         <button
@@ -128,7 +132,7 @@ export function EpiloguePanel({
           className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
         >
           <Download className="h-3.5 w-3.5" />
-          <span>Exportar Crônica</span>
+          <span>{tr('Exportar Crônica', 'Export Chronicle', 'Exporter Chronique')}</span>
         </button>
 
         <button
@@ -136,7 +140,7 @@ export function EpiloguePanel({
           onClick={onBackHome}
           className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
         >
-          <span>Voltar ao Santuário</span>
+          <span>{tr('Voltar ao Santuário', 'Back to Sanctuary', 'Retour au Sanctuaire')}</span>
         </button>
       </div>
     </section>

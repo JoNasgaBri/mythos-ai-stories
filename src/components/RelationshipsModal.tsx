@@ -50,6 +50,13 @@ import {
   RARITY_META,
   RELATIONSHIP_META,
 } from '../engine/rpgSystem';
+import {
+  getBondRankText,
+  getRarityLabel,
+  getRelationshipLabel,
+  getRomanceText,
+} from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type {
   AttributeId,
   BondRank,
@@ -88,6 +95,8 @@ interface RelationshipsModalProps {
   onSyncCompanionLevel?: (npcId: string) => void;
   onEquipItemToNpc?: (npcId: string, itemId: string) => void;
   onUnequipItemFromNpc?: (npcId: string, gearItemId: string) => void;
+  onOpenPartyBuild?: (npcId: string) => void;
+  onOpenNpcRespec?: (npcId: string) => void;
 }
 
 const RELATIONSHIP_ORDER: RelationshipTier[] = [
@@ -122,7 +131,10 @@ export function RelationshipsModal({
   onSyncCompanionLevel,
   onEquipItemToNpc,
   onUnequipItemFromNpc,
+  onOpenPartyBuild,
+  onOpenNpcRespec,
 }: RelationshipsModalProps) {
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [viewMode, setViewMode] = useState<'sheets' | 'web'>('sheets');
   const [selectedId, setSelectedId] = useState<string | null>(
     initialNpcId ?? null,
@@ -292,7 +304,7 @@ export function RelationshipsModal({
               </span>
               {npc.wantsCampTalk ? (
                 <span
-                  title="Quer conversar na pausa/fogueira"
+                  title={t('Quer conversar na pausa/fogueira', 'Wants to talk at rest/campfire', 'Souhaite parler au repos / feu de camp')}
                   className="font-mono-tech shrink-0 rounded bg-[#f59e0b]/20 px-1 text-[9px] font-extrabold text-[#fbbf24]"
                 >
                   !
@@ -310,7 +322,7 @@ export function RelationshipsModal({
                 className="rounded px-1.5 py-0.5 text-[9px] font-semibold"
                 style={{ color: rel.color, backgroundColor: rel.bg }}
               >
-                {rel.label}
+                {getRelationshipLabel(npc.relationship ?? 'stranger', language)}
               </span>
             </div>
           </div>
@@ -331,7 +343,7 @@ export function RelationshipsModal({
       className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2.5 backdrop-blur-md sm:p-5"
       onClick={onClose}
       role="dialog"
-      aria-label="Companheiros e Relacionamentos"
+      aria-label={t('Companheiros e Relacionamentos', 'Companions & Relationships', 'Compagnons & Relations')}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -345,11 +357,13 @@ export function RelationshipsModal({
             </span>
             <div>
               <h2 className="font-display text-sm font-semibold tracking-wide text-[var(--text-primary)] sm:text-base">
-                Companheiros & Relacionamentos
+                {t('Companheiros & Relacionamentos', 'Companions & Relationships', 'Compagnons & Relations')}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Grupo ativo: {partyNpcs.length}/{MAX_PARTY_SIZE} · {sortedNpcs.length}{' '}
-                {sortedNpcs.length === 1 ? 'pessoa conhecida' : 'pessoas conhecidas'}
+                {t('Grupo ativo:', 'Active party:', 'Groupe actif :')} {partyNpcs.length}/{MAX_PARTY_SIZE} · {sortedNpcs.length}{' '}
+                {sortedNpcs.length === 1
+                  ? t('pessoa conhecida', 'known person', 'personne connue')
+                  : t('pessoas conhecidas', 'known people', 'personnes connues')}
               </p>
             </div>
           </div>
@@ -366,7 +380,7 @@ export function RelationshipsModal({
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
-                <span>Fichas</span>
+                <span>{t('Fichas', 'Sheets', 'Fiches')}</span>
               </button>
               <button
                 type="button"
@@ -378,7 +392,7 @@ export function RelationshipsModal({
                 }`}
               >
                 <Network className="h-3.5 w-3.5" />
-                <span>Teia SVG</span>
+                <span>{t('Teia SVG', 'Relationship Web', 'Réseau SVG')}</span>
               </button>
             </div>
 
@@ -397,10 +411,14 @@ export function RelationshipsModal({
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
             <Users className="mb-3 h-10 w-10 text-[var(--text-muted)] opacity-45" />
             <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-              Nenhum personagem encontrado ainda
+              {t('Nenhum personagem encontrado ainda', 'No characters met yet', 'Aucun personnage rencontré pour le moment')}
             </h3>
             <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
-              Conforme você conhece pessoas, faz aliados ou inicia romances na história, as fichas BG3 completas, atributos e vínculos aparecem aqui.
+              {t(
+                'Conforme você conhece pessoas, faz aliados ou inicia romances na história, as fichas BG3 completas, atributos e vínculos aparecem aqui.',
+                'As you meet people, recruit allies, or spark romances in the story, full BG3 sheets, attributes, and bonds appear here.',
+                'À mesure que vous rencontrez des gens, recrutez des alliés ou nouez des romances, les fiches BG3 complètes et liens s’affichent ici.',
+              )}
             </p>
           </div>
         ) : viewMode === 'web' ? (
@@ -423,7 +441,7 @@ export function RelationshipsModal({
                 y: Math.round(220 + Math.sin(angle) * ry),
               });
             });
-            const peerEdges = derivePeerRelations(webNpcs);
+            const peerEdges = derivePeerRelations(webNpcs, language);
 
             return (
               <div className="relative flex flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
@@ -431,7 +449,7 @@ export function RelationshipsModal({
                   viewBox="0 0 800 440"
                   className="flex-1"
                   role="img"
-                  aria-label="Teia interativa de vínculos e relacionamentos"
+                  aria-label={t('Teia interativa de vínculos e relacionamentos', 'Interactive bond and relationship web', 'Toile interactive des liens et relations')}
                 >
                   <defs>
                     <radialGradient id="bondGlow" cx="50%" cy="50%" r="55%">
@@ -599,7 +617,7 @@ export function RelationshipsModal({
                             fontSize="9.5"
                             fontWeight="700"
                           >
-                            {rel.label} ({(npc.affinity ?? 0) >= 0 ? '+' : ''}
+                            {getRelationshipLabel(npc.relationship ?? 'stranger', language)} ({(npc.affinity ?? 0) >= 0 ? '+' : ''}
                             {npc.affinity ?? 0})
                           </text>
                         </g>
@@ -631,20 +649,20 @@ export function RelationshipsModal({
                       fontSize="9"
                       fontWeight="600"
                     >
-                      VOCÊ
+                      {t('VOCÊ', 'YOU', 'VOUS')}
                     </text>
                   </g>
                 </svg>
                 <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-2.5 text-[11px] text-[var(--text-secondary)]">
-                  <span>Clique em um aliado para abrir a Ficha &amp; Elo R1–R5.</span>
+                  <span>{t('Clique em um aliado para abrir a Ficha & Elo R1–R5.', 'Click an ally to open their Sheet & Bond R1–R5.', 'Cliquez sur un allié pour ouvrir sa fiche et lien R1–R5.')}</span>
                   <span className="inline-flex items-center gap-1 text-[#22c55e]">
-                    ● Camaradagem NPC×NPC
+                    ● {t('Camaradagem NPC×NPC', 'NPC×NPC Camaraderie', 'Camaraderie PNJ×PNJ')}
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#f59e0b]">
-                    ● Atrito / Rivalidade
+                    ● {t('Atrito / Rivalidade', 'Friction / Rivalry', 'Friction / Rivalité')}
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#ec4899]">
-                    ● Ciúme / Triângulo
+                    ● {t('Ciúme / Triângulo', 'Jealousy / Triangle', 'Jalousie / Triangle')}
                   </span>
                 </div>
               </div>
@@ -658,7 +676,7 @@ export function RelationshipsModal({
               {partyNpcs.length > 0 ? (
                 <div>
                   <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--success)]">
-                    No Seu Grupo ({partyNpcs.length}/{MAX_PARTY_SIZE})
+                    {t('No Seu Grupo', 'In Your Party', 'Dans votre groupe')} ({partyNpcs.length}/{MAX_PARTY_SIZE})
                   </h3>
                   <div className="space-y-2">{partyNpcs.map(renderNpcRow)}</div>
                 </div>
@@ -667,7 +685,7 @@ export function RelationshipsModal({
               {otherNpcs.length > 0 ? (
                 <div>
                   <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Conhecidos & Vínculos ({otherNpcs.length})
+                    {t('Conhecidos & Vínculos', 'Acquaintances & Bonds', 'Connaissances & Liens')} ({otherNpcs.length})
                   </h3>
                   <div className="space-y-2">{otherNpcs.map(renderNpcRow)}</div>
                 </div>
@@ -687,13 +705,16 @@ export function RelationshipsModal({
                 );
                 const bondRank = computeBondRank(selectedNpc);
                 const rankMeta = BOND_RANK_META[bondRank];
-                const rankInfo = getNextBondRankInfo(selectedNpc);
+                const rankText = getBondRankText(bondRank, language);
+                const rankInfo = getNextBondRankInfo(selectedNpc, language);
                 const romanceStatus = inferEffectiveRomanceStatus(selectedNpc);
                 const romMeta = ROMANCE_STATUS_META[romanceStatus];
-                const bondPassive = resolveBondPassive(selectedNpc);
+                const romText = getRomanceText(romanceStatus, language);
+                const bondPassive = resolveBondPassive(selectedNpc, language);
                 const personalArc = resolveCompanionPersonalArc(
                   selectedNpc,
                   campaign.world.primaryTheme,
+                  language,
                 );
                 const assistAttr = selectedNpc.assistAttribute ?? 'wis';
                 const attrs =
@@ -743,10 +764,10 @@ export function RelationshipsModal({
                               />
                               <span>
                                 {generatingNpcPortraitId === selectedNpc.id
-                                  ? 'Gerando...'
+                                  ? t('Gerando...', 'Generating...', 'Génération...')
                                   : selectedNpc.portraitUrl
-                                    ? 'Novo Retrato'
-                                    : 'Retrato'}
+                                    ? t('Novo Retrato', 'New Portrait', 'Nouveau portrait')
+                                    : t('Retrato', 'Portrait', 'Portrait')}
                               </span>
                             </button>
                           ) : null}
@@ -764,38 +785,64 @@ export function RelationshipsModal({
                                   className="font-mono-tech rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                                   style={{ color: rankMeta.color, backgroundColor: rankMeta.bg }}
                                 >
-                                  R{bondRank} · {rankMeta.title}
+                                  R{bondRank} · {rankText.title}
                                 </span>
                                 <span
                                   className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
                                   style={{ color: rel.color, backgroundColor: rel.bg }}
                                 >
-                                  {rel.label}
+                                  {getRelationshipLabel(selectedNpc.relationship ?? 'stranger', language)}
                                 </span>
                                 {romanceStatus !== 'none' ? (
                                   <span
                                     className="rounded-full px-2 py-0.5 text-[10px] font-bold"
                                     style={{ color: romMeta.color, backgroundColor: romMeta.bg }}
                                   >
-                                    ♥ {romMeta.label}
+                                    ♥ {romText.label}
                                   </span>
                                 ) : null}
                                 {selectedNpc.inParty ? (
                                   <span className="rounded-full bg-[var(--success)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--success)]">
-                                    NO GRUPO
+                                    {t('NO GRUPO', 'IN PARTY', 'DANS LE GROUPE')}
                                   </span>
                                 ) : null}
                               </div>
                               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                                 {selectedNpc.role}
                                 {selectedNpc.currentMood
-                                  ? ` · Humor: ${selectedNpc.currentMood}`
+                                  ? ` · ${t('Humor:', 'Mood:', 'Humeur :')} ${selectedNpc.currentMood}`
                                   : ''}
                               </p>
                             </div>
 
                             {!isEnded ? (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {onOpenNpcRespec && isDndRuleset(campaign) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onClose();
+                                      onOpenNpcRespec(selectedNpc.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:brightness-110"
+                                  >
+                                    <Sparkles className="h-3 w-3" />
+                                    <span>{t('Respec Oficial', 'Official Respec', 'Respec Officiel')}</span>
+                                  </button>
+                                ) : null}
+                                {onOpenPartyBuild ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onOpenPartyBuild(selectedNpc.id);
+                                      onClose();
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent)] transition hover:brightness-110"
+                                  >
+                                    <Sword className="h-3 w-3" />
+                                    <span>{t('Build & Itens', 'Build & Gear', 'Build & Équipement')}</span>
+                                  </button>
+                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -806,7 +853,7 @@ export function RelationshipsModal({
                                   className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
                                 >
                                   <Pencil className="h-3 w-3" />
-                                  <span>{isEditing ? 'Fechar' : 'Editar Ficha'}</span>
+                                  <span>{isEditing ? t('Fechar', 'Close', 'Fermer') : t('Editar Ficha', 'Edit Sheet', 'Éditer fiche')}</span>
                                 </button>
                                 {selectedNpc.status === 'alive' ? (
                                   <button
@@ -827,12 +874,12 @@ export function RelationshipsModal({
                                     {selectedNpc.inParty ? (
                                       <>
                                         <UserMinus className="h-3 w-3" />
-                                        <span>Remover</span>
+                                        <span>{t('Remover', 'Remove', 'Retirer')}</span>
                                       </>
                                     ) : (
                                       <>
                                         <UserPlus className="h-3 w-3" />
-                                        <span>Chamar p/ Grupo</span>
+                                        <span>{t('Chamar p/ Grupo', 'Invite to Party', 'Inviter au groupe')}</span>
                                       </>
                                     )}
                                   </button>
@@ -845,26 +892,26 @@ export function RelationshipsModal({
                           <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
                             <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[var(--text-primary)]">
                               <User className="h-3 w-3 text-[var(--accent)]" />
-                              Idade:{' '}
+                              {t('Idade:', 'Age:', 'Âge :')}{' '}
                               <strong>
-                                {selectedNpc.age ? `${selectedNpc.age} anos` : 'Não definida'}
+                                {selectedNpc.age ? `${selectedNpc.age} ${t('anos', 'yrs', 'ans')}` : t('Não definida', 'Unset', 'Non défini')}
                               </strong>
                             </span>
                             <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[var(--text-primary)]">
                               <Ruler className="h-3 w-3 text-[var(--accent)]" />
-                              Altura:{' '}
-                              <strong>{selectedNpc.height || 'Não definida'}</strong>
+                              {t('Altura:', 'Height:', 'Taille :')}{' '}
+                              <strong>{selectedNpc.height || t('Não definida', 'Unset', 'Non définie')}</strong>
                             </span>
                             <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[var(--success)]">
                               <Shield className="h-3 w-3" />
-                              Vantagem 2×d20:{' '}
+                              {t('Vantagem 2×d20:', 'Advantage 2×d20:', 'Avantage 2×d20 :')}{' '}
                               <strong>
                                 {ATTRIBUTE_META[assistAttr].short[language]}
                               </strong>
                             </span>
                             {campaign.ruleset === 'dnd5e_2024' ? (
                               <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-sky-300">
-                                {selectedNpc.vigor ?? 10}/{selectedNpc.maxVigor ?? 10} PV · CA {selectedNpc.armorClass ?? 12}
+                                {selectedNpc.vigor ?? 10}/{selectedNpc.maxVigor ?? 10} {t('PV', 'HP', 'PV')} · {t('CA', 'AC', 'CA')} {selectedNpc.armorClass ?? 12}
                               </span>
                             ) : null}
                             <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[var(--text-secondary)]">
@@ -878,7 +925,7 @@ export function RelationshipsModal({
                             <div className="mb-1 flex items-center justify-between text-[11px]">
                               <span className="inline-flex items-center gap-1 font-semibold" style={{ color: rel.color }}>
                                 <Heart className="h-3 w-3" />
-                                Afinidade & Vínculo
+                                {t('Afinidade & Vínculo', 'Affinity & Bond', 'Affinité & Lien')}
                               </span>
                               <span className="font-mono-tech font-bold" style={{ color: rel.color }}>
                                 {affinity > 0 ? `+${affinity}` : affinity} / 100
@@ -901,12 +948,12 @@ export function RelationshipsModal({
                       {isEditing ? (
                         <div className="mt-4 space-y-3 border-t border-[var(--border-subtle)] pt-4">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                            Personalizar Ficha & Atributos (salva na memória da IA!)
+                            {t('Personalizar Ficha & Atributos (salva na memória da IA!)', 'Customize Sheet & Attributes (saved to AI memory!)', 'Personnaliser la fiche & attributs (sauvé en mémoire IA !)')}
                           </div>
                           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Nível (1–20)
+                                {t('Nível (1–20)', 'Level (1–20)', 'Niveau (1–20)')}
                               </label>
                               <input
                                 type="number"
@@ -923,31 +970,31 @@ export function RelationshipsModal({
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Idade
+                                {t('Idade', 'Age', 'Âge')}
                               </label>
                               <input
                                 type="number"
                                 value={draftAge}
                                 onChange={(e) => setDraftAge(e.target.value)}
-                                placeholder="Ex: 26"
+                                placeholder={t('Ex: 26', 'e.g., 26', 'Ex. : 26')}
                                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                               />
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Altura
+                                {t('Altura', 'Height', 'Taille')}
                               </label>
                               <input
                                 type="text"
                                 value={draftHeight}
                                 onChange={(e) => setDraftHeight(e.target.value)}
-                                placeholder="Ex: 1,90m"
+                                placeholder={t('Ex: 1,90m', 'e.g., 6ft 3in', 'Ex. : 1,90m')}
                                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                               />
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Auxílio (Vantagem)
+                                {t('Auxílio (Vantagem)', 'Assist (Advantage)', 'Soutien (Avantage)')}
                               </label>
                               <select
                                 value={draftAssistAttr}
@@ -965,7 +1012,7 @@ export function RelationshipsModal({
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Relacionamento
+                                {t('Relacionamento', 'Relationship', 'Relation')}
                               </label>
                               <select
                                 value={draftRelationship}
@@ -978,7 +1025,7 @@ export function RelationshipsModal({
                               >
                                 {RELATIONSHIP_ORDER.map((r) => (
                                   <option key={r} value={r}>
-                                    {RELATIONSHIP_META[r].label}
+                                    {getRelationshipLabel(r, language)}
                                   </option>
                                 ))}
                               </select>
@@ -988,7 +1035,7 @@ export function RelationshipsModal({
                           {/* Editable 6-Attribute BG3 Grid */}
                           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                             <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                              <span>Atributos do Companheiro (6–20) · PV & CA recalculam ao salvar</span>
+                              <span>{t('Atributos do Companheiro (6–20) · PV & CA recalculam ao salvar', 'Companion Attributes (6–20) · HP & AC recalculate on save', 'Attributs du compagnon (6–20) · PV & CA recalculés à la sauvegarde')}</span>
                             </div>
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                               {ATTRIBUTE_KEYS.map((k) => {
@@ -1040,7 +1087,7 @@ export function RelationshipsModal({
                           <div className="grid gap-2.5 sm:grid-cols-2">
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Papel / Ocupação
+                                {t('Papel / Ocupação', 'Role / Occupation', 'Rôle / Occupation')}
                               </label>
                               <input
                                 type="text"
@@ -1051,13 +1098,13 @@ export function RelationshipsModal({
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Humor Atual
+                                {t('Humor Atual', 'Current Mood', 'Humeur actuelle')}
                               </label>
                               <input
                                 type="text"
                                 value={draftMood}
                                 onChange={(e) => setDraftMood(e.target.value)}
-                                placeholder="Ex: Apaixonada, Firme, Cautelosa"
+                                placeholder={t('Ex: Apaixonada, Firme, Cautelosa', 'e.g., Affectionate, Steady, Cautious', 'Ex. : Éprise, Déterminée, Prudente')}
                                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                               />
                             </div>
@@ -1065,26 +1112,34 @@ export function RelationshipsModal({
 
                           <div>
                             <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                              Aparência Física (usada no Retrato IA!)
+                              {t('Aparência Física (usada no Retrato IA!)', 'Physical Appearance (used for AI Portrait!)', 'Apparence physique (utilisée pour le portrait IA !)')}
                             </label>
                             <textarea
                               rows={2}
                               value={draftAppearance}
                               onChange={(e) => setDraftAppearance(e.target.value)}
-                              placeholder="Ex: Mulher de 1,90m, cabelos escuros longos, olhar intenso, estilo casual esportivo..."
+                              placeholder={t(
+                                'Ex: Mulher de 1,90m, cabelos escuros longos, olhar intenso, estilo casual esportivo...',
+                                'e.g., 6ft 3in woman, long dark hair, intense gaze, sporty casual style...',
+                                'Ex. : Femme d’1,90 m, longs cheveux noirs, regard intense, style sportif décontracté...',
+                              )}
                               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                             />
                           </div>
 
                           <div>
                             <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                              Personalidade
+                              {t('Personalidade', 'Personality', 'Personnalité')}
                             </label>
                             <input
                               type="text"
                               value={draftPersonality}
                               onChange={(e) => setDraftPersonality(e.target.value)}
-                              placeholder="Ex: Protetora, inteligente, bem-humorada sob pressão..."
+                              placeholder={t(
+                                'Ex: Protetora, inteligente, bem-humorada sob pressão...',
+                                'e.g., Protective, sharp-witted, wry under pressure...',
+                                'Ex. : Protectrice, vive d’esprit, drôle sous pression...',
+                              )}
                               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                             />
                           </div>
@@ -1092,49 +1147,49 @@ export function RelationshipsModal({
                           <div className="grid gap-2.5 sm:grid-cols-2">
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Habilidades (separadas por vírgula)
+                                {t('Habilidades (separadas por vírgula)', 'Skills (comma-separated)', 'Compétences (séparées par des virgules)')}
                               </label>
                               <input
                                 type="text"
                                 value={draftSkills}
                                 onChange={(e) => setDraftSkills(e.target.value)}
-                                placeholder="Ex: Primeiros Socorros, Persuasão, Direção"
+                                placeholder={t('Ex: Primeiros Socorros, Persuasão, Direção', 'e.g., First Aid, Persuasion, Driving', 'Ex. : Premiers secours, Persuasion, Conduite')}
                                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                               />
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Traços (separados por vírgula)
+                                {t('Traços (separados por vírgula)', 'Traits (comma-separated)', 'Traits (séparés par des virgules)')}
                               </label>
                               <input
                                 type="text"
                                 value={draftTraits}
                                 onChange={(e) => setDraftTraits(e.target.value)}
-                                placeholder="Ex: Leal, Observadora, Corajosa"
+                                placeholder={t('Ex: Leal, Observadora, Corajosa', 'e.g., Loyal, Observant, Brave', 'Ex. : Loyale, Observatrice, Courageuse')}
                                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                               />
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Gosta de (aprovação)
+                                {t('Gosta de (aprovação)', 'Likes (approval)', 'Aime (approbation)')}
                               </label>
                               <input
                                 type="text"
                                 value={draftLikes}
                                 onChange={(e) => setDraftLikes(e.target.value)}
-                                placeholder="Ex: Honestidade, Proteger inocentes"
+                                placeholder={t('Ex: Honestidade, Proteger inocentes', 'e.g., Honesty, Protecting innocents', 'Ex. : Honnêteté, Protéger les innocents')}
                                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                               />
                             </div>
                             <div>
                               <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
-                                Não gosta de (desaprovação)
+                                {t('Não gosta de (desaprovação)', 'Dislikes (disapproval)', 'N’aime pas (désapprobation)')}
                               </label>
                               <input
                                 type="text"
                                 value={draftDislikes}
                                 onChange={(e) => setDraftDislikes(e.target.value)}
-                                placeholder="Ex: Mentiras, Imprudência"
+                                placeholder={t('Ex: Mentiras, Imprudência', 'e.g., Lies, Recklessness', 'Ex. : Mensonges, Imprudence')}
                                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                               />
                             </div>
@@ -1146,7 +1201,7 @@ export function RelationshipsModal({
                               onClick={() => setIsEditing(false)}
                               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
                             >
-                              Cancelar
+                              {t('Cancelar', 'Cancel', 'Annuler')}
                             </button>
                             <button
                               type="button"
@@ -1154,7 +1209,7 @@ export function RelationshipsModal({
                               className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[#111]"
                             >
                               <Check className="h-3.5 w-3.5" />
-                              Salvar Ficha
+                              {t('Salvar Ficha', 'Save Sheet', 'Enregistrer')}
                             </button>
                           </div>
                         </div>
@@ -1172,7 +1227,7 @@ export function RelationshipsModal({
                             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[#111] transition hover:brightness-110"
                           >
                             <MessageSquare className="h-3.5 w-3.5" />
-                            <span>Conversar</span>
+                            <span>{t('Conversar', 'Talk', 'Parler')}</span>
                           </button>
 
                           {onBondInteraction ? (
@@ -1186,7 +1241,7 @@ export function RelationshipsModal({
                                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#fb923c]/50 bg-[#fb923c]/12 px-3 py-2 text-xs font-semibold text-[#fb923c] transition hover:bg-[#fb923c]/20"
                               >
                                 <Sparkles className="h-3.5 w-3.5" />
-                                <span>Fogueira</span>
+                                <span>{t('Fogueira', 'Campfire', 'Feu de camp')}</span>
                               </button>
 
                               <button
@@ -1197,7 +1252,7 @@ export function RelationshipsModal({
                                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#60a5fa]/50 bg-[#60a5fa]/12 px-3 py-2 text-xs font-semibold text-[#60a5fa] transition hover:bg-[#60a5fa]/20"
                               >
                                 <Sword className="h-3.5 w-3.5" />
-                                <span>Treino em Dupla (+120 XP)</span>
+                                <span>{t('Treino em Dupla (+120 XP)', 'Spar Training (+120 XP)', 'Entraînement (+120 XP)')}</span>
                               </button>
 
                               {affinity < 15 || selectedNpc.wantsCampTalk ? (
@@ -1209,7 +1264,7 @@ export function RelationshipsModal({
                                   className="inline-flex items-center gap-1.5 rounded-xl border border-[#22c55e]/50 bg-[#22c55e]/12 px-3 py-2 text-xs font-semibold text-[#22c55e] transition hover:bg-[#22c55e]/20"
                                 >
                                   <Shield className="h-3.5 w-3.5" />
-                                  <span>Resolver Tensão</span>
+                                  <span>{t('Resolver Tensão', 'Resolve Tension', 'Apaiser tension')}</span>
                                 </button>
                               ) : null}
                             </>
@@ -1227,8 +1282,8 @@ export function RelationshipsModal({
                               <Heart className="h-3.5 w-3.5" />
                               <span>
                                 {romanceStatus !== 'none' && romanceStatus !== 'broken'
-                                  ? 'Momento a Dois ♥'
-                                  : 'Romance ♥'}
+                                  ? t('Momento a Dois ♥', 'Quality Time ♥', 'Moment à deux ♥')
+                                  : t('Romance ♥', 'Romance ♥', 'Romance ♥')}
                               </span>
                             </button>
                           ) : null}
@@ -1240,7 +1295,7 @@ export function RelationshipsModal({
                             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40"
                           >
                             <Gift className="h-3.5 w-3.5 text-[#fbbf24]" />
-                            <span>Presentear Item</span>
+                            <span>{t('Presentear Item', 'Gift Item', 'Offrir un objet')}</span>
                           </button>
                         </div>
                       ) : null}
@@ -1249,7 +1304,7 @@ export function RelationshipsModal({
                       {giftPickerOpen && giftableItems.length > 0 ? (
                         <div className="mt-3 rounded-xl border border-[#fbbf24]/40 bg-[var(--bg-surface)] p-3">
                           <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-[#fbbf24]">
-                            <span>Escolha um item para presentear {selectedNpc.name}:</span>
+                            <span>{t(`Escolha um item para presentear ${selectedNpc.name}:`, `Choose an item to gift ${selectedNpc.name}:`, `Choisissez un objet à offrir à ${selectedNpc.name} :`)}</span>
                             <button
                               type="button"
                               onClick={() => setGiftPickerOpen(false)}
@@ -1276,7 +1331,7 @@ export function RelationshipsModal({
                                     color: RARITY_META[it.rarity ?? 'common'].color,
                                   }}
                                 >
-                                  ({RARITY_META[it.rarity ?? 'common'].label})
+                                  ({getRarityLabel(it.rarity ?? 'common', language)})
                                 </span>
                               </button>
                             ))}
@@ -1292,13 +1347,13 @@ export function RelationshipsModal({
                           <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
                             <Award className="h-3.5 w-3.5" style={{ color: rankMeta.color }} />
                             <span>
-                              Elo de Lealdade · Rank {bondRank}/5 ({rankMeta.title})
+                              {t('Elo de Lealdade', 'Loyalty Bond', 'Lien de loyauté')} · {t('Rank', 'Rank', 'Rang')} {bondRank}/5 ({rankText.title})
                             </span>
                           </div>
                           <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                             {rankInfo.nextRank
-                              ? `Próximo: R${rankInfo.nextRank} (${BOND_RANK_META[rankInfo.nextRank].title}) — ${rankInfo.blockerHint ?? 'Pronto'}`
-                              : 'Elo máximo alcançado — todas as vantagens desbloqueadas!'}
+                              ? `${t('Próximo:', 'Next:', 'Suivant :')} R${rankInfo.nextRank} (${getBondRankText(rankInfo.nextRank, language).title}) — ${rankInfo.blockerHint ?? t('Pronto', 'Ready', 'Prêt')}`
+                              : t('Elo máximo alcançado — todas as vantagens desbloqueadas!', 'Maximum bond reached — all perks unlocked!', 'Lien maximal atteint — tous les avantages débloqués !')}
                           </p>
                         </div>
                         <span
@@ -1320,6 +1375,7 @@ export function RelationshipsModal({
                       <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-5">
                         {([1, 2, 3, 4, 5] as BondRank[]).map((rk) => {
                           const meta = BOND_RANK_META[rk];
+                          const rkLoc = getBondRankText(rk, language);
                           const unlocked = rk <= bondRank;
                           return (
                             <div
@@ -1339,10 +1395,10 @@ export function RelationshipsModal({
                                 </span>
                               </div>
                               <div className="mt-0.5 text-[10px] font-semibold leading-tight text-[var(--text-primary)]">
-                                {meta.perkTitle}
+                                {rkLoc.perkTitle}
                               </div>
                               <div className="mt-0.5 text-[9px] leading-snug text-[var(--text-muted)]">
-                                {meta.perkSummary}
+                                {rkLoc.perkSummary}
                               </div>
                             </div>
                           );
@@ -1353,21 +1409,21 @@ export function RelationshipsModal({
                       <div className="mt-3 grid gap-2 sm:grid-cols-2">
                         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px]">
                           <div className="flex items-center justify-between font-semibold text-[var(--text-primary)]">
-                            <span>Passiva Exclusiva (R3) · {bondPassive.name}</span>
+                            <span>{t('Passiva Exclusiva (R3)', 'Exclusive Passive (R3)', 'Passif exclusif (R3)')} · {bondPassive.name}</span>
                             <span className="text-[9px] font-bold text-[var(--accent)]">
-                              {bondRank >= 3 ? 'ATIVA' : 'Rank 3'}
+                              {bondRank >= 3 ? t('ATIVA', 'ACTIVE', 'ACTIF') : t('Rank 3', 'Rank 3', 'Rang 3')}
                             </span>
                           </div>
                           <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                             {bondRank >= 3
                               ? bondPassive.description
-                              : `${bondPassive.description} (Desbloqueia em Rank 3 · Afinidade +50)`}
+                              : `${bondPassive.description} (${t('Desbloqueia em Rank 3 · Afinidade +50', 'Unlocks at Rank 3 · Affinity +50', 'Débloqué au Rang 3 · Affinité +50')})`}
                           </p>
                         </div>
 
                         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px]">
                           <div className="flex items-center justify-between font-semibold text-[var(--text-primary)]">
-                            <span>Escudo de Sacrifício (R5)</span>
+                            <span>{t('Escudo de Sacrifício (R5)', 'Sacrifice Shield (R5)', 'Bouclier du sacrifice (R5)')}</span>
                             <span
                               className={`text-[9px] font-bold ${
                                 bondRank < 5
@@ -1378,14 +1434,18 @@ export function RelationshipsModal({
                               }`}
                             >
                               {bondRank < 5
-                                ? 'Rank 5'
+                                ? t('Rank 5', 'Rank 5', 'Rang 5')
                                 : selectedNpc.sacrificeShieldUsed
-                                  ? 'Usado hoje'
-                                  : 'Pronto'}
+                                  ? t('Usado hoje', 'Used today', 'Utilisé ce jour')
+                                  : t('Pronto', 'Ready', 'Prêt')}
                             </span>
                           </div>
                           <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
-                            Intercepta um golpe fatal de 0 PV em combate, deixando você com 1 PV + Temp HP.
+                            {t(
+                              'Intercepta um golpe fatal de 0 PV em combate, deixando você com 1 PV + Temp HP.',
+                              'Intercepts a fatal 0 HP blow in combat, leaving you with 1 HP + Temp HP.',
+                              'Intercepte un coup fatal à 0 PV au combat, vous laissant à 1 PV + PV temp.',
+                            )}
                           </p>
                         </div>
                       </div>
@@ -1395,10 +1455,10 @@ export function RelationshipsModal({
                         <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
                           <div className="mb-1.5 flex items-center justify-between text-[10px]">
                             <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                              Eixo Romântico (independente da Amizade)
+                              {t('Eixo Romântico (independente da Amizade)', 'Romance Axis (independent of Friendship)', 'Axe romantique (indépendant de l’amitié)')}
                             </span>
                             <span style={{ color: romMeta.color }} className="font-semibold">
-                              {romMeta.hint}
+                              {romText.hint}
                             </span>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
@@ -1406,6 +1466,7 @@ export function RelationshipsModal({
                               ['none', 'flirt', 'dating', 'exclusive', 'open', 'broken'] as RomanceStatus[]
                             ).map((st) => {
                               const meta = ROMANCE_STATUS_META[st];
+                              const stText = getRomanceText(st, language);
                               const isActive = romanceStatus === st;
                               return (
                                 <button
@@ -1423,7 +1484,7 @@ export function RelationshipsModal({
                                       : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                                   }`}
                                 >
-                                  {meta.label}
+                                  {stText.label}
                                 </button>
                               );
                             })}
@@ -1439,13 +1500,17 @@ export function RelationshipsModal({
                           <div className="flex items-center gap-2">
                             <Sparkles className="h-3.5 w-3.5 text-[#a78bfa]" />
                             <h4 className="text-xs font-bold text-[var(--text-primary)]">
-                              Arco Pessoal de Lealdade · {personalArc.title}
+                              {t('Arco Pessoal de Lealdade', 'Personal Loyalty Arc', 'Arc personnel de loyauté')} · {personalArc.title}
                             </h4>
                           </div>
                           <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                             {bondRank >= 2 || personalArc.stage !== 'locked'
                               ? personalArc.secretHint
-                              : 'Alcance Rank 2 (Afinidade +25) ou converse na fogueira para revelar o dilema pessoal deste aliado.'}
+                              : t(
+                                  'Alcance Rank 2 (Afinidade +25) ou converse na fogueira para revelar o dilema pessoal deste aliado.',
+                                  'Reach Rank 2 (+25 Affinity) or talk at camp to reveal this ally’s personal dilemma.',
+                                  'Atteignez le Rang 2 (Affinité +25) ou parlez au camp pour révéler le dilemme personnel de cet allié.',
+                                )}
                           </p>
                         </div>
                         <span
@@ -1460,22 +1525,22 @@ export function RelationshipsModal({
                           }`}
                         >
                           {personalArc.stage === 'completed'
-                            ? 'Arco Concluído ✓'
+                            ? t('Arco Concluído ✓', 'Arc Completed ✓', 'Arc terminé ✓')
                             : personalArc.stage === 'quest_active'
-                              ? 'Missão Ativa'
+                              ? t('Missão Ativa', 'Active Quest', 'Quête active')
                               : personalArc.stage === 'secret_known'
-                                ? 'Segredo Descoberto'
-                                : 'Bloqueado (R2)'}
+                                ? t('Segredo Descoberto', 'Secret Uncovered', 'Secret découvert')
+                                : t('Bloqueado (R2)', 'Locked (R2)', 'Verrouillé (R2)')}
                         </span>
                       </div>
 
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
                         <span className="text-[11px] text-[var(--text-muted)]">
-                          Recompensa:{' '}
+                          {t('Recompensa:', 'Reward:', 'Récompense :')}{' '}
                           <strong className="text-[var(--text-primary)]">
-                            {personalArc.rewardTrait ?? `Elo de ${selectedNpc.name}`}
+                            {personalArc.rewardTrait ?? t(`Elo de ${selectedNpc.name}`, `${selectedNpc.name}'s Bond`, `Lien de ${selectedNpc.name}`)}
                           </strong>{' '}
-                          · +15 Afinidade · +200 XP · Desbloqueia Ranks 4–5
+                          · {t('+15 Afinidade · +200 XP · Desbloqueia Ranks 4–5', '+15 Affinity · +200 XP · Unlocks Ranks 4–5', '+15 Affinité · +200 XP · Débloque Rangs 4–5')}
                         </span>
 
                         {selectedNpc.status === 'alive' && !isEnded && onAdvancePersonalArc ? (
@@ -1486,7 +1551,7 @@ export function RelationshipsModal({
                               className="inline-flex items-center gap-1.5 rounded-xl border border-[#a78bfa]/55 bg-[#a78bfa]/15 px-3 py-1.5 text-xs font-semibold text-[#c4b5fd] transition hover:bg-[#a78bfa]/25"
                             >
                               <Sparkles className="h-3.5 w-3.5" />
-                              <span>Iniciar Missão de Lealdade</span>
+                              <span>{t('Iniciar Missão de Lealdade', 'Start Loyalty Quest', 'Lancer la quête de loyauté')}</span>
                             </button>
                           ) : personalArc.stage === 'quest_active' ? (
                             <button
@@ -1495,7 +1560,7 @@ export function RelationshipsModal({
                               className="inline-flex items-center gap-1.5 rounded-xl border border-[#22c55e]/55 bg-[#22c55e]/15 px-3 py-1.5 text-xs font-semibold text-[#4ade80] transition hover:bg-[#22c55e]/25"
                             >
                               <Check className="h-3.5 w-3.5" />
-                              <span>Concluir Arco (+15 Afin. · +200 XP)</span>
+                              <span>{t('Concluir Arco (+15 Afin. · +200 XP)', 'Complete Arc (+15 Affin. · +200 XP)', 'Terminer l’arc (+15 Aff. · +200 XP)')}</span>
                             </button>
                           ) : null
                         ) : null}
@@ -1510,7 +1575,7 @@ export function RelationshipsModal({
                         {selectedNpc.appearance ? (
                           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                              Aparência & Presença
+                              {t('Aparência & Presença', 'Appearance & Presence', 'Apparence & Présence')}
                             </div>
                             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                               {selectedNpc.appearance}
@@ -1520,7 +1585,7 @@ export function RelationshipsModal({
                         {(selectedNpc.personality || selectedNpc.notes) ? (
                           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                              Personalidade & Notas
+                              {t('Personalidade & Notas', 'Personality & Notes', 'Personnalité & Notes')}
                             </div>
                             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                               {selectedNpc.personality || selectedNpc.notes}
@@ -1557,14 +1622,14 @@ export function RelationshipsModal({
                           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
                               <Sparkles className="h-3.5 w-3.5" />
-                              Status BG3 · Nível {npcLevel}
+                              {t('Status BG3 · Nível', 'BG3 Status · Level', 'Statut BG3 · Niveau')} {npcLevel}
                               {npcLevel < MAX_LEVEL ? (
                                 <span className="font-mono-tech rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                                   {npcXp}/{npcNextXp} XP
                                 </span>
                               ) : (
                                 <span className="rounded bg-[#fbbf24]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#fbbf24]">
-                                  MÁXIMO
+                                  {t('MÁXIMO', 'MAX', 'MAX')}
                                 </span>
                               )}
                             </span>
@@ -1574,11 +1639,11 @@ export function RelationshipsModal({
                                 <button
                                   type="button"
                                   onClick={() => onAwardCompanionXp(selectedNpc.id, 150)}
-                                  title="Concede +150 XP de treinamento tático ao companheiro"
+                                  title={t('Concede +150 XP de treinamento tático ao companheiro', 'Grants +150 tactical training XP to companion', 'Confère +150 XP d’entraînement tactique au compagnon')}
                                   className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:brightness-110"
                                 >
                                   <TrendingUp className="h-3 w-3" />
-                                  <span>+150 XP Treino</span>
+                                  <span>{t('+150 XP Treino', '+150 XP Training', '+150 XP Entraîn.')}</span>
                                 </button>
                               ) : null}
                               {!isEnded &&
@@ -1590,7 +1655,7 @@ export function RelationshipsModal({
                                   className="inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300 transition hover:brightness-110"
                                 >
                                   <Award className="h-3 w-3" />
-                                  <span>Igualar Nv.{campaign.player.level}</span>
+                                  <span>{t(`Igualar Nv.${campaign.player.level}`, `Match Lv.${campaign.player.level}`, `Aligner Nv.${campaign.player.level}`)}</span>
                                 </button>
                               ) : null}
                             </div>
@@ -1608,24 +1673,24 @@ export function RelationshipsModal({
                           <div className="mb-3 flex flex-wrap gap-1.5 text-[11px]">
                             <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-[var(--success)]/35 bg-[var(--success)]/10 px-2 py-1 font-semibold text-[var(--success)]">
                               <Activity className="h-3 w-3" />
-                              PV {npcVigor}/{combatProf.maxHp}
+                              {t('PV', 'HP', 'PV')} {npcVigor}/{combatProf.maxHp}
                             </span>
                             <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 font-semibold text-sky-300">
                               <Shield className="h-3 w-3" />
-                              CA {combatProf.ac}
+                              {t('CA', 'AC', 'CA')} {combatProf.ac}
                             </span>
                             <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2 py-1 font-semibold text-amber-300">
                               <Sword className="h-3 w-3" />
-                              Acerto +{combatProf.attackBonus} · {combatProf.damageDice}
+                              {t('Acerto', 'To Hit', 'Toucher')} +{combatProf.attackBonus} · {combatProf.damageDice}
                             </span>
                             <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[var(--text-secondary)]">
-                              Prof. +{combatProf.pb}
+                              {t('Prof.', 'Prof.', 'Maîtr.')} +{combatProf.pb}
                             </span>
                           </div>
 
                           {freePts > 0 && !isEnded ? (
                             <div className="mb-3 flex items-center justify-between rounded-xl border border-[#fbbf24]/55 bg-[#fbbf24]/15 px-3 py-2 text-xs font-semibold text-[#fbbf24]">
-                              <span>✨ Pontos de Atributo (ASI) disponíveis para evoluir!</span>
+                              <span>{t('✨ Pontos de Atributo (ASI) disponíveis para evoluir!', '✨ Attribute Points (ASI) available to allocate!', '✨ Points d’attribut (ASI) disponibles !')}</span>
                               <span className="font-mono-tech">+{freePts} pts</span>
                             </div>
                           ) : null}
@@ -1684,7 +1749,7 @@ export function RelationshipsModal({
                           <div className="mt-3.5 border-t border-[var(--border-subtle)] pt-3">
                             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                                Equipamento do Companheiro ({npcGear.length})
+                                {t('Equipamento do Companheiro', 'Companion Gear', 'Équipement du compagnon')} ({npcGear.length})
                               </span>
                               {!isEnded && onEquipItemToNpc && playerEquipable.length > 0 ? (
                                 <button
@@ -1693,7 +1758,7 @@ export function RelationshipsModal({
                                   className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--accent)] hover:border-[var(--accent)]"
                                 >
                                   <Sword className="h-3 w-3" />
-                                  <span>{equipPickerOpen ? 'Fechar Mochila' : 'Equipar da Mochila'}</span>
+                                  <span>{equipPickerOpen ? t('Fechar Mochila', 'Close Pack', 'Fermer le sac') : t('Equipar da Mochila', 'Equip from Pack', 'Équiper du sac')}</span>
                                 </button>
                               ) : null}
                             </div>
@@ -1718,19 +1783,19 @@ export function RelationshipsModal({
                                     ) : null}
                                     {g.dndStats?.armorBaseAc ? (
                                       <span className="font-mono-tech text-[9px] text-sky-300">
-                                        CA {g.dndStats.armorBaseAc}
+                                        {t('CA', 'AC', 'CA')} {g.dndStats.armorBaseAc}
                                       </span>
                                     ) : null}
                                     {g.dndStats?.acBonus ? (
                                       <span className="font-mono-tech text-[9px] text-sky-300">
-                                        +{g.dndStats.acBonus} CA
+                                        +{g.dndStats.acBonus} {t('CA', 'AC', 'CA')}
                                       </span>
                                     ) : null}
                                     {!isEnded && onUnequipItemFromNpc ? (
                                       <button
                                         type="button"
                                         onClick={() => onUnequipItemFromNpc(selectedNpc.id, g.id)}
-                                        title="Devolver para a mochila"
+                                        title={t('Devolver para a mochila', 'Return to pack', 'Renvoyer dans le sac')}
                                         className="ml-0.5 text-[var(--text-muted)] hover:text-[var(--danger)]"
                                       >
                                         <X className="h-3 w-3" />
@@ -1741,7 +1806,11 @@ export function RelationshipsModal({
                               </div>
                             ) : (
                               <p className="text-[11px] text-[var(--text-muted)]">
-                                Usando equipamento padrão de {selectedNpc.role}. Equipe armas, armaduras ou acessórios da sua mochila para turbinar os status na Arena.
+                                {t(
+                                  `Usando equipamento padrão de ${selectedNpc.role}. Equipe armas, armaduras ou acessórios da sua mochila para turbinar os status na Arena.`,
+                                  `Using default gear for ${selectedNpc.role}. Equip weapons, armor, or accessories from your pack to boost Arena stats.`,
+                                  `Utilise l’équipement standard de ${selectedNpc.role}. Équipez armes, armures ou accessoires depuis le sac pour booster ses stats.`,
+                                )}
                               </p>
                             )}
 
@@ -1767,7 +1836,7 @@ export function RelationshipsModal({
                           <div className="mt-3.5 grid gap-3 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-2">
                             <div>
                               <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                                Habilidades
+                                {t('Habilidades', 'Skills', 'Compétences')}
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {(selectedNpc.skills ?? []).length > 0 ? (
@@ -1781,7 +1850,11 @@ export function RelationshipsModal({
                                   ))
                                 ) : (
                                   <span className="text-[11px] text-[var(--text-muted)]">
-                                    Clique em <strong>Editar Ficha</strong> ou interaja para revelar habilidades.
+                                    {t(
+                                      'Clique em Editar Ficha ou interaja para revelar habilidades.',
+                                      'Click Edit Sheet or interact to reveal skills.',
+                                      'Cliquez sur Éditer fiche ou interagissez pour révéler les compétences.',
+                                    )}
                                   </span>
                                 )}
                               </div>
@@ -1789,15 +1862,15 @@ export function RelationshipsModal({
 
                             <div>
                               <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                                Traços & Preferências
+                                {t('Traços & Preferências', 'Traits & Preferences', 'Traits & Préférences')}
                               </div>
                               <div className="flex flex-wrap gap-1.5">
-                                {(selectedNpc.traits ?? []).map((t) => (
+                                {(selectedNpc.traits ?? []).map((tr) => (
                                   <span
-                                    key={t}
+                                    key={tr}
                                     className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
                                   >
-                                    {t}
+                                    {tr}
                                   </span>
                                 ))}
                                 {(selectedNpc.likes ?? []).map((l) => (
@@ -1828,12 +1901,16 @@ export function RelationshipsModal({
                     {/* Bond Memories Timeline */}
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
                       <div className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Memórias & Histórico do Vínculo (
+                        {t('Memórias & Histórico do Vínculo', 'Bond Memories & History', 'Souvenirs & Historique du lien')} (
                         {(selectedNpc.bondMemories ?? []).length})
                       </div>
                       {(selectedNpc.bondMemories ?? []).length === 0 ? (
                         <p className="text-xs text-[var(--text-muted)]">
-                          Momentos marcantes, aprovações e presentes com {selectedNpc.name} ficarão registrados aqui.
+                          {t(
+                            `Momentos marcantes, aprovações e presentes com ${selectedNpc.name} ficarão registrados aqui.`,
+                            `Key moments, approvals, and gifts with ${selectedNpc.name} will be logged here.`,
+                            `Les moments marquants, approbations et cadeaux avec ${selectedNpc.name} seront consignés ici.`,
+                          )}
                         </p>
                       ) : (
                         <div className="space-y-2">

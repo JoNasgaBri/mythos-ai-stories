@@ -7,7 +7,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LOCATION_KIND_META } from '../engine/rpgSystem';
-import type { LocationRecord } from '../types/game';
+import { useI18n } from '../i18n';
+import { pickLang } from '../i18n/pure';
+import type { LanguageId, LocationRecord } from '../types/game';
 
 interface ObsidianGraphMapProps {
   locations: LocationRecord[];
@@ -46,7 +48,7 @@ function hashString(input: string): number {
   return Math.abs(h);
 }
 
-function inferRegion(loc: LocationRecord): string {
+function inferRegion(loc: LocationRecord, lang: LanguageId): string {
   if (loc.region?.trim()) return loc.region.trim();
 
   const commaParts = loc.name.split(',');
@@ -64,7 +66,7 @@ function inferRegion(loc: LocationRecord): string {
   if (lower.includes('homestead')) return 'Homestead';
   if (lower.includes('miami')) return 'Miami';
 
-  return 'Região Principal';
+  return pickLang(lang, 'Região Principal', 'Main Region', 'Région Principale');
 }
 
 export function ObsidianGraphMap({
@@ -74,6 +76,8 @@ export function ObsidianGraphMap({
   selectedId,
   onSelectLocation,
 }: ObsidianGraphMapProps) {
+  const { language } = useI18n();
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 960, height: 540 });
   const [zoom, setZoom] = useState(0.92);
@@ -125,7 +129,7 @@ export function ObsidianGraphMap({
 
     const byRegion = new Map<string, LocationRecord[]>();
     for (const loc of locations) {
-      const reg = inferRegion(loc);
+      const reg = inferRegion(loc, language);
       const list = byRegion.get(reg) ?? [];
       list.push(loc);
       byRegion.set(reg, list);
@@ -213,7 +217,7 @@ export function ObsidianGraphMap({
     for (let i = 1; i < chronological.length; i++) {
       const prev = chronological[i - 1];
       const curr = chronological[i];
-      if (!createHubs || inferRegion(prev) !== inferRegion(curr)) {
+      if (!createHubs || inferRegion(prev, language) !== inferRegion(curr, language)) {
         graphEdges.push({
           source: prev.id,
           target: curr.id,
@@ -306,7 +310,7 @@ export function ObsidianGraphMap({
       adjacency: adj,
       regionCount: regionKeys.length,
     };
-  }, [locations, currentLocation, strongholdLocation]);
+  }, [locations, currentLocation, strongholdLocation, language]);
 
   // Resolved positions applying any user node drag offsets
   const nodeMap = useMemo(() => {
@@ -611,9 +615,9 @@ export function ObsidianGraphMap({
       <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2">
         <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md">
           <Network className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>Grafo Obsidian</span>
+          <span>{t('Grafo Obsidian', 'Obsidian Graph', 'Graphe Obsidian')}</span>
           <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-            {locations.length} nós · {regionCount} regiões
+            {locations.length} {t('nós', 'nodes', 'nœuds')} · {regionCount} {t('regiões', 'regions', 'régions')}
           </span>
         </div>
       </div>
@@ -623,7 +627,7 @@ export function ObsidianGraphMap({
         <button
           type="button"
           onClick={handleFocusCurrent}
-          title="Focar na sua localização atual"
+          title={t('Focar na sua localização atual', 'Focus on your current location', 'Centrer sur votre position actuelle')}
           className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 text-[var(--accent)] shadow-lg backdrop-blur-md transition hover:bg-[var(--bg-elevated)]"
         >
           <Crosshair className="h-4 w-4" />
@@ -631,7 +635,7 @@ export function ObsidianGraphMap({
         <button
           type="button"
           onClick={handleResetView}
-          title="Centralizar grafo"
+          title={t('Centralizar grafo', 'Center graph', 'Centrer le graphe')}
           className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 text-[var(--text-secondary)] shadow-lg backdrop-blur-md transition hover:text-[var(--text-primary)]"
         >
           <Maximize2 className="h-4 w-4" />
@@ -640,7 +644,7 @@ export function ObsidianGraphMap({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(3.2, Number((z * 1.22).toFixed(2))))}
-            title="Aproximar"
+            title={t('Aproximar', 'Zoom in', 'Zoomer')}
             className="flex h-8 w-9 items-center justify-center border-b border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <Plus className="h-4 w-4" />
@@ -648,7 +652,7 @@ export function ObsidianGraphMap({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.28, Number((z / 1.22).toFixed(2))))}
-            title="Afastar"
+            title={t('Afastar', 'Zoom out', 'Dézoomer')}
             className="flex h-8 w-9 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <Minus className="h-4 w-4" />
@@ -658,7 +662,11 @@ export function ObsidianGraphMap({
 
       {/* Interactive Hint */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-2.5 py-1 text-[10px] text-[var(--text-muted)] backdrop-blur-sm">
-        Arraste nós ou fundo · Passe o mouse para focar conexões · Zoom {Math.round(zoom * 100)}%
+        {t(
+          'Arraste nós ou fundo · Passe o mouse para focar conexões',
+          'Drag nodes or canvas · Hover to highlight links',
+          'Glissez les nœuds ou le fond · Survolez pour voir les liens',
+        )} · {t('Zoom', 'Zoom', 'Zoom')} {Math.round(zoom * 100)}%
       </div>
     </div>
   );

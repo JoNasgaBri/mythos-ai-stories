@@ -1,14 +1,15 @@
-import { DND_WEAPON_MASTERIES } from '../data/dnd52Catalog';
+import { DND_WEAPON_MASTERIES } from '../data/dnd52Catalog.js';
+import { pickLang } from '../i18n/pure.js';
 import {
   getEquippedWeaponDndProfile,
   hydrateDnd52ClashState,
-} from './dnd52ClashResolver';
-import { isDndRuleset } from './dnd52Rules';
+} from './dnd52ClashResolver.js';
+import { isDndRuleset } from './dnd52Rules.js';
 import {
   getAttributeModifier,
   getEffectiveAttributes,
   getProficiencyBonus,
-} from './rpgSystem';
+} from './rpgSystem.js';
 import type {
   AttributeId,
   BaseSupplies,
@@ -27,10 +28,133 @@ import type {
   DifficultyId,
   InventoryItem,
   ItemRarity,
+  LanguageId,
   StateDelta,
   TacticalClashState,
   WorldThemeId,
 } from '../types/game';
+
+function archCopy(arch: ClashArchetype, lang: LanguageId) {
+  const m = CLASH_ARCHETYPE_META[arch];
+  if (lang === 'pt-BR') {
+    return {
+      ...m,
+      zoneLabels: {
+        close: m.zones.close.label,
+        mid: m.zones.mid.label,
+        far: m.zones.far.label,
+      },
+    };
+  }
+  if (lang === 'en') {
+    if (arch === 'chase') {
+      return {
+        ...m,
+        label: 'Chase & Escape',
+        hpLabel: 'Stamina',
+        postureLabel: 'Pace',
+        staggerLabel: 'OFF-BALANCE!',
+        soloSurgeTitle: 'Unstoppable Sprint',
+        partyComboTitle: 'Coordinated Escape',
+        zoneLabels: { close: 'On Your Heels', mid: 'Short Lead', far: 'Breakaway' },
+      };
+    }
+    if (arch === 'social') {
+      return {
+        ...m,
+        label: 'Social Duel & Interrogation',
+        hpLabel: 'Composure',
+        postureLabel: 'Defense',
+        staggerLabel: 'EXPOSED!',
+        soloSurgeTitle: 'Irrefutable Strike',
+        partyComboTitle: 'Cross-Examination',
+        zoneLabels: { close: 'Direct Pressure', mid: 'Debate', far: 'High Ground' },
+      };
+    }
+    if (arch === 'siege') {
+      return {
+        ...m,
+        label: 'Siege & Survival',
+        hpLabel: 'Force',
+        postureLabel: 'Advance',
+        staggerLabel: 'REPELLED!',
+        soloSurgeTitle: 'Tactical Barrage',
+        partyComboTitle: 'Crossfire Volley',
+        zoneLabels: { close: 'Perimeter Gate', mid: 'Midline', far: 'Cover Watch' },
+      };
+    }
+    return {
+      ...m,
+      label: 'Tactical Combat',
+      hpLabel: 'HP',
+      postureLabel: 'Posture',
+      staggerLabel: 'BROKEN!',
+      soloSurgeTitle: 'Breaking Strike',
+      partyComboTitle: 'Combined Strike',
+      zoneLabels: { close: 'Melee', mid: 'Cover', far: 'Flank / Long' },
+    };
+  }
+  if (arch === 'chase') {
+    return {
+      ...m,
+      label: 'Poursuite & Fuite',
+      hpLabel: 'Souffle',
+      postureLabel: 'Rythme',
+      staggerLabel: 'DÉSÉQUILIBRÉ !',
+      soloSurgeTitle: 'Sprint Imparable',
+      partyComboTitle: 'Fuite Coordonnée',
+      zoneLabels: { close: 'Au Contact', mid: 'Courte Distance', far: 'Avance' },
+    };
+  }
+  if (arch === 'social') {
+    return {
+      ...m,
+      label: 'Duel Social & Interrogatoire',
+      hpLabel: 'Sang-Froid',
+      postureLabel: 'Défense',
+      staggerLabel: 'EXPOSÉ !',
+      soloSurgeTitle: 'Réplique Irréfutable',
+      partyComboTitle: 'Feu Croisé',
+      zoneLabels: { close: 'Pression Directe', mid: 'Débat', far: 'Coulisses' },
+    };
+  }
+  if (arch === 'siege') {
+    return {
+      ...m,
+      label: 'Siège & Survie',
+      hpLabel: 'Force',
+      postureLabel: 'Avancée',
+      staggerLabel: 'REPOUSSÉ !',
+      soloSurgeTitle: 'Barrage Tactique',
+      partyComboTitle: 'Tir Croisé',
+      zoneLabels: { close: 'Brèche', mid: 'Ligne Médiane', far: 'Couvert' },
+    };
+  }
+  return {
+    ...m,
+    label: 'Combat Tactique',
+    hpLabel: 'PV',
+    postureLabel: 'Posture',
+    staggerLabel: 'BRISÉ !',
+    soloSurgeTitle: 'Frappe de Rupture',
+    partyComboTitle: 'Frappe Combinée',
+    zoneLabels: { close: 'Corps à Corps', mid: 'Couvert', far: 'Flanc / Loin' },
+  };
+}
+
+const WEAPON_MASTERY_I18N: Record<
+  string,
+  { en: { label: string; summary: string }; fr: { label: string; summary: string } }
+> = {
+  cleave: { en: { label: 'Cleave', summary: 'Chains damage to adjacent foe' }, fr: { label: 'Fendre', summary: 'Enchaîne les dégâts sur un ennemi proche' } },
+  graze: { en: { label: 'Graze', summary: 'Deals Ability Mod damage even on a miss' }, fr: { label: 'Érafler', summary: 'Inflige le modificateur même en cas d’échec' } },
+  nick: { en: { label: 'Nick', summary: 'Extra light-weapon strike' }, fr: { label: 'Entaille', summary: 'Frappe supplémentaire d’arme légère' } },
+  push: { en: { label: 'Push', summary: 'Pushes target back 10 ft' }, fr: { label: 'Pousser', summary: 'Repousse la cible de 3 m' } },
+  sap: { en: { label: 'Sap', summary: 'Gives target Disadvantage on next attack' }, fr: { label: 'Saper', summary: 'Désavantage sur la prochaine attaque cible' } },
+  slow: { en: { label: 'Slow', summary: 'Reduces target Speed by 10 ft' }, fr: { label: 'Ralentir', summary: 'Réduit la vitesse cible de 3 m' } },
+  topple: { en: { label: 'Topple', summary: 'CON save or knocked Prone' }, fr: { label: 'Renverser', summary: 'JdS CON ou À terre' } },
+  vex: { en: { label: 'Vex', summary: 'Advantage on your next attack' }, fr: { label: 'Vexer', summary: 'Avantage sur votre prochaine attaque' } },
+};
 
 export interface ClashManeuverPreset {
   id: 'primary' | 'break_posture' | 'reposition' | 'defend';
@@ -284,9 +408,11 @@ function makeLog(
 export function hydrateClashState(
   campaign: Campaign,
   init: ClashInitResponse,
+  lang: LanguageId = 'pt-BR',
 ): TacticalClashState {
   const scale = difficultyScale(campaign.difficulty);
   const now = Date.now();
+  const cMeta = archCopy(init.archetype, lang);
 
   // Filter truly available party companions (alive, vigor > 0, not captured or away on org mission)
   const allies: ClashAllyState[] = campaign.codex.npcs
@@ -323,7 +449,7 @@ export function hydrateClashState(
   const rawEnemies =
     Array.isArray(init.enemies) && init.enemies.length > 0
       ? init.enemies.slice(0, 4)
-      : createDemoClashInit(campaign, init.archetype).enemies;
+      : createDemoClashInit(campaign, init.archetype, lang).enemies;
 
   const enemies: ClashEnemy[] = rawEnemies.map((e, idx) => {
     const matchedNpc = campaign.codex.npcs.find(
@@ -354,8 +480,12 @@ export function hydrateClashState(
 
     return {
       id: `ce_${now}_${idx}`,
-      name: e.name.trim() || `Ameaça ${idx + 1}`,
-      role: e.role?.trim() || 'Oponente',
+      name:
+        e.name.trim() ||
+        `${pickLang(lang, 'Ameaça', 'Threat', 'Menace')} ${idx + 1}`,
+      role:
+        e.role?.trim() ||
+        pickLang(lang, 'Oponente', 'Opponent', 'Adversaire'),
       linkedNpcId: matchedNpc?.id,
       isBoss: Boolean(e.isBoss),
       hp: maxHp,
@@ -368,7 +498,9 @@ export function hydrateClashState(
       weaknesses: Array.isArray(e.weaknesses) ? e.weaknesses.slice(0, 3) : [],
       nextIntent: {
         kind: e.nextIntent?.kind ?? 'attack',
-        label: e.nextIntent?.label?.trim() || 'Investida Direta',
+        label:
+          e.nextIntent?.label?.trim() ||
+          pickLang(lang, 'Investida Direta', 'Direct Strike', 'Assaut Direct'),
         damage: clamp((e.nextIntent?.damage ?? 14) * scale, 6, 42),
         target: resolvedTarget,
         targetAllyId,
@@ -392,17 +524,44 @@ export function hydrateClashState(
   const baseClash: TacticalClashState = {
     id: `clash_${now}_${Math.random().toString(36).slice(2, 6)}`,
     archetype: init.archetype,
-    title: init.title?.trim() || CLASH_ARCHETYPE_META[init.archetype].label,
-    stakes: init.stakes?.trim() || 'O resultado desta cena moldará o rumo da crônica.',
+    title: init.title?.trim() || cMeta.label,
+    stakes:
+      init.stakes?.trim() ||
+      pickLang(
+        lang,
+        'O resultado desta cena moldará o rumo da crônica.',
+        'The outcome of this clash will shape the course of your chronicle.',
+        'L’issue de cet affrontement façonnera le cours de votre chronique.',
+      ),
     objective:
       init.objective?.trim() ||
       (isChase
-        ? 'Chegue a 100% de Fuga antes de ser encurralado.'
+        ? pickLang(
+            lang,
+            'Chegue a 100% de Fuga antes de ser encurralado.',
+            'Reach 100% Escape before getting cornered.',
+            'Atteignez 100 % de Fuite avant d’être acculé.',
+          )
         : isSocial
-          ? 'Quebre a Compostura do oponente usando argumentos e provas.'
+          ? pickLang(
+              lang,
+              'Quebre a Compostura do oponente usando argumentos e provas.',
+              'Break the opponent’s Composure using arguments and evidence.',
+              'Brisez le Sang-Froid de l’adversaire avec vos arguments et preuves.',
+            )
           : isSiege
-            ? 'Resista a todas as ondas sem deixar a barricada cair.'
-            : 'Neutralize ou quebre a postura dos oponentes.'),
+            ? pickLang(
+                lang,
+                'Resista a todas as ondas sem deixar a barricada cair.',
+                'Hold off every wave without letting the barricade fall.',
+                'Résistez à toutes les vagues sans laisser tomber la barricade.',
+              )
+            : pickLang(
+                lang,
+                'Neutralize ou quebre a postura dos oponentes.',
+                'Neutralize or break the posture of your opponents.',
+                'Neutralisez ou brisez la posture de vos adversaires.',
+              )),
     round: 1,
     status: 'active',
     playerZone: init.playerStartZone ?? 'mid',
@@ -424,7 +583,7 @@ export function hydrateClashState(
     roundLog: [
       makeLog(
         1,
-        `Confronto iniciado: ${init.title || CLASH_ARCHETYPE_META[init.archetype].label}`,
+        `${pickLang(lang, 'Confronto iniciado:', 'Clash started:', 'Affrontement lancé :')} ${init.title || cMeta.label}`,
         'system',
       ),
     ],
@@ -432,7 +591,7 @@ export function hydrateClashState(
   };
 
   if (isDndRuleset(campaign)) {
-    return hydrateDnd52ClashState(campaign, init, baseClash);
+    return hydrateDnd52ClashState(campaign, init, baseClash, lang);
   }
   return baseClash;
 }
@@ -444,6 +603,7 @@ export function hydrateClashState(
 export function createDemoClashInit(
   campaign: Campaign,
   requestedArchetype?: ClashArchetype,
+  lang: LanguageId = 'pt-BR',
 ): ClashInitResponse {
   const theme: WorldThemeId = campaign.world.primaryTheme;
   const archetype: ClashArchetype =
@@ -460,26 +620,40 @@ export function createDemoClashInit(
       !n.inParty &&
       (n.stance === 'hostile' || n.stance === 'suspicious'),
   );
-  const loc = campaign.currentLocation || 'Zona de Conflito';
+  const loc =
+    campaign.currentLocation ||
+    pickLang(lang, 'Zona de Conflito', 'Conflict Zone', 'Zone de Conflit');
 
   if (archetype === 'social') {
     const rivalName =
       hostileNpc?.name ??
       (theme === 'cyberpunk'
-        ? 'Executivo Vance'
+        ? pickLang(lang, 'Executivo Vance', 'Executive Vance', 'Directeur Vance')
         : theme === 'fantasy'
-          ? 'Inquisidor Malrik'
-          : 'Inspetor Morales');
+          ? pickLang(lang, 'Inquisidor Malrik', 'Inquisitor Malrik', 'Inquisiteur Malrik')
+          : pickLang(lang, 'Inspetor Morales', 'Inspector Morales', 'Inspecteur Morales'));
     return {
       archetype: 'social',
-      title: `Confronto Verbal em ${loc}`,
-      stakes: 'Se perder a compostura, sua credibilidade e alianças sofrem um golpe duro.',
-      objective: `Quebre a compostura de ${rivalName} antes que ele vire a sala contra você.`,
+      title: `${pickLang(lang, 'Confronto Verbal em', 'Verbal Duel at', 'Duel Verbal à')} ${loc}`,
+      stakes: pickLang(
+        lang,
+        'Se perder a compostura, sua credibilidade e alianças sofrem um golpe duro.',
+        'Losing composure deals a heavy blow to your credibility and alliances.',
+        'Perdre votre sang-froid portera un coup dur à votre crédibilité et vos alliances.',
+      ),
+      objective: pickLang(
+        lang,
+        `Quebre a compostura de ${rivalName} antes que ele vire a sala contra você.`,
+        `Break ${rivalName}'s composure before they turn the room against you.`,
+        `Brisez le sang-froid de ${rivalName} avant qu’il ne retourne la salle contre vous.`,
+      ),
       playerStartZone: 'mid',
       enemies: [
         {
           name: rivalName,
-          role: hostileNpc?.role ?? 'Interrogador Implacável',
+          role:
+            hostileNpc?.role ??
+            pickLang(lang, 'Interrogador Implacável', 'Relentless Interrogator', 'Interrogateur Implacable'),
           isBoss: true,
           hp: 75,
           maxHp: 75,
@@ -487,10 +661,10 @@ export function createDemoClashInit(
           maxPosture: 38,
           zone: 'mid',
           armor: 2,
-          weaknesses: ['Provas', 'INT', 'CAR'],
+          weaknesses: [pickLang(lang, 'Provas', 'Evidence', 'Preuves'), 'INT', pickLang(lang, 'CAR', 'CHA', 'CHA')],
           nextIntent: {
             kind: 'pressure',
-            label: 'Acusação Cruzada',
+            label: pickLang(lang, 'Acusação Cruzada', 'Cross-Accusation', 'Accusation Croisée'),
             damage: 18,
             target: 'player',
           },
@@ -498,21 +672,31 @@ export function createDemoClashInit(
       ],
       terrain: [
         {
-          name: 'Olhares da Plateia',
-          description: 'Jogue a opinião de quem observa contra o adversário.',
+          name: pickLang(lang, 'Olhares da Plateia', 'Crowd Attention', 'Regards de l’Auditoire'),
+          description: pickLang(
+            lang,
+            'Jogue a opinião de quem observa contra o adversário.',
+            'Turn the onlookers’ opinion against your opponent.',
+            'Retournez l’opinion de l’auditoire contre votre adversaire.',
+          ),
           zone: 'close',
           attribute: 'cha',
           effectKind: 'social_leverage',
-          effectLabel: 'Dano extra à Defesa',
+          effectLabel: pickLang(lang, 'Dano extra à Defesa', 'Extra Defense damage', 'Dégâts accrus à la Défense'),
           usesLeft: 2,
         },
         {
-          name: 'Silêncio Calculado',
-          description: 'Use a pausa para ler microexpressões e recuperar frieza.',
+          name: pickLang(lang, 'Silêncio Calculado', 'Calculated Silence', 'Silence Calculé'),
+          description: pickLang(
+            lang,
+            'Use a pausa para ler microexpressões e recuperar frieza.',
+            'Use the pause to read micro-expressions and recover poise.',
+            'Profitez de la pause pour lire les micro-expressions et retrouver votre calme.',
+          ),
           zone: 'far',
           attribute: 'wis',
           effectKind: 'cover_shield',
-          effectLabel: '+18 Escudo de Compostura',
+          effectLabel: pickLang(lang, '+18 Escudo de Compostura', '+18 Composure Shield', '+18 Bouclier de Sang-Froid'),
           usesLeft: 2,
         },
       ],
@@ -524,20 +708,32 @@ export function createDemoClashInit(
     const hunterName =
       hostileNpc?.name ??
       (theme === 'cyberpunk'
-        ? 'Drone Caçador K-9'
+        ? pickLang(lang, 'Drone Caçador K-9', 'Hunter Drone K-9', 'Drone Chasseur K-9')
         : theme === 'zombies'
-          ? 'Perseguidores Rápidos'
-          : 'Batedor Implacável');
+          ? pickLang(lang, 'Perseguidores Rápidos', 'Swift Stalkers', 'Traqueurs Rapides')
+          : pickLang(lang, 'Batedor Implacável', 'Relentless Outrider', 'Éclaireur Implacable'));
     return {
       archetype: 'chase',
-      title: `Fuga Alucinante por ${loc}`,
-      stakes: 'Ser encurralado aqui significa lutar em desvantagem severa.',
-      objective: 'Alcance 100% de Fuga usando atalhos e obstáculos.',
+      title: `${pickLang(lang, 'Fuga Alucinante por', 'Desperate Escape across', 'Fuite Effrénée à travers')} ${loc}`,
+      stakes: pickLang(
+        lang,
+        'Ser encurralado aqui significa lutar em desvantagem severa.',
+        'Getting cornered here means fighting at a severe disadvantage.',
+        'Être acculé ici signifie combattre en grave infériorité.',
+      ),
+      objective: pickLang(
+        lang,
+        'Alcance 100% de Fuga usando atalhos e obstáculos.',
+        'Reach 100% Escape using shortcuts and obstacles.',
+        'Atteignez 100 % de Fuite via raccourcis et obstacles.',
+      ),
       playerStartZone: 'mid',
       enemies: [
         {
           name: hunterName,
-          role: hostileNpc?.role ?? 'Perseguidor Principal',
+          role:
+            hostileNpc?.role ??
+            pickLang(lang, 'Perseguidor Principal', 'Lead Pursuer', 'Poursuivant Principal'),
           isBoss: true,
           hp: 70,
           maxHp: 70,
@@ -545,10 +741,10 @@ export function createDemoClashInit(
           maxPosture: 34,
           zone: 'mid',
           armor: 1,
-          weaknesses: ['DES', 'Obstáculos', 'SAB'],
+          weaknesses: [pickLang(lang, 'DES', 'DEX', 'DEX'), pickLang(lang, 'Obstáculos', 'Obstacles', 'Obstacles'), pickLang(lang, 'SAB', 'WIS', 'SAG')],
           nextIntent: {
             kind: 'pursue',
-            label: 'Fechar Cerco',
+            label: pickLang(lang, 'Fechar Cerco', 'Close the Net', 'Resserrer l’Étau'),
             damage: 16,
             target: 'player',
           },
@@ -556,21 +752,31 @@ export function createDemoClashInit(
       ],
       terrain: [
         {
-          name: 'Atalho Estreito',
-          description: 'Passagem apertada que favorece agilidade pura.',
+          name: pickLang(lang, 'Atalho Estreito', 'Narrow Shortcut', 'Raccourci Étroit'),
+          description: pickLang(
+            lang,
+            'Passagem apertada que favorece agilidade pura.',
+            'Tight passage favoring pure agility.',
+            'Passage étroit qui favorise l’agilité pure.',
+          ),
           zone: 'far',
           attribute: 'dex',
           effectKind: 'escape_boost',
-          effectLabel: '+26% Fuga imediata',
+          effectLabel: pickLang(lang, '+26% Fuga imediata', '+26% Immediate Escape', '+26 % Fuite immédiate'),
           usesLeft: 1,
         },
         {
-          name: 'Pilha de Caixotes / Barreira',
-          description: 'Derrube atrás de você para quebrar o ritmo do perseguidor.',
+          name: pickLang(lang, 'Pilha de Caixotes / Barreira', 'Crate Stack / Barrier', 'Pile de Caisses / Barrière'),
+          description: pickLang(
+            lang,
+            'Derrube atrás de você para quebrar o ritmo do perseguidor.',
+            'Topple behind you to break the pursuer’s momentum.',
+            'Renversez derrière vous pour briser l’élan du poursuivant.',
+          ),
           zone: 'close',
           attribute: 'str',
           effectKind: 'posture_break',
-          effectLabel: 'Quebra Ritmo + -18% Captura',
+          effectLabel: pickLang(lang, 'Quebra Ritmo + -18% Captura', 'Break Pace + -18% Capture', 'Brise le Rythme + -18 % Capture'),
           usesLeft: 2,
         },
       ],
@@ -581,23 +787,33 @@ export function createDemoClashInit(
   if (archetype === 'siege') {
     const waveLeader =
       theme === 'zombies'
-        ? 'Enxame de Infectados'
+        ? pickLang(lang, 'Enxame de Infectados', 'Infected Swarm', 'Nuée d’Infectés')
         : theme === 'cyberpunk'
-          ? 'Esquadrão Tático Corp'
+          ? pickLang(lang, 'Esquadrão Tático Corp', 'Corp Tactical Squad', 'Escouade Tactique Corp')
           : theme === 'fantasy'
-            ? 'Vanguarda Sombria'
-            : 'Saqueadores Armados';
+            ? pickLang(lang, 'Vanguarda Sombria', 'Shadow Vanguard', 'Avant-Garde Sombre')
+            : pickLang(lang, 'Saqueadores Armados', 'Armed Raiders', 'Pilleurs Armés');
     return {
       archetype: 'siege',
-      title: `Cerco em ${loc}`,
-      stakes: 'Se a barricada ceder, o perímetro será invadido.',
-      objective: 'Aguente 3 ondas mantendo a barricada de pé.',
+      title: `${pickLang(lang, 'Cerco em', 'Siege at', 'Siège à')} ${loc}`,
+      stakes: pickLang(
+        lang,
+        'Se a barricada ceder, o perímetro será invadido.',
+        'If the barricade falls, the perimeter will be overrun.',
+        'Si la barricade cède, le périmètre sera submergé.',
+      ),
+      objective: pickLang(
+        lang,
+        'Aguente 3 ondas mantendo a barricada de pé.',
+        'Survive 3 waves while keeping the barricade standing.',
+        'Tenez 3 vagues tout en maintenant la barricade debout.',
+      ),
       playerStartZone: 'mid',
       waveTotal: 3,
       enemies: [
         {
           name: waveLeader,
-          role: 'Onda 1 · Linha de Frente',
+          role: pickLang(lang, 'Onda 1 · Linha de Frente', 'Wave 1 · Vanguard', 'Vague 1 · Première Ligne'),
           isBoss: false,
           hp: 58,
           maxHp: 58,
@@ -605,17 +821,20 @@ export function createDemoClashInit(
           maxPosture: 30,
           zone: 'close',
           armor: 1,
-          weaknesses: ['Fogo', 'Área', 'DES'],
+          weaknesses: [pickLang(lang, 'Fogo', 'Fire', 'Feu'), pickLang(lang, 'Área', 'AoE', 'Zone'), pickLang(lang, 'DES', 'DEX', 'DEX')],
           nextIntent: {
             kind: 'heavy_attack',
-            label: 'Aríete na Barricada',
+            label: pickLang(lang, 'Aríete na Barricada', 'Barricade Ram', 'Bélier sur la Barricade'),
             damage: 20,
             target: 'barricade',
           },
         },
         {
-          name: theme === 'zombies' ? 'Corredor Ágil' : 'Atirador de Flanco',
-          role: 'Flanqueador',
+          name:
+            theme === 'zombies'
+              ? pickLang(lang, 'Corredor Ágil', 'Agile Runner', 'Coureur Agile')
+              : pickLang(lang, 'Atirador de Flanco', 'Flank Marksman', 'Tireur de Flanc'),
+          role: pickLang(lang, 'Flanqueador', 'Flanker', 'Flanqueur'),
           isBoss: false,
           hp: 38,
           maxHp: 38,
@@ -623,10 +842,10 @@ export function createDemoClashInit(
           maxPosture: 20,
           zone: 'far',
           armor: 0,
-          weaknesses: ['DES', 'Flanco'],
+          weaknesses: [pickLang(lang, 'DES', 'DEX', 'DEX'), pickLang(lang, 'Flanco', 'Flank', 'Flanc')],
           nextIntent: {
             kind: 'attack',
-            label: 'Disparo de Supressão',
+            label: pickLang(lang, 'Disparo de Supressão', 'Suppressing Fire', 'Tir de Suppression'),
             damage: 13,
             target: 'player',
           },
@@ -634,21 +853,31 @@ export function createDemoClashInit(
       ],
       terrain: [
         {
-          name: 'Barril Inflamável / Armadilha',
-          description: 'Detone na brecha para varrer o avanço da onda.',
+          name: pickLang(lang, 'Barril Inflamável / Armadilha', 'Explosive Barrel / Trap', 'Baril Explosif / Piège'),
+          description: pickLang(
+            lang,
+            'Detone na brecha para varrer o avanço da onda.',
+            'Detonate at the breach to sweep back the advancing wave.',
+            'Déclenchez dans la brèche pour balayer la vague.',
+          ),
           zone: 'close',
           attribute: 'dex',
           effectKind: 'damage_burst',
-          effectLabel: 'Dano em área na onda',
+          effectLabel: pickLang(lang, 'Dano em área na onda', 'Area damage across wave', 'Dégâts de zone sur la vague'),
           usesLeft: 1,
         },
         {
-          name: 'Ponto Elevado de Cobertura',
-          description: 'Posição protegida com ótima linha de tiro.',
+          name: pickLang(lang, 'Ponto Elevado de Cobertura', 'Elevated Cover Vantage', 'Position Surélevée à Couvert'),
+          description: pickLang(
+            lang,
+            'Posição protegida com ótima linha de tiro.',
+            'Protected firing position with clean sightlines.',
+            'Position protégée avec une excellente ligne de tir.',
+          ),
           zone: 'far',
           attribute: 'wis',
           effectKind: 'cover_shield',
-          effectLabel: '+16 Escudo + vantagem tática',
+          effectLabel: pickLang(lang, '+16 Escudo + vantagem tática', '+16 Shield + tactical advantage', '+16 Bouclier + avantage tactique'),
           usesLeft: 2,
         },
       ],
@@ -660,23 +889,35 @@ export function createDemoClashInit(
   const bossName =
     hostileNpc?.name ??
     (theme === 'cyberpunk'
-      ? 'Ciborgue Executor'
+      ? pickLang(lang, 'Ciborgue Executor', 'Cybergun Enforcer', 'Exécuteur Cyborg')
       : theme === 'fantasy'
-        ? 'Cavaleiro das Cinzas'
+        ? pickLang(lang, 'Cavaleiro das Cinzas', 'Ashen Knight', 'Chevalier des Cendres')
         : theme === 'zombies'
-          ? 'Brutamontes Blindado'
-          : 'Líder Mercenário');
+          ? pickLang(lang, 'Brutamontes Blindado', 'Armored Juggernaut', 'Colosse Blindé')
+          : pickLang(lang, 'Líder Mercenário', 'Mercenary Commander', 'Chef Mercenaire'));
 
   return {
     archetype: 'combat',
-    title: `Confronto em ${loc}`,
-    stakes: 'Derrote ou quebre a postura da ameaça antes que dominem o terreno.',
-    objective: `Neutralize ${bossName} e sua escolta.`,
+    title: `${pickLang(lang, 'Confronto em', 'Clash at', 'Affrontement à')} ${loc}`,
+    stakes: pickLang(
+      lang,
+      'Derrote ou quebre a postura da ameaça antes que dominem o terreno.',
+      'Defeat or break the threat’s posture before they seize the field.',
+      'Vainquez ou brisez la posture de la menace avant qu’elle ne domine le terrain.',
+    ),
+    objective: pickLang(
+      lang,
+      `Neutralize ${bossName} e sua escolta.`,
+      `Neutralize ${bossName} and their escort.`,
+      `Neutralisez ${bossName} et son escorte.`,
+    ),
     playerStartZone: 'mid',
     enemies: [
       {
         name: bossName,
-        role: hostileNpc?.role ?? 'Chefe da Cena',
+        role:
+          hostileNpc?.role ??
+          pickLang(lang, 'Chefe da Cena', 'Scene Boss', 'Chef de la Scène'),
         isBoss: true,
         hp: 76,
         maxHp: 76,
@@ -684,10 +925,10 @@ export function createDemoClashInit(
         maxPosture: 40,
         zone: 'close',
         armor: 2,
-        weaknesses: ['Flanco', 'Terreno', 'DES'],
+        weaknesses: [pickLang(lang, 'Flanco', 'Flank', 'Flanc'), pickLang(lang, 'Terreno', 'Terrain', 'Terrain'), pickLang(lang, 'DES', 'DEX', 'DEX')],
         nextIntent: {
           kind: 'heavy_attack',
-          label: 'Golpe Esmagador',
+          label: pickLang(lang, 'Golpe Esmagador', 'Crushing Blow', 'Frappe Écrasante'),
           damage: 22,
           target: 'player',
         },
@@ -695,11 +936,11 @@ export function createDemoClashInit(
       {
         name:
           theme === 'fantasy'
-            ? 'Besteiro Sombrio'
+            ? pickLang(lang, 'Besteiro Sombrio', 'Shadow Crossbowman', 'Arbalétrier Sombre')
             : theme === 'cyberpunk'
-              ? 'Netrunner de Apoio'
-              : 'Atirador de Escolta',
-        role: 'Suporte Inimigo',
+              ? pickLang(lang, 'Netrunner de Apoio', 'Support Netrunner', 'Netrunner de Soutien')
+              : pickLang(lang, 'Atirador de Escolta', 'Escort Marksman', 'Tireur d’Escorte'),
+        role: pickLang(lang, 'Suporte Inimigo', 'Enemy Support', 'Soutien Ennemi'),
         isBoss: false,
         hp: 42,
         maxHp: 42,
@@ -707,10 +948,10 @@ export function createDemoClashInit(
         maxPosture: 22,
         zone: 'far',
         armor: 1,
-        weaknesses: ['Corpo a Corpo', 'INT'],
+        weaknesses: [pickLang(lang, 'Corpo a Corpo', 'Melee', 'Corps à Corps'), 'INT'],
         nextIntent: {
           kind: 'attack',
-          label: 'Tiro Preciso',
+          label: pickLang(lang, 'Tiro Preciso', 'Precision Shot', 'Tir Précis'),
           damage: 13,
           target: 'player',
         },
@@ -720,22 +961,32 @@ export function createDemoClashInit(
       {
         name:
           theme === 'fantasy'
-            ? 'Candelabro / Pilastra Instável'
-            : 'Tanque / Estrutura Instável',
-        description: 'Derrube sobre o inimigo para destruir a postura dele.',
+            ? pickLang(lang, 'Candelabro / Pilastra Instável', 'Chandelier / Unstable Pillar', 'Lustre / Pilier Instable')
+            : pickLang(lang, 'Tanque / Estrutura Instável', 'Pressurized Tank / Fragile Structure', 'Réservoir / Structure Instable'),
+        description: pickLang(
+          lang,
+          'Derrube sobre o inimigo para destruir a postura dele.',
+          'Bring it down on the enemy to shatter their posture.',
+          'Faites-le tomber sur l’ennemi pour briser sa posture.',
+        ),
         zone: 'mid',
         attribute: 'dex',
         effectKind: 'posture_break',
-        effectLabel: 'Quebra massiva de Postura',
+        effectLabel: pickLang(lang, 'Quebra massiva de Postura', 'Massive Posture break', 'Rupture massive de Posture'),
         usesLeft: 1,
       },
       {
-        name: 'Cobertura Reforçada',
-        description: 'Abrigue-se para amortecer ataques pesados.',
+        name: pickLang(lang, 'Cobertura Reforçada', 'Reinforced Cover', 'Couvert Renforcé'),
+        description: pickLang(
+          lang,
+          'Abrigue-se para amortecer ataques pesados.',
+          'Take cover to soften heavy incoming hits.',
+          'Abritez-vous pour amortir les frappes lourdes.',
+        ),
         zone: 'far',
         attribute: 'wis',
         effectKind: 'cover_shield',
-        effectLabel: '+18 Escudo tático',
+        effectLabel: pickLang(lang, '+18 Escudo tático', '+18 Tactical Shield', '+18 Bouclier tactique'),
         usesLeft: 2,
       },
     ],
@@ -756,7 +1007,9 @@ export function buildClashRollModifiers(
   clash: TacticalClashState,
   action: ClashActionPayload | undefined,
   inferredAttribute: AttributeId,
+  lang: LanguageId = 'pt-BR',
 ): ClashRollHints {
+  const cMeta = archCopy(clash.archetype, lang);
   const target =
     clash.enemies.find((e) => e.id === (action?.targetEnemyId ?? clash.selectedTargetId) && e.hp > 0) ??
     clash.enemies.find((e) => e.hp > 0);
@@ -789,19 +1042,19 @@ export function buildClashRollModifiers(
 
   if (target?.staggered) {
     grantAdvantage = true;
-    advantageSource = `${target.name} (${CLASH_ARCHETYPE_META[clash.archetype].staggerLabel})`;
+    advantageSource = `${target.name} (${cMeta.staggerLabel})`;
   } else if (action?.kind === 'combo') {
     grantAdvantage = true;
     advantageSource =
       clash.allies.some((a) => !a.downed)
-        ? CLASH_ARCHETYPE_META[clash.archetype].partyComboTitle
-        : CLASH_ARCHETYPE_META[clash.archetype].soloSurgeTitle;
+        ? cMeta.partyComboTitle
+        : cMeta.soloSurgeTitle;
   } else if (terrain) {
     grantAdvantage = true;
-    advantageSource = `Terreno: ${terrain.name}`;
+    advantageSource = `${pickLang(lang, 'Terreno:', 'Terrain:', 'Terrain :')} ${terrain.name}`;
   } else if (action?.kind === 'evidence') {
     grantAdvantage = true;
-    advantageSource = `Prova: ${action.evidenceLabel || 'Evidência'}`;
+    advantageSource = `${pickLang(lang, 'Prova:', 'Evidence:', 'Preuve :')} ${action.evidenceLabel || pickLang(lang, 'Evidência', 'Evidence', 'Indice')}`;
   }
 
   return {
@@ -818,15 +1071,16 @@ function pickNextEnemyIntent(
   clash: TacticalClashState,
   nextRound: number,
   scale: number,
+  lang: LanguageId = 'pt-BR',
 ): ClashEnemyIntent {
   const livingAllies = clash.allies.filter((a) => !a.downed && a.vigor > 0);
   const patternIdx = (nextRound + enemy.name.length) % 3;
 
   if (clash.archetype === 'social') {
     const opts: Array<{ kind: ClashEnemyIntentKind; label: string; dmg: number }> = [
-      { kind: 'pressure', label: 'Argumento Cortante', dmg: 16 },
-      { kind: 'heavy_attack', label: 'Acusação Pública', dmg: 22 },
-      { kind: 'defend', label: 'Postura Impassível', dmg: 10 },
+      { kind: 'pressure', label: pickLang(lang, 'Argumento Cortante', 'Cutting Argument', 'Argument Tranchant'), dmg: 16 },
+      { kind: 'heavy_attack', label: pickLang(lang, 'Acusação Pública', 'Public Accusation', 'Accusation Publique'), dmg: 22 },
+      { kind: 'defend', label: pickLang(lang, 'Postura Impassível', 'Stoic Guard', 'Posture Impassible'), dmg: 10 },
     ];
     const pick = opts[patternIdx];
     return {
@@ -839,9 +1093,9 @@ function pickNextEnemyIntent(
 
   if (clash.archetype === 'chase') {
     const opts: Array<{ kind: ClashEnemyIntentKind; label: string; dmg: number }> = [
-      { kind: 'pursue', label: 'Aceleração Agressiva', dmg: 18 },
-      { kind: 'flank', label: 'Cortar Rota de Fuga', dmg: 15 },
-      { kind: 'heavy_attack', label: 'Investida de Captura', dmg: 22 },
+      { kind: 'pursue', label: pickLang(lang, 'Aceleração Agressiva', 'Aggressive Surge', 'Accélération Agressive'), dmg: 18 },
+      { kind: 'flank', label: pickLang(lang, 'Cortar Rota de Fuga', 'Cut Escape Route', 'Couper la Route de Fuite'), dmg: 15 },
+      { kind: 'heavy_attack', label: pickLang(lang, 'Investida de Captura', 'Capture Lunge', 'Charge de Capture'), dmg: 22 },
     ];
     const pick = opts[patternIdx];
     return {
@@ -856,7 +1110,9 @@ function pickNextEnemyIntent(
     const hitsBarricade = patternIdx !== 1;
     return {
       kind: hitsBarricade ? 'heavy_attack' : 'attack',
-      label: hitsBarricade ? 'Pressão na Barricada' : 'Ataque de Flanco',
+      label: hitsBarricade
+        ? pickLang(lang, 'Pressão na Barricada', 'Barricade Pressure', 'Pression sur la Barricade')
+        : pickLang(lang, 'Ataque de Flanco', 'Flank Attack', 'Attaque de Flanc'),
       damage: clamp((hitsBarricade ? 20 : 14) * scale, 8, 34),
       target: hitsBarricade ? 'barricade' : 'player',
     };
@@ -866,7 +1122,7 @@ function pickNextEnemyIntent(
   if (enemy.isBoss && patternIdx === 0) {
     return {
       kind: 'heavy_attack',
-      label: 'Golpe Devastador Carregado',
+      label: pickLang(lang, 'Golpe Devastador Carregado', 'Charged Devastating Blow', 'Coup Dévastateur Chargé'),
       damage: clamp(25 * scale, 14, 42),
       target: 'player',
     };
@@ -875,7 +1131,7 @@ function pickNextEnemyIntent(
     const targetAlly = livingAllies[nextRound % livingAllies.length];
     return {
       kind: 'attack',
-      label: `Pressão sobre ${targetAlly.name}`,
+      label: `${pickLang(lang, 'Pressão sobre', 'Pressure on', 'Pression sur')} ${targetAlly.name}`,
       damage: clamp(14 * scale, 8, 28),
       target: 'ally',
       targetAllyId: targetAlly.npcId,
@@ -883,7 +1139,10 @@ function pickNextEnemyIntent(
   }
   return {
     kind: patternIdx === 1 ? 'flank' : 'attack',
-    label: patternIdx === 1 ? 'Avanço Tático' : 'Ataque Direto',
+    label:
+      patternIdx === 1
+        ? pickLang(lang, 'Avanço Tático', 'Tactical Advance', 'Avancée Tactique')
+        : pickLang(lang, 'Ataque Direto', 'Direct Strike', 'Frappe Directe'),
     damage: clamp((enemy.isBoss ? 18 : 13) * scale, 8, 34),
     target: 'player',
   };
@@ -892,6 +1151,7 @@ function pickNextEnemyIntent(
 export function spawnNextSiegeWave(
   clash: TacticalClashState,
   campaign: Campaign,
+  lang: LanguageId = 'pt-BR',
 ): ClashEnemy[] {
   const nextWave = (clash.waveCurrent ?? 1) + 1;
   const scale = difficultyScale(campaign.difficulty) * (1 + (nextWave - 1) * 0.14);
@@ -901,20 +1161,22 @@ export function spawnNextSiegeWave(
 
   const leaderName = isFinalWave
     ? theme === 'zombies'
-      ? 'Tirano da Horda'
+      ? pickLang(lang, 'Tirano da Horda', 'Horde Tyrant', 'Tyran de la Horde')
       : theme === 'cyberpunk'
-        ? 'Mech Pesado de Assalto'
+        ? pickLang(lang, 'Mech Pesado de Assalto', 'Heavy Assault Mech', 'Méca d’Assaut Lourd')
         : theme === 'fantasy'
-          ? 'Arauto do Cerco'
-          : 'Comandante do Assalto'
+          ? pickLang(lang, 'Arauto do Cerco', 'Herald of the Siege', 'Héraut du Siège')
+          : pickLang(lang, 'Comandante do Assalto', 'Assault Commander', 'Commandant de l’Assaut')
     : theme === 'zombies'
-      ? `Vaga ${nextWave} · Infectados`
-      : `Vaga ${nextWave} · Assaltantes`;
+      ? `${pickLang(lang, 'Vaga', 'Wave', 'Vague')} ${nextWave} · ${pickLang(lang, 'Infectados', 'Infected', 'Infectés')}`
+      : `${pickLang(lang, 'Vaga', 'Wave', 'Vague')} ${nextWave} · ${pickLang(lang, 'Assaltantes', 'Raiders', 'Assaillants')}`;
 
   const e1: ClashEnemy = {
     id: `ce_w${nextWave}_${now}_0`,
     name: leaderName,
-    role: isFinalWave ? `Onda Final (${nextWave}/${clash.waveTotal})` : `Onda ${nextWave}`,
+    role: isFinalWave
+      ? `${pickLang(lang, 'Onda Final', 'Final Wave', 'Vague Finale')} (${nextWave}/${clash.waveTotal})`
+      : `${pickLang(lang, 'Onda', 'Wave', 'Vague')} ${nextWave}`,
     isBoss: isFinalWave,
     hp: clamp((isFinalWave ? 78 : 56) * scale, 35, 220),
     maxHp: clamp((isFinalWave ? 78 : 56) * scale, 35, 220),
@@ -923,10 +1185,12 @@ export function spawnNextSiegeWave(
     staggered: false,
     zone: 'close',
     armor: isFinalWave ? 3 : 1,
-    weaknesses: ['Fogo', 'Barricada', 'FOR'],
+    weaknesses: [pickLang(lang, 'Fogo', 'Fire', 'Feu'), pickLang(lang, 'Barricada', 'Barricade', 'Barricade'), pickLang(lang, 'FOR', 'STR', 'FOR')],
     nextIntent: {
       kind: 'heavy_attack',
-      label: isFinalWave ? 'Rompimento Total' : 'Aríete na Barricada',
+      label: isFinalWave
+        ? pickLang(lang, 'Rompimento Total', 'Total Breach', 'Rupture Totale')
+        : pickLang(lang, 'Aríete na Barricada', 'Barricade Ram', 'Bélier sur la Barricade'),
       damage: clamp((isFinalWave ? 26 : 19) * scale, 12, 40),
       target: 'barricade',
     },
@@ -935,8 +1199,11 @@ export function spawnNextSiegeWave(
 
   const e2: ClashEnemy = {
     id: `ce_w${nextWave}_${now}_1`,
-    name: theme === 'zombies' ? 'Salteador da Brecha' : 'Flanqueador da Onda',
-    role: 'Suporte de Cerco',
+    name:
+      theme === 'zombies'
+        ? pickLang(lang, 'Salteador da Brecha', 'Breach Lurker', 'Rôdeur de Brèche')
+        : pickLang(lang, 'Flanqueador da Onda', 'Wave Flanker', 'Flanqueur de Vague'),
+    role: pickLang(lang, 'Suporte de Cerco', 'Siege Support', 'Soutien de Siège'),
     isBoss: false,
     hp: clamp(40 * scale, 24, 120),
     maxHp: clamp(40 * scale, 24, 120),
@@ -945,10 +1212,10 @@ export function spawnNextSiegeWave(
     staggered: false,
     zone: 'mid',
     armor: 1,
-    weaknesses: ['DES', 'Flanco'],
+    weaknesses: [pickLang(lang, 'DES', 'DEX', 'DEX'), pickLang(lang, 'Flanco', 'Flank', 'Flanc')],
     nextIntent: {
       kind: 'attack',
-      label: 'Disparo de Supressão',
+      label: pickLang(lang, 'Disparo de Supressão', 'Suppressing Fire', 'Tir de Suppression'),
       damage: clamp(14 * scale, 8, 28),
       target: 'player',
     },
@@ -965,6 +1232,7 @@ export function spawnNextSiegeWave(
 export function convertChaseToCombat(
   clash: TacticalClashState,
   campaign: Campaign,
+  lang: LanguageId = 'pt-BR',
 ): TacticalClashState {
   const scale = difficultyScale(campaign.difficulty);
   const nextEnemies = clash.enemies.map((e) => ({
@@ -974,7 +1242,7 @@ export function convertChaseToCombat(
     staggered: false,
     nextIntent: {
       kind: 'heavy_attack' as const,
-      label: 'Ataque à Queima-Roupa',
+      label: pickLang(lang, 'Ataque à Queima-Roupa', 'Point-Blank Strike', 'Frappe à Bout Portant'),
       damage: clamp(20 * scale, 12, 36),
       target: 'player' as const,
     },
@@ -984,8 +1252,13 @@ export function convertChaseToCombat(
     ...clash,
     archetype: 'combat',
     status: 'active',
-    title: `Encurralado! ${clash.title}`,
-    objective: 'Lute para abrir caminho ou quebre a postura do perseguidor.',
+    title: `${pickLang(lang, 'Encurralado!', 'Cornered!', 'Acculé !')} ${clash.title}`,
+    objective: pickLang(
+      lang,
+      'Lute para abrir caminho ou quebre a postura do perseguidor.',
+      'Fight your way out or break the pursuer’s posture.',
+      'Frayez-vous un chemin ou brisez la posture du poursuivant.',
+    ),
     playerZone: 'close',
     chaseProgress: undefined,
     pursuerThreat: undefined,
@@ -994,7 +1267,12 @@ export function convertChaseToCombat(
       ...clash.roundLog,
       makeLog(
         clash.round,
-        'Encurralado! Você virou para enfrentar o perseguidor em Combate Tático!',
+        pickLang(
+          lang,
+          'Encurralado! Você virou para enfrentar o perseguidor em Combate Tático!',
+          'Cornered! You turned to face the pursuer in Tactical Combat!',
+          'Acculé ! Vous faites volte-face en Combat Tactique !',
+        ),
         'system',
       ),
     ].slice(-24),
@@ -1021,11 +1299,12 @@ export function resolveClashRound(params: {
   actionText: string;
   clashAction?: ClashActionPayload;
   diceRoll?: DiceRollResult;
+  lang?: LanguageId;
 }): ClashRoundResolution {
-  const { campaign, actionText, clashAction, diceRoll } = params;
+  const { campaign, actionText, clashAction, diceRoll, lang = 'pt-BR' } = params;
   const next: TacticalClashState = structuredClone(params.clash);
   const round = next.round;
-  const meta = CLASH_ARCHETYPE_META[next.archetype];
+  const meta = archCopy(next.archetype, lang);
   const scale = difficultyScale(campaign.difficulty);
 
   const effectiveAttrs = getEffectiveAttributes(campaign.player);
@@ -1092,14 +1371,14 @@ export function resolveClashRound(params: {
     logs.push(
       makeLog(
         round,
-        `Reposicionou para ${meta.zones[newZone].label} (+${shieldGain} Escudo).`,
+        `${pickLang(lang, 'Reposicionou para', 'Repositioned to', 'Repositionnement vers')} ${meta.zoneLabels[newZone]} (+${shieldGain} ${pickLang(lang, 'Escudo', 'Shield', 'Bouclier')}).`,
         'hero',
       ),
     );
     if (next.archetype === 'chase') {
       const boost = clamp(18 * outcomeMult, 8, 28);
       next.chaseProgress = clamp((next.chaseProgress ?? 0) + boost, 0, 100);
-      logs.push(makeLog(round, `Atalho aberto (+${boost}% Fuga)!`, 'hero'));
+      logs.push(makeLog(round, `${pickLang(lang, 'Atalho aberto', 'Shortcut found', 'Raccourci trouvé')} (+${boost}% ${pickLang(lang, 'Fuga', 'Escape', 'Fuite')})!`, 'hero'));
     }
   } else if (kind === 'defend') {
     const shieldGain = clamp((16 + attrMod * 2) * Math.max(0.7, outcomeMult), 10, 32);
@@ -1111,7 +1390,7 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `Manteve a frieza (+${compHeal} Compostura · +${shieldGain} Escudo).`,
+          `${pickLang(lang, 'Manteve a frieza', 'Kept composure', 'Gardé son sang-froid')} (+${compHeal} ${meta.hpLabel} · +${shieldGain} ${pickLang(lang, 'Escudo', 'Shield', 'Bouclier')}).`,
           'hero',
         ),
       );
@@ -1133,7 +1412,7 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `Barricada reforçada (+${repair}${canBoost ? ' com suprimentos' : ''}) e +${shieldGain} Escudo.`,
+          `${pickLang(lang, 'Barricada reforçada', 'Barricade reinforced', 'Barricade renforcée')} (+${repair}${canBoost ? pickLang(lang, ' com suprimentos', ' with supplies', ' avec provisions') : ''}) & +${shieldGain} ${pickLang(lang, 'Escudo', 'Shield', 'Bouclier')}.`,
           'hero',
         ),
       );
@@ -1144,7 +1423,11 @@ export function resolveClashRound(params: {
         next.pursuerThreat = clamp((next.pursuerThreat ?? 0) - 12, 0, 100);
       }
       logs.push(
-        makeLog(round, `Guarda erguida (+${shieldGain} Escudo · +${heal} Vigor).`, 'hero'),
+        makeLog(
+          round,
+          `${pickLang(lang, 'Guarda erguida', 'Guard raised', 'Garde levée')} (+${shieldGain} ${pickLang(lang, 'Escudo', 'Shield', 'Bouclier')} · +${heal} ${meta.hpLabel}).`,
+          'hero',
+        ),
       );
     }
   } else if (kind === 'guild_support') {
@@ -1157,7 +1440,9 @@ export function resolveClashRound(params: {
     } else {
       orgMoraleDelta -= 5;
     }
-    const orgName = campaign.organization?.name || 'Organização';
+    const orgName =
+      campaign.organization?.name ||
+      pickLang(lang, 'Organização', 'Organization', 'Organisation');
     const tierMult = 1 + ((campaign.organization?.tier ?? 1) - 1) * 0.1;
     const burst = clamp(24 * tierMult, 18, 42);
     for (const enemy of next.enemies) {
@@ -1178,13 +1463,18 @@ export function resolveClashRound(params: {
     logs.push(
       makeLog(
         round,
-        `Apoio Tático de ${orgName} acionado! Pressão massiva em área (${burst} postura).`,
+        pickLang(
+          lang,
+          `Apoio Tático de ${orgName} acionado! Pressão massiva em área (${burst} postura).`,
+          `${orgName} Tactical Support deployed! Massive area pressure (${burst} posture).`,
+          `Soutien Tactique de ${orgName} activé ! Pression massive de zone (${burst} posture).`,
+        ),
         'combo',
       ),
     );
     deltas.push({
       kind: 'faction',
-      label: `Apoio Tático: ${orgName}`,
+      label: `${pickLang(lang, 'Apoio Tático:', 'Tactical Support:', 'Soutien Tactique :')} ${orgName}`,
       positive: true,
     });
   } else if (kind === 'terrain' && clashAction?.terrainId) {
@@ -1195,11 +1485,33 @@ export function resolveClashRound(params: {
       if (feat.effectKind === 'cover_shield') {
         const gain = clamp(20 * Math.max(0.75, outcomeMult), 12, 32);
         next.playerShield = clamp(next.playerShield + gain, 0, 50);
-        logs.push(makeLog(round, `Usou ${feat.name}: +${gain} Escudo tático!`, 'terrain'));
+        logs.push(
+          makeLog(
+            round,
+            pickLang(
+              lang,
+              `Usou ${feat.name}: +${gain} Escudo tático!`,
+              `Used ${feat.name}: +${gain} tactical Shield!`,
+              `${feat.name} utilisé : +${gain} Bouclier tactique !`,
+            ),
+            'terrain',
+          ),
+        );
       } else if (feat.effectKind === 'escape_boost' && next.archetype === 'chase') {
         const boost = clamp(28 * Math.max(0.7, outcomeMult), 14, 38);
         next.chaseProgress = clamp((next.chaseProgress ?? 0) + boost, 0, 100);
-        logs.push(makeLog(round, `Usou ${feat.name}: +${boost}% de avanço na fuga!`, 'terrain'));
+        logs.push(
+          makeLog(
+            round,
+            pickLang(
+              lang,
+              `Usou ${feat.name}: +${boost}% de avanço na fuga!`,
+              `Used ${feat.name}: +${boost}% escape progress!`,
+              `${feat.name} utilisé : +${boost} % de progression de fuite !`,
+            ),
+            'terrain',
+          ),
+        );
       } else if (feat.effectKind === 'posture_break' && target) {
         const pDmg = clamp((baseHeroPower + 14) * outcomeMult, 14, 48);
         const hDmg = clamp(baseHeroPower * 0.65 * outcomeMult, 6, 30);
@@ -1214,7 +1526,12 @@ export function resolveClashRound(params: {
           logs.push(
             makeLog(
               round,
-              `${feat.name} destruiu a ${meta.postureLabel} de ${target.name} — ${meta.staggerLabel} Intenção cancelada!`,
+              pickLang(
+                lang,
+                `${feat.name} destruiu a ${meta.postureLabel} de ${target.name} — ${meta.staggerLabel} Intenção cancelada!`,
+                `${feat.name} shattered ${target.name}’s ${meta.postureLabel} — ${meta.staggerLabel} Intent canceled!`,
+                `${feat.name} a brisé la ${meta.postureLabel} de ${target.name} — ${meta.staggerLabel} Intention annulée !`,
+              ),
               'terrain',
             ),
           );
@@ -1222,7 +1539,7 @@ export function resolveClashRound(params: {
           logs.push(
             makeLog(
               round,
-              `Usou ${feat.name} em ${target.name}: -${hDmg} ${meta.hpLabel} / -${pDmg} ${meta.postureLabel}.`,
+              `${feat.name} -> ${target.name}: -${hDmg} ${meta.hpLabel} / -${pDmg} ${meta.postureLabel}.`,
               'terrain',
             ),
           );
@@ -1236,7 +1553,16 @@ export function resolveClashRound(params: {
           if (e.posture === 0 && !e.staggered) e.staggered = true;
         }
         logs.push(
-          makeLog(round, `${feat.name} detonado! ${burst} de impacto em todos os alvos!`, 'terrain'),
+          makeLog(
+            round,
+            pickLang(
+              lang,
+              `${feat.name} detonado! ${burst} de impacto em todos os alvos!`,
+              `${feat.name} detonated! ${burst} impact across all targets!`,
+              `${feat.name} déclenché ! ${burst} d’impact sur toutes les cibles !`,
+            ),
+            'terrain',
+          ),
         );
       } else if (target) {
         // social_leverage or fallback
@@ -1245,7 +1571,11 @@ export function resolveClashRound(params: {
         target.posture = Math.max(0, target.posture - Math.round(sDmg * 0.9));
         if (target.posture === 0 && !target.staggered) target.staggered = true;
         logs.push(
-          makeLog(round, `Explorou ${feat.name} contra ${target.name}: -${sDmg} ${meta.hpLabel}!`, 'terrain'),
+          makeLog(
+            round,
+            `${feat.name} -> ${target.name}: -${sDmg} ${meta.hpLabel}!`,
+            'terrain',
+          ),
         );
       }
     }
@@ -1263,7 +1593,12 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `Prova "${clashAction?.evidenceLabel ?? 'Fato'}" expôs ${target.name} (-${eDmg} ${meta.hpLabel}) — ${meta.staggerLabel}`,
+          pickLang(
+            lang,
+            `Prova "${clashAction?.evidenceLabel ?? 'Fato'}" expôs ${target.name} (-${eDmg} ${meta.hpLabel}) — ${meta.staggerLabel}`,
+            `Evidence "${clashAction?.evidenceLabel ?? 'Fact'}" exposed ${target.name} (-${eDmg} ${meta.hpLabel}) — ${meta.staggerLabel}`,
+            `Preuve « ${clashAction?.evidenceLabel ?? 'Fait'} » a exposé ${target.name} (-${eDmg} ${meta.hpLabel}) — ${meta.staggerLabel}`,
+          ),
           'terrain',
         ),
       );
@@ -1271,7 +1606,7 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `Usou "${clashAction?.evidenceLabel ?? 'Argumento'}" em ${target.name}: -${eDmg} ${meta.hpLabel} / -${pDmg} ${meta.postureLabel}.`,
+          `"${clashAction?.evidenceLabel ?? pickLang(lang, 'Argumento', 'Argument', 'Argument')}" -> ${target.name}: -${eDmg} ${meta.hpLabel} / -${pDmg} ${meta.postureLabel}.`,
           'hero',
         ),
       );
@@ -1292,7 +1627,16 @@ export function resolveClashRound(params: {
         target.staggered = true;
       }
       logs.push(
-        makeLog(round, `⚡ ${comboLabel}! +${surge}% Fuga e perseguidor desequilibrado!`, 'combo'),
+        makeLog(
+          round,
+          pickLang(
+            lang,
+            `⚡ ${comboLabel}! +${surge}% Fuga e perseguidor desequilibrado!`,
+            `⚡ ${comboLabel}! +${surge}% Escape and pursuer off-balance!`,
+            `⚡ ${comboLabel} ! +${surge} % Fuite et poursuivant déséquilibré !`,
+          ),
+          'combo',
+        ),
       );
     } else if (target) {
       const staggerBonus = target.staggered ? 1.45 : 1.0;
@@ -1304,7 +1648,7 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `⚡ ${comboLabel} em ${target.name}! -${dmg} ${meta.hpLabel} / -${pDmg} ${meta.postureLabel}!`,
+          `⚡ ${comboLabel} -> ${target.name}! -${dmg} ${meta.hpLabel} / -${pDmg} ${meta.postureLabel}!`,
           'combo',
         ),
       );
@@ -1355,7 +1699,12 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `Manobra de fuga (+${gain}% Fuga) e pressão em ${target.name} (-${finalPostureDmg} ${meta.postureLabel}).`,
+          pickLang(
+            lang,
+            `Manobra de fuga (+${gain}% Fuga) e pressão em ${target.name} (-${finalPostureDmg} ${meta.postureLabel}).`,
+            `Escape maneuver (+${gain}% Escape) & pressure on ${target.name} (-${finalPostureDmg} ${meta.postureLabel}).`,
+            `Manœuvre de fuite (+${gain} % Fuite) & pression sur ${target.name} (-${finalPostureDmg} ${meta.postureLabel}).`,
+          ),
           'hero',
         ),
       );
@@ -1365,7 +1714,7 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `${target.name}: -${finalHpDmg} ${meta.hpLabel} e ${meta.staggerLabel} Intenção cancelada!`,
+          `${target.name}: -${finalHpDmg} ${meta.hpLabel} & ${meta.staggerLabel} ${pickLang(lang, 'Intenção cancelada!', 'Intent canceled!', 'Intention annulée !')}`,
           'hero',
         ),
       );
@@ -1373,7 +1722,7 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `${target.name}: -${finalHpDmg} ${meta.hpLabel} / -${finalPostureDmg} ${meta.postureLabel}${weaknessHit ? ' (Fraqueza!)' : ''}.`,
+          `${target.name}: -${finalHpDmg} ${meta.hpLabel} / -${finalPostureDmg} ${meta.postureLabel}${weaknessHit ? ` (${pickLang(lang, 'Fraqueza!', 'Weakness!', 'Faiblesse !')})` : ''}.`,
           'hero',
         ),
       );
@@ -1403,17 +1752,35 @@ export function resolveClashRound(params: {
         allyTarget.staggered = true;
       }
       next.synergy = clamp(next.synergy + 8, 0, 100);
-      logs.push(makeLog(round, `${ally.name} atacou ${allyTarget.name} (-${dmg} ${meta.hpLabel}).`, 'ally'));
+      logs.push(
+        makeLog(
+          round,
+          `${ally.name} ${pickLang(lang, 'atacou', 'struck', 'a frappé')} ${allyTarget.name} (-${dmg} ${meta.hpLabel}).`,
+          'ally',
+        ),
+      );
     } else if (ally.directive === 'guard') {
       const shield = clamp(10 + Math.floor(ally.level * 0.8), 8, 22);
       next.playerShield = clamp(next.playerShield + shield, 0, 55);
       ally.shield = clamp(ally.shield + 8, 0, 25);
       next.synergy = clamp(next.synergy + 10, 0, 100);
-      logs.push(makeLog(round, `${ally.name} cobriu você (+${shield} Escudo).`, 'ally'));
+      logs.push(
+        makeLog(
+          round,
+          `${ally.name} ${pickLang(lang, 'cobriu você', 'covered you', 'vous a couvert')} (+${shield} ${pickLang(lang, 'Escudo', 'Shield', 'Bouclier')}).`,
+          'ally',
+        ),
+      );
     } else if (ally.directive === 'flank') {
       if (next.archetype === 'chase') {
         next.chaseProgress = clamp((next.chaseProgress ?? 0) + 10, 0, 100);
-        logs.push(makeLog(round, `${ally.name} abriu passagem (+10% Fuga).`, 'ally'));
+        logs.push(
+          makeLog(
+            round,
+            `${ally.name} ${pickLang(lang, 'abriu passagem (+10% Fuga).', 'cleared a path (+10% Escape).', 'a ouvert un passage (+10 % Fuite).')}`,
+            'ally',
+          ),
+        );
       } else if (allyTarget) {
         const pDmg = Math.round(allyPower * 1.2);
         allyTarget.posture = Math.max(0, allyTarget.posture - pDmg);
@@ -1421,10 +1788,20 @@ export function resolveClashRound(params: {
         if (allyTarget.posture === 0 && !allyTarget.staggered && allyTarget.hp > 0) {
           allyTarget.staggered = true;
           logs.push(
-            makeLog(round, `${ally.name} flanqueou e quebrou ${allyTarget.name} — ${meta.staggerLabel}`, 'ally'),
+            makeLog(
+              round,
+              `${ally.name} ${pickLang(lang, 'flanqueou e quebrou', 'flanked and broke', 'a flanqué et brisé')} ${allyTarget.name} — ${meta.staggerLabel}`,
+              'ally',
+            ),
           );
         } else {
-          logs.push(makeLog(round, `${ally.name} flanqueou ${allyTarget.name} (-${pDmg} ${meta.postureLabel}).`, 'ally'));
+          logs.push(
+            makeLog(
+              round,
+              `${ally.name} ${pickLang(lang, 'flanqueou', 'flanked', 'a flanqué')} ${allyTarget.name} (-${pDmg} ${meta.postureLabel}).`,
+              'ally',
+            ),
+          );
         }
       }
       next.synergy = clamp(next.synergy + 12, 0, 100);
@@ -1432,10 +1809,22 @@ export function resolveClashRound(params: {
       next.synergy = clamp(next.synergy + 20, 0, 100);
       if (next.archetype === 'social') {
         next.playerComposure = clamp((next.playerComposure ?? 100) + 10, 0, 100);
-        logs.push(makeLog(round, `${ally.name} apoiou seu argumento (+10 Compostura · +20 Sinergia).`, 'ally'));
+        logs.push(
+          makeLog(
+            round,
+            `${ally.name} ${pickLang(lang, 'apoiou seu argumento (+10 Compostura · +20 Sinergia).', 'backed your point (+10 Composure · +20 Synergy).', 'a appuyé votre argument (+10 Sang-Froid · +20 Synergie).')}`,
+            'ally',
+          ),
+        );
       } else {
         playerVigorDelta += 8;
-        logs.push(makeLog(round, `${ally.name} prestou suporte (+8 Vigor · +20 Sinergia).`, 'ally'));
+        logs.push(
+          makeLog(
+            round,
+            `${ally.name} ${pickLang(lang, 'prestou suporte (+8 Vigor · +20 Sinergia).', 'provided support (+8 Vigor · +20 Synergy).', 'a apporté du soutien (+8 Vigueur · +20 Synergie).')}`,
+            'ally',
+          ),
+        );
       }
     }
   }
@@ -1455,7 +1844,11 @@ export function resolveClashRound(params: {
       enemy.staggered = false;
       enemy.posture = Math.max(10, Math.round(enemy.maxPosture * 0.65));
       logs.push(
-        makeLog(round, `${enemy.name} perdeu a rodada atordoado e tenta se recompor!`, 'enemy'),
+        makeLog(
+          round,
+          `${enemy.name} ${pickLang(lang, 'perdeu a rodada atordoado e tenta se recompor!', 'lost their turn stunned and tries to recover!', 'a perdu son tour étourdi et tente de se reprendre !')}`,
+          'enemy',
+        ),
       );
       continue;
     }
@@ -1463,7 +1856,13 @@ export function resolveClashRound(params: {
     const intent = enemy.nextIntent;
     if (intent.kind === 'defend') {
       enemy.posture = clamp(enemy.posture + Math.round(enemy.maxPosture * 0.35), 0, enemy.maxPosture);
-      logs.push(makeLog(round, `${enemy.name} reforçou a própria guarda.`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          `${enemy.name} ${pickLang(lang, 'reforçou a própria guarda.', 'reinforced their guard.', 'a renforcé sa garde.')}`,
+          'enemy',
+        ),
+      );
       continue;
     }
 
@@ -1476,12 +1875,22 @@ export function resolveClashRound(params: {
       next.playerShield = Math.max(0, next.playerShield - Math.round(rawDmg * 0.35));
       if (chip > 0) playerVigorDelta -= chip;
       logs.push(
-        makeLog(round, `${enemy.name} usou ${intent.label}: +${threatGain}% Captura${chip > 0 ? ` (-${chip} Vigor)` : ''}.`, 'enemy'),
+        makeLog(
+          round,
+          `${enemy.name} (${intent.label}): +${threatGain}% ${pickLang(lang, 'Captura', 'Capture', 'Capture')}${chip > 0 ? ` (-${chip} ${meta.hpLabel})` : ''}.`,
+          'enemy',
+        ),
       );
     } else if (next.archetype === 'siege' && intent.target === 'barricade') {
       const bDmg = Math.max(4, rawDmg - (next.playerZone === 'close' ? 4 : 0));
       next.barricadeHp = clamp((next.barricadeHp ?? 100) - bDmg, 0, next.barricadeMaxHp ?? 100);
-      logs.push(makeLog(round, `${enemy.name} atingiu a barricada (-${bDmg} Integridade)!`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          `${enemy.name} ${pickLang(lang, 'atingiu a barricada', 'struck the barricade', 'a frappé la barricade')} (-${bDmg} ${pickLang(lang, 'Integridade', 'Integrity', 'Intégrité')})!`,
+          'enemy',
+        ),
+      );
     } else if (intent.target === 'ally' && intent.targetAllyId) {
       const ally = next.allies.find((a) => a.npcId === intent.targetAllyId && !a.downed);
       if (ally) {
@@ -1492,10 +1901,20 @@ export function resolveClashRound(params: {
         if (ally.vigor === 0) {
           ally.downed = true;
           logs.push(
-            makeLog(round, `${enemy.name} atingiu ${ally.name} (-${net}) — ${ally.name} ficou incapacitado!`, 'enemy'),
+            makeLog(
+              round,
+              `${enemy.name} -> ${ally.name} (-${net}) — ${ally.name} ${pickLang(lang, 'ficou incapacitado!', 'is down!', 'est à terre !')}`,
+              'enemy',
+            ),
           );
         } else {
-          logs.push(makeLog(round, `${enemy.name} atacou ${ally.name} (-${net} Vigor).`, 'enemy'));
+          logs.push(
+            makeLog(
+              round,
+              `${enemy.name} -> ${ally.name} (-${net} ${pickLang(lang, 'Vigor', 'Vigor', 'Vigueur')}).`,
+              'enemy',
+            ),
+          );
         }
       }
     } else if (next.archetype === 'social') {
@@ -1505,7 +1924,11 @@ export function resolveClashRound(params: {
       next.playerComposure = clamp((next.playerComposure ?? 100) - net, 0, 100);
       playerTensionDelta += 6;
       logs.push(
-        makeLog(round, `${enemy.name} disparou "${intent.label}": -${net} Compostura.`, 'enemy'),
+        makeLog(
+          round,
+          `${enemy.name} (${intent.label}): -${net} ${meta.hpLabel}.`,
+          'enemy',
+        ),
       );
     } else {
       // combat / siege direct hit on player
@@ -1520,7 +1943,7 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `${enemy.name} executou ${intent.label}: ${finalHit > 0 ? `-${finalHit} Vigor` : 'totalmente bloqueado pelo Escudo!'}.`,
+          `${enemy.name} (${intent.label}): ${finalHit > 0 ? `-${finalHit} ${meta.hpLabel}` : pickLang(lang, 'totalmente bloqueado pelo Escudo!', 'completely blocked by Shield!', 'totalement bloqué par le Bouclier !')}`,
           'enemy',
         ),
       );
@@ -1550,7 +1973,12 @@ export function resolveClashRound(params: {
       logs.push(
         makeLog(
           round,
-          'ENCURRALADO! O perseguidor alcançou você — vire para lutar ou tente uma manobra desesperada!',
+          pickLang(
+            lang,
+            'ENCURRALADO! O perseguidor alcançou você — vire para lutar ou tente uma manobra desesperada!',
+            'CORNERED! Your pursuer caught up — turn and fight or try a desperate maneuver!',
+            'ACCULÉ ! Le poursuivant vous a rattrapé — faites face ou tentez une manœuvre désespérée !',
+          ),
           'system',
         ),
       );
@@ -1568,12 +1996,17 @@ export function resolveClashRound(params: {
       if ((next.waveCurrent ?? 1) < (next.waveTotal ?? 3)) {
         const nextWaveNum = (next.waveCurrent ?? 1) + 1;
         next.waveCurrent = nextWaveNum;
-        next.enemies = spawnNextSiegeWave(next, campaign);
+        next.enemies = spawnNextSiegeWave(next, campaign, lang);
         next.selectedTargetId = next.enemies[0].id;
         logs.push(
           makeLog(
             round,
-            `Onda ${nextWaveNum - 1} contida! Onda ${nextWaveNum}/${next.waveTotal} avançando sobre o perímetro!`,
+            pickLang(
+              lang,
+              `Onda ${nextWaveNum - 1} contida! Onda ${nextWaveNum}/${next.waveTotal} avançando sobre o perímetro!`,
+              `Wave ${nextWaveNum - 1} held back! Wave ${nextWaveNum}/${next.waveTotal} closing on the perimeter!`,
+              `Vague ${nextWaveNum - 1} contenue ! Vague ${nextWaveNum}/${next.waveTotal} en approche !`,
+            ),
             'system',
           ),
         );
@@ -1596,7 +2029,7 @@ export function resolveClashRound(params: {
       next.selectedTargetId = stillAlive[0].id;
     }
     for (const enemy of stillAlive) {
-      enemy.nextIntent = pickNextEnemyIntent(enemy, next, next.round, scale);
+      enemy.nextIntent = pickNextEnemyIntent(enemy, next, next.round, scale, lang);
     }
   } else {
     next.status = endedOutcome;
@@ -1610,8 +2043,8 @@ export function resolveClashRound(params: {
         kind: 'quest',
         label:
           endedOutcome === 'escaped'
-            ? `Fuga bem-sucedida: ${next.title}`
-            : `Vitória no Confronto: ${next.title}`,
+            ? `${pickLang(lang, 'Fuga bem-sucedida:', 'Successful escape:', 'Fuite réussie :')} ${next.title}`
+            : `${pickLang(lang, 'Vitória no Confronto:', 'Clash Victory:', 'Victoire dans l’Affrontement :')} ${next.title}`,
         positive: true,
       });
     } else {
@@ -1619,10 +2052,10 @@ export function resolveClashRound(params: {
         kind: 'crisis',
         label:
           next.archetype === 'social'
-            ? `Compostura quebrada em ${next.title}`
+            ? `${pickLang(lang, 'Compostura quebrada em', 'Composure broken in', 'Sang-froid brisé dans')} ${next.title}`
             : next.archetype === 'siege'
-              ? `Barricada rompida em ${next.title}`
-              : `Derrota em ${next.title}`,
+              ? `${pickLang(lang, 'Barricada rompida em', 'Barricade breached in', 'Barricade enfoncée dans')} ${next.title}`
+              : `${pickLang(lang, 'Derrota em', 'Defeat in', 'Défaite dans')} ${next.title}`,
         positive: false,
       });
     }
@@ -1701,6 +2134,7 @@ export interface ClashPlayerMove {
 export function getPlayerClashMoves(
   campaign: Campaign,
   clash: TacticalClashState,
+  lang: LanguageId = 'pt-BR',
 ): ClashPlayerMove[] {
   const theme = campaign.world.primaryTheme;
   const gear = deriveEquippedCombatProfile(campaign.player.inventory);
@@ -1710,10 +2144,15 @@ export function getPlayerClashMoves(
     return [
       {
         id: 'soc_press',
-        name: 'Argumento Cortante',
-        typeTag: 'CAR · Pressão',
-        powerHint: 'Alto impacto na Compostura',
-        description: 'Encara o adversário de frente e ataca o ponto mais fraco do discurso.',
+        name: pickLang(lang, 'Argumento Cortante', 'Cutting Argument', 'Argument Tranchant'),
+        typeTag: pickLang(lang, 'CAR · Pressão', 'CHA · Pressure', 'CHA · Pression'),
+        powerHint: pickLang(lang, 'Alto impacto na Compostura', 'Heavy Composure impact', 'Fort impact sur le Sang-Froid'),
+        description: pickLang(
+          lang,
+          'Encara o adversário de frente e ataca o ponto mais fraco do discurso.',
+          'Confront the opponent head-on and strike their argument’s weakest link.',
+          'Affrontez l’adversaire de front et attaquez le point faible de son discours.',
+        ),
         color: '#c084fc',
         vfx: 'psychic',
         maneuverKind: 'primary',
@@ -1721,10 +2160,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'soc_expose',
-        name: 'Expor Contradição',
-        typeTag: 'INT · Quebra',
-        powerHint: 'Destrói a Defesa retórica',
-        description: 'Aponta uma falha lógica para deixar o oponente exposto e sem resposta.',
+        name: pickLang(lang, 'Expor Contradição', 'Expose Contradiction', 'Exposer la Contradiction'),
+        typeTag: pickLang(lang, 'INT · Quebra', 'INT · Break', 'INT · Rupture'),
+        powerHint: pickLang(lang, 'Destrói a Defesa retórica', 'Shatters rhetorical Defense', 'Brise la Défense rhétorique'),
+        description: pickLang(
+          lang,
+          'Aponta uma falha lógica para deixar o oponente exposto e sem resposta.',
+          'Point out a logical flaw to leave your opponent exposed and speechless.',
+          'Pointez une faille logique pour laisser l’adversaire à découvert.',
+        ),
         color: '#38bdf8',
         vfx: 'heavy',
         maneuverKind: 'break_posture',
@@ -1732,10 +2176,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'soc_read',
-        name: 'Leitura Fria',
-        typeTag: 'SAB · Tática',
-        powerHint: 'Muda postura + Escudo',
-        description: 'Recua um passo, lê microexpressões e retoma o controle do ritmo.',
+        name: pickLang(lang, 'Leitura Fria', 'Cold Read', 'Lecture Froide'),
+        typeTag: pickLang(lang, 'SAB · Tática', 'WIS · Tactic', 'SAG · Tactique'),
+        powerHint: pickLang(lang, 'Muda postura + Escudo', 'Shifts stance + Shield', 'Change de posture + Bouclier'),
+        description: pickLang(
+          lang,
+          'Recua um passo, lê microexpressões e retoma o controle do ritmo.',
+          'Step back, read micro-expressions, and retake control of the pace.',
+          'Reculez d’un pas, lisez les micro-expressions et reprenez le rythme.',
+        ),
         color: '#fbbf24',
         vfx: 'shield',
         maneuverKind: 'reposition',
@@ -1743,10 +2192,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'soc_poise',
-        name: 'Frieza Absoluta',
-        typeTag: 'SAB · Defesa',
-        powerHint: '+Compostura +Escudo',
-        description: 'Respira fundo, absorve provocações e recupera Compostura.',
+        name: pickLang(lang, 'Frieza Absoluta', 'Iron Composure', 'Sang-Froid Absolu'),
+        typeTag: pickLang(lang, 'SAB · Defesa', 'WIS · Defense', 'SAG · Défense'),
+        powerHint: pickLang(lang, '+Compostura +Escudo', '+Composure +Shield', '+Sang-Froid +Bouclier'),
+        description: pickLang(
+          lang,
+          'Respira fundo, absorve provocações e recupera Compostura.',
+          'Breathe deeply, shrug off taunts, and recover Composure.',
+          'Respirez profondément, ignorez les provocations et récupérez du Sang-Froid.',
+        ),
         color: '#4ade80',
         vfx: 'heal',
         maneuverKind: 'defend',
@@ -1759,10 +2213,15 @@ export function getPlayerClashMoves(
     return [
       {
         id: 'ch_sprint',
-        name: 'Arrancada Explosiva',
-        typeTag: 'DES · Velocidade',
-        powerHint: '+Avanço de Fuga',
-        description: 'Dispara em velocidade máxima abrindo distância do perseguidor.',
+        name: pickLang(lang, 'Arrancada Explosiva', 'Explosive Sprint', 'Sprint Explosif'),
+        typeTag: pickLang(lang, 'DES · Velocidade', 'DEX · Speed', 'DEX · Vitesse'),
+        powerHint: pickLang(lang, '+Avanço de Fuga', '+Escape Progress', '+Progression de Fuite'),
+        description: pickLang(
+          lang,
+          'Dispara em velocidade máxima abrindo distância do perseguidor.',
+          'Dash at full speed to widen the gap from your pursuer.',
+          'Foncez à pleine vitesse pour distancer le poursuivant.',
+        ),
         color: '#38bdf8',
         vfx: 'shot',
         maneuverKind: 'primary',
@@ -1770,10 +2229,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'ch_block',
-        name: 'Fechar Passagem',
-        typeTag: 'FOR · Obstáculo',
-        powerHint: 'Quebra Ritmo · -Captura',
-        description: 'Derruba o que houver pelo caminho para travar quem vem atrás.',
+        name: pickLang(lang, 'Fechar Passagem', 'Block Passage', 'Bloquer le Passage'),
+        typeTag: pickLang(lang, 'FOR · Obstáculo', 'STR · Obstacle', 'FOR · Obstacle'),
+        powerHint: pickLang(lang, 'Quebra Ritmo · -Captura', 'Breaks Pace · -Capture', 'Brise le Rythme · -Capture'),
+        description: pickLang(
+          lang,
+          'Derruba o que houver pelo caminho para travar quem vem atrás.',
+          'Topple obstacles in your wake to stall whoever is chasing you.',
+          'Renversez tout sur votre passage pour bloquer vos poursuivants.',
+        ),
         color: '#fb923c',
         vfx: 'heavy',
         maneuverKind: 'break_posture',
@@ -1781,10 +2245,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'ch_shortcut',
-        name: 'Cortar Atalho',
-        typeTag: 'SAB · Rota',
-        powerHint: 'Ganha Zona + Fuga',
-        description: 'Encontra um desvio inesperado para ganhar vantagem de terreno.',
+        name: pickLang(lang, 'Cortar Atalho', 'Cut Shortcut', 'Prendre un Raccourci'),
+        typeTag: pickLang(lang, 'SAB · Rota', 'WIS · Route', 'SAG · Itinéraire'),
+        powerHint: pickLang(lang, 'Ganha Zona + Fuga', 'Gain Zone + Escape', 'Gagne Zone + Fuite'),
+        description: pickLang(
+          lang,
+          'Encontra um desvio inesperado para ganhar vantagem de terreno.',
+          'Spot an unexpected detour to seize the terrain advantage.',
+          'Trouvez un détour inattendu pour prendre l’avantage du terrain.',
+        ),
         color: '#fbbf24',
         vfx: 'shield',
         maneuverKind: 'reposition',
@@ -1792,10 +2261,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'ch_feint',
-        name: 'Finta & Fôlego',
-        typeTag: 'CON · Controle',
-        powerHint: '+Vigor +Escudo',
-        description: 'Despista a linha de visão e recupera o fôlego em movimento.',
+        name: pickLang(lang, 'Finta & Fôlego', 'Feint & Second Wind', 'Feinte & Souffle'),
+        typeTag: pickLang(lang, 'CON · Controle', 'CON · Control', 'CON · Contrôle'),
+        powerHint: pickLang(lang, '+Vigor +Escudo', '+Vigor +Shield', '+Vigueur +Bouclier'),
+        description: pickLang(
+          lang,
+          'Despista a linha de visão e recupera o fôlego em movimento.',
+          'Break line of sight and catch your breath on the move.',
+          'Brisez la ligne de vue et reprenez votre souffle en courant.',
+        ),
         color: '#4ade80',
         vfx: 'heal',
         maneuverKind: 'defend',
@@ -1808,12 +2282,26 @@ export function getPlayerClashMoves(
     return [
       {
         id: 'sg_fire',
-        name: gear.hasRangedWeapon ? 'Fogo de Supressão' : 'Varrida na Brecha',
-        typeTag: gear.hasRangedWeapon ? 'DES · Fogo' : 'FOR · Linha',
-        powerHint: 'Contém a onda atual',
+        name: gear.hasRangedWeapon
+          ? pickLang(lang, 'Fogo de Supressão', 'Suppressing Fire', 'Tir de Suppression')
+          : pickLang(lang, 'Varrida na Brecha', 'Breach Sweep', 'Balayage de Brèche'),
+        typeTag: gear.hasRangedWeapon
+          ? pickLang(lang, 'DES · Fogo', 'DEX · Fire', 'DEX · Tir')
+          : pickLang(lang, 'FOR · Linha', 'STR · Line', 'FOR · Ligne'),
+        powerHint: pickLang(lang, 'Contém a onda atual', 'Holds the current wave', 'Contient la vague actuelle'),
         description: wName
-          ? `Usa ${wName} para derrubar quem força a linha de frente.`
-          : 'Golpe firme para conter o avanço da onda.',
+          ? pickLang(
+              lang,
+              `Usa ${wName} para derrubar quem força a linha de frente.`,
+              `Use ${wName} to drop anyone pushing the front line.`,
+              `Utilisez ${wName} pour abattre ceux qui forcent le front.`,
+            )
+          : pickLang(
+              lang,
+              'Golpe firme para conter o avanço da onda.',
+              'Firm strike to hold back the advancing wave.',
+              'Frappe ferme pour contenir la vague.',
+            ),
         color: '#f87171',
         vfx: gear.hasRangedWeapon ? 'shot' : 'slash',
         maneuverKind: 'primary',
@@ -1821,10 +2309,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'sg_push',
-        name: 'Rechaçar Avanço',
-        typeTag: 'FOR · Impacto',
-        powerHint: 'Quebra avanço da onda',
-        description: 'Empurra os atacantes para longe da barricada e atordoa o líder.',
+        name: pickLang(lang, 'Rechaçar Avanço', 'Repel Advance', 'Repousser l’Assaut'),
+        typeTag: pickLang(lang, 'FOR · Impacto', 'STR · Impact', 'FOR · Impact'),
+        powerHint: pickLang(lang, 'Quebra avanço da onda', 'Breaks wave momentum', 'Brise l’élan de la vague'),
+        description: pickLang(
+          lang,
+          'Empurra os atacantes para longe da barricada e atordoa o líder.',
+          'Push attackers back from the barricade and stagger their leader.',
+          'Repoussez les assaillants loin de la barricade et étourdissez le meneur.',
+        ),
         color: '#fbbf24',
         vfx: 'heavy',
         maneuverKind: 'break_posture',
@@ -1832,10 +2325,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'sg_angle',
-        name: 'Ângulo Elevado',
-        typeTag: 'DES · Posição',
-        powerHint: 'Troca linha + Escudo',
-        description: 'Busca melhor linha de fogo com proteção lateral.',
+        name: pickLang(lang, 'Ângulo Elevado', 'High Ground Angle', 'Angle Surélevé'),
+        typeTag: pickLang(lang, 'DES · Posição', 'DEX · Position', 'DEX · Position'),
+        powerHint: pickLang(lang, 'Troca linha + Escudo', 'Shifts line + Shield', 'Change de ligne + Bouclier'),
+        description: pickLang(
+          lang,
+          'Busca melhor linha de fogo com proteção lateral.',
+          'Seek a cleaner firing lane with flank protection.',
+          'Cherchez une meilleure ligne de tir avec protection latérale.',
+        ),
         color: '#38bdf8',
         vfx: 'shield',
         maneuverKind: 'reposition',
@@ -1843,10 +2341,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'sg_fortify',
-        name: 'Reforçar Barricada',
-        typeTag: 'INT · Perímetro',
-        powerHint: 'Restaura Barricada',
-        description: 'Trava pontos fracos da defesa (usa suprimentos se disponíveis).',
+        name: pickLang(lang, 'Reforçar Barricada', 'Reinforce Barricade', 'Renforcer la Barricade'),
+        typeTag: pickLang(lang, 'INT · Perímetro', 'INT · Perimeter', 'INT · Périmètre'),
+        powerHint: pickLang(lang, 'Restaura Barricada', 'Restores Barricade', 'Restaure la Barricade'),
+        description: pickLang(
+          lang,
+          'Trava pontos fracos da defesa (usa suprimentos se disponíveis).',
+          'Shore up weak defensive points (uses supplies if available).',
+          'Sécurisez les points faibles (utilise les provisions si disponibles).',
+        ),
         color: '#4ade80',
         vfx: 'heal',
         maneuverKind: 'defend',
@@ -1860,7 +2363,13 @@ export function getPlayerClashMoves(
     const wpn = getEquippedWeaponDndProfile(campaign);
     const dmgModStr = wpn.damageBonus >= 0 ? `+${wpn.damageBonus}` : `${wpn.damageBonus}`;
     const atkStr = wpn.attackBonus >= 0 ? `+${wpn.attackBonus}` : `${wpn.attackBonus}`;
-    const masteryLabel = wpn.mastery ? DND_WEAPON_MASTERIES[wpn.mastery].label : null;
+    const masteryBase = wpn.mastery ? DND_WEAPON_MASTERIES[wpn.mastery] : null;
+    const masteryInfo =
+      wpn.mastery && masteryBase
+        ? lang === 'pt-BR'
+          ? masteryBase
+          : WEAPON_MASTERY_I18N[wpn.mastery]?.[lang] ?? masteryBase
+        : null;
     const attrTag = wpn.attribute.toUpperCase();
 
     return [
@@ -1868,8 +2377,8 @@ export function getPlayerClashMoves(
         id: 'cb_strike',
         name: wpn.name,
         typeTag: `${attrTag} ${atkStr}`,
-        powerHint: `${wpn.dice}${dmgModStr}${masteryLabel ? ` · ${masteryLabel}` : ''}`,
-        description: `Ataque vs CA (${atkStr}) causando ${wpn.dice}${dmgModStr}.${masteryLabel ? ` Maestria: ${DND_WEAPON_MASTERIES[wpn.mastery!].summary}` : ''}`,
+        powerHint: `${wpn.dice}${dmgModStr}${masteryInfo ? ` · ${masteryInfo.label}` : ''}`,
+        description: `${pickLang(lang, 'Ataque vs CA', 'Attack vs AC', 'Attaque vs CA')} (${atkStr}) ${pickLang(lang, 'causando', 'dealing', 'infligeant')} ${wpn.dice}${dmgModStr}.${masteryInfo ? ` ${pickLang(lang, 'Maestria:', 'Mastery:', 'Maîtrise :')} ${masteryInfo.summary}` : ''}`,
         color: '#f87171',
         vfx: wpn.isRanged ? 'shot' : 'slash',
         maneuverKind: 'primary',
@@ -1877,10 +2386,17 @@ export function getPlayerClashMoves(
       },
       {
         id: 'cb_break',
-        name: wpn.isRanged ? 'Tiro Disruptor' : 'Derrubar / Empurrão',
-        typeTag: 'CON · Controle',
-        powerHint: 'Derruba Caído · Quebra Canalização',
-        description: 'Força Salvaguarda de CON do inimigo para deixá-lo Caído e cancelar golpes carregados.',
+        name: wpn.isRanged
+          ? pickLang(lang, 'Tiro Disruptor', 'Disrupting Shot', 'Tir Perturbateur')
+          : pickLang(lang, 'Derrubar / Empurrão', 'Topple / Shove', 'Renverser / Bousculer'),
+        typeTag: pickLang(lang, 'CON · Controle', 'CON · Control', 'CON · Contrôle'),
+        powerHint: pickLang(lang, 'Derruba Caído · Quebra Canalização', 'Knocks Prone · Breaks Concentration', 'Met À terre · Brise Canalisation'),
+        description: pickLang(
+          lang,
+          'Força Salvaguarda de CON do inimigo para deixá-lo Caído e cancelar golpes carregados.',
+          'Forces an enemy CON Save to knock them Prone and interrupt charged strikes.',
+          'Force un JdS CON pour mettre l’ennemi À terre et annuler les attaques chargées.',
+        ),
         color: '#fbbf24',
         vfx: 'heavy',
         maneuverKind: 'break_posture',
@@ -1888,10 +2404,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'cb_flank',
-        name: 'Desengajar',
-        typeTag: 'DES · Mobilidade',
-        powerHint: 'Troca coluna sem Oportunidade',
-        description: 'Muda de coluna (RET/CEN/VAN) com segurança, evitando Ataques de Oportunidade.',
+        name: pickLang(lang, 'Desengajar', 'Disengage', 'Se Désengager'),
+        typeTag: pickLang(lang, 'DES · Mobilidade', 'DEX · Mobility', 'DEX · Mobilité'),
+        powerHint: pickLang(lang, 'Troca coluna sem Oportunidade', 'Switch lane without Opportunity Attacks', 'Change de colonne sans Opportunité'),
+        description: pickLang(
+          lang,
+          'Muda de coluna (RET/CEN/VAN) com segurança, evitando Ataques de Oportunidade.',
+          'Safely switch battle lanes without provoking Opportunity Attacks.',
+          'Changez de colonne en sécurité sans provoquer d’Attaque d’Opportunité.',
+        ),
         color: '#38bdf8',
         vfx: 'shield',
         maneuverKind: 'reposition',
@@ -1899,10 +2420,15 @@ export function getPlayerClashMoves(
       },
       {
         id: 'cb_guard',
-        name: 'Esquivar (Dodge)',
-        typeTag: 'DEF · Guarda',
-        powerHint: 'Inimigos têm Desvantagem contra você',
-        description: 'Ação Esquivar (SRD 5.2): ataques contra você sofrem Desvantagem + Vantagem em DES.',
+        name: pickLang(lang, 'Esquivar (Dodge)', 'Dodge', 'Esquive'),
+        typeTag: pickLang(lang, 'DEF · Guarda', 'DEF · Guard', 'DÉF · Garde'),
+        powerHint: pickLang(lang, 'Inimigos têm Desvantagem contra você', 'Enemies have Disadvantage against you', 'Les ennemis ont un Désavantage'),
+        description: pickLang(
+          lang,
+          'Ação Esquivar (SRD 5.2): ataques contra você sofrem Desvantagem + Vantagem em DES.',
+          'Dodge Action (SRD 5.2): attacks against you have Disadvantage + Advantage on DEX saves.',
+          'Action Esquive (SRD 5.2) : attaques subies avec Désavantage + Avantage en DEX.',
+        ),
         color: '#4ade80',
         vfx: 'shield',
         maneuverKind: 'defend',
@@ -1914,31 +2440,43 @@ export function getPlayerClashMoves(
   // Legacy MYTHOS 'combat' moves
   const primaryMoveName = gear.hasRangedWeapon
     ? theme === 'cyberpunk'
-      ? 'Rajada Cyber-Precisa'
-      : 'Disparo Certeiro'
+      ? pickLang(lang, 'Rajada Cyber-Precisa', 'Precision Cyber Burst', 'Rafale Cyber-Précise')
+      : pickLang(lang, 'Disparo Certeiro', 'Deadshot Fire', 'Tir Précis')
     : theme === 'fantasy'
       ? wName
-        ? `Corte · ${wName}`
-        : 'Golpe Cruzado'
+        ? `${pickLang(lang, 'Corte', 'Slash', 'Entaille')} · ${wName}`
+        : pickLang(lang, 'Golpe Cruzado', 'Cross Slash', 'Frappe Croisée')
       : theme === 'cyberpunk'
-        ? 'Golpe Cinético'
-        : 'Ataque Direto';
+        ? pickLang(lang, 'Golpe Cinético', 'Kinetic Strike', 'Frappe Cinétique')
+        : pickLang(lang, 'Ataque Direto', 'Direct Strike', 'Frappe Directe');
 
   const breakMoveName = gear.hasRangedWeapon
-    ? 'Tiro Disruptor'
+    ? pickLang(lang, 'Tiro Disruptor', 'Disrupting Shot', 'Tir Perturbateur')
     : theme === 'fantasy'
-      ? 'Quebra-Guarda'
-      : 'Golpe Atordoador';
+      ? pickLang(lang, 'Quebra-Guarda', 'Guard Breaker', 'Brise-Garde')
+      : pickLang(lang, 'Golpe Atordoador', 'Staggering Blow', 'Coup Étourdi');
 
   return [
     {
       id: 'cb_strike',
       name: primaryMoveName,
-      typeTag: gear.hasRangedWeapon ? 'DES · Precisão' : 'FOR · Ataque',
-      powerHint: 'Dano direto alto',
+      typeTag: gear.hasRangedWeapon
+        ? pickLang(lang, 'DES · Precisão', 'DEX · Precision', 'DEX · Précision')
+        : pickLang(lang, 'FOR · Ataque', 'STR · Attack', 'FOR · Attaque'),
+      powerHint: pickLang(lang, 'Dano direto alto', 'High direct damage', 'Dégâts directs élevés'),
       description: wName
-        ? `Desfere ataque preciso com ${wName} no alvo marcado.`
-        : 'Ataque decisivo mirando o ponto vital do alvo.',
+        ? pickLang(
+            lang,
+            `Desfere ataque preciso com ${wName} no alvo marcado.`,
+            `Deliver a focused attack with ${wName} on the marked target.`,
+            `Portez une attaque précise avec ${wName} sur la cible marquée.`,
+          )
+        : pickLang(
+            lang,
+            'Ataque decisivo mirando o ponto vital do alvo.',
+            'Decisive strike aimed at the target’s weak point.',
+            'Frappe décisive visant le point vital de la cible.',
+          ),
       color: '#f87171',
       vfx: gear.hasRangedWeapon ? 'shot' : 'slash',
       maneuverKind: 'primary',
@@ -1947,9 +2485,14 @@ export function getPlayerClashMoves(
     {
       id: 'cb_break',
       name: breakMoveName,
-      typeTag: 'DES · Postura',
-      powerHint: 'Quebra guarda · Cancela golpe',
-      description: 'Mira a estabilidade do inimigo para atordoar e cancelar a intenção dele.',
+      typeTag: pickLang(lang, 'DES · Postura', 'DEX · Posture', 'DEX · Posture'),
+      powerHint: pickLang(lang, 'Quebra guarda · Cancela golpe', 'Breaks guard · Cancels hit', 'Brise garde · Annule coup'),
+      description: pickLang(
+        lang,
+        'Mira a estabilidade do inimigo para atordoar e cancelar a intenção dele.',
+        'Target enemy balance to stagger them and cancel their intent.',
+        'Visez l’équilibre ennemi pour l’étourdir et annuler son intention.',
+      ),
       color: '#fbbf24',
       vfx: 'heavy',
       maneuverKind: 'break_posture',
@@ -1957,10 +2500,15 @@ export function getPlayerClashMoves(
     },
     {
       id: 'cb_flank',
-      name: 'Passo Sombrio',
-      typeTag: 'DES · Mobilidade',
-      powerHint: 'Muda zona + Escudo',
-      description: 'Esquiva lateral para posição vantajosa ganhando escudo tático.',
+      name: pickLang(lang, 'Passo Sombrio', 'Shadow Step', 'Pas de l’Ombre'),
+      typeTag: pickLang(lang, 'DES · Mobilidade', 'DEX · Mobility', 'DEX · Mobilité'),
+      powerHint: pickLang(lang, 'Muda zona + Escudo', 'Switch zone + Shield', 'Change de zone + Bouclier'),
+      description: pickLang(
+        lang,
+        'Esquiva lateral para posição vantajosa ganhando escudo tático.',
+        'Sidestep to an advantageous position while gaining tactical shield.',
+        'Esquivez latéralement vers une position avantageuse avec bouclier tactique.',
+      ),
       color: '#38bdf8',
       vfx: 'shield',
       maneuverKind: 'reposition',
@@ -1968,10 +2516,15 @@ export function getPlayerClashMoves(
     },
     {
       id: 'cb_guard',
-      name: 'Postura Férrea',
-      typeTag: 'CON · Guarda',
-      powerHint: '+Escudo +Vigor',
-      description: 'Firma a defesa, absorve o próximo impacto e recupera o fôlego.',
+      name: pickLang(lang, 'Postura Férrea', 'Iron Stance', 'Posture de Fer'),
+      typeTag: pickLang(lang, 'CON · Guarda', 'CON · Guard', 'CON · Garde'),
+      powerHint: pickLang(lang, '+Escudo +Vigor', '+Shield +Vigor', '+Bouclier +Vigueur'),
+      description: pickLang(
+        lang,
+        'Firma a defesa, absorve o próximo impacto e recupera o fôlego.',
+        'Brace your defense, soak the next hit, and catch your breath.',
+        'Affermissez votre défense, absorbez l’impact et reprenez votre souffle.',
+      ),
       color: '#4ade80',
       vfx: 'heal',
       maneuverKind: 'defend',
@@ -2004,6 +2557,7 @@ export function extractClashChoreographyBeats(
   resolution: ClashRoundResolution,
   actionVfx: ClashVfxKind,
   diceRoll?: DiceRollResult,
+  lang: LanguageId = 'pt-BR',
 ): ClashChoreographyBeat[] {
   const after = resolution.nextClash;
   const beats: ClashChoreographyBeat[] = [];
@@ -2027,40 +2581,44 @@ export function extractClashChoreographyBeats(
         : 0;
     const broke =
       Boolean(primaryTarget?.staggered && !prevTarget?.staggered) ||
-      heroLogs.some((l) => /QUEBRAD|EXPOST|DESEQUILIBR|CONTID/i.test(l.summary));
+      heroLogs.some((l) => /QUEBRAD|EXPOST|DESEQUILIBR|CONTID|BROKEN|EXPOSED|STAGGERED|OFF-BALANCE|BRISÉ|EXPOSÉ|DÉSÉQUILIBRÉ/i.test(l.summary));
     const isHealOrShield = actionVfx === 'heal' || actionVfx === 'shield';
     const isHeroMiss =
       hpLost === 0 &&
       !broke &&
-      heroLogs.some((l) => /errou/i.test(l.summary)) &&
+      heroLogs.some((l) => /errou|missed|raté/i.test(l.summary)) &&
       !isHealOrShield;
-    const isShieldReaction = heroLogs.some((l) => /REAÇÃO:.*Escudo/i.test(l.summary));
+    const isShieldReaction = heroLogs.some((l) => /REAÇÃO:.*Escudo|REACTION:.*Shield|RÉACTION\s*:.*Bouclier/i.test(l.summary));
 
     let floatingText: string | undefined;
     let floatingColor = '#f87171';
+    const hpShort = pickLang(lang, 'PV', 'HP', 'PV');
     if (isShieldReaction) {
-      floatingText = '🛡️ ESCUDO +5 CA!';
+      floatingText = pickLang(lang, '🛡️ ESCUDO +5 CA!', '🛡️ SHIELD +5 AC!', '🛡️ BOUCLIER +5 CA !');
       floatingColor = '#38bdf8';
     } else if (broke) {
-      floatingText = hpLost > 0 ? `QUEBRADO! −${hpLost}` : 'QUEBRADO!';
+      const brk = pickLang(lang, 'QUEBRADO!', 'BROKEN!', 'BRISÉ !');
+      floatingText = hpLost > 0 ? `${brk} −${hpLost}` : brk;
       floatingColor = '#fbbf24';
     } else if (hpLost > 0) {
-      floatingText = isCrit ? `CRÍTICO! −${hpLost}` : `−${hpLost} PV`;
+      floatingText = isCrit
+        ? `${pickLang(lang, 'CRÍTICO!', 'CRIT!', 'CRITIQUE !')} −${hpLost}`
+        : `−${hpLost} ${hpShort}`;
       floatingColor = isCrit ? '#fbbf24' : '#f87171';
     } else if (isHeroMiss) {
-      floatingText = 'ERROU!';
+      floatingText = pickLang(lang, 'ERROU!', 'MISSED!', 'RATÉ !');
       floatingColor = '#94a3b8';
     } else if (resolution.playerVigorDelta > 0 && isHealOrShield) {
-      floatingText = `+${resolution.playerVigorDelta} PV`;
+      floatingText = `+${resolution.playerVigorDelta} ${hpShort}`;
       floatingColor = '#4ade80';
     } else if (after.playerShield > before.playerShield) {
-      floatingText = `ESCUDO +${after.playerShield - before.playerShield}`;
+      floatingText = `${pickLang(lang, 'ESCUDO', 'SHIELD', 'BOUCLIER')} +${after.playerShield - before.playerShield}`;
       floatingColor = '#38bdf8';
     } else if (
       after.archetype === 'chase' &&
       (after.chaseProgress ?? 0) > (before.chaseProgress ?? 0)
     ) {
-      floatingText = `+${(after.chaseProgress ?? 0) - (before.chaseProgress ?? 0)}% FUGA`;
+      floatingText = `+${(after.chaseProgress ?? 0) - (before.chaseProgress ?? 0)}% ${pickLang(lang, 'FUGA', 'ESCAPE', 'FUITE')}`;
       floatingColor = '#38bdf8';
     }
 
@@ -2090,7 +2648,7 @@ export function extractClashChoreographyBeats(
       targetSide: 'enemy',
       targetId: primaryTarget?.id,
       vfx: 'slash',
-      floatingText: 'APOIO!',
+      floatingText: pickLang(lang, 'APOIO!', 'ASSIST!', 'SOUTIEN !'),
       floatingColor: '#38bdf8',
       caption: allyLogs.map((l) => l.summary).join(' · '),
     });
@@ -2114,21 +2672,22 @@ export function extractClashChoreographyBeats(
 
     let eFloat: string | undefined;
     let eColor = '#f87171';
+    const hpShort = pickLang(lang, 'PV', 'HP', 'PV');
     if (playerTookDmg) {
-      eFloat = `${resolution.playerVigorDelta} PV`;
+      eFloat = `${resolution.playerVigorDelta} ${hpShort}`;
     } else if (compLost > 0) {
-      eFloat = `−${compLost} COMP`;
+      eFloat = `−${compLost} ${pickLang(lang, 'COMP', 'COMP', 'SF')}`;
       eColor = '#c084fc';
     } else if (barLost > 0) {
       eFloat = `−${barLost} BARR`;
       eColor = '#fb923c';
-    } else if (enemyLogs.some((l) => /ERROU/i.test(l.summary))) {
-      eFloat = 'ERROU! vs CA';
+    } else if (enemyLogs.some((l) => /ERROU|MISSED|RATÉ/i.test(l.summary))) {
+      eFloat = pickLang(lang, 'ERROU! vs CA', 'MISSED! vs AC', 'RATÉ ! vs CA');
       eColor = '#38bdf8';
-    } else if (enemyLogs.some((l) => /bloqueado|atordoado|incapacitado/i.test(l.summary))) {
-      eFloat = enemyLogs.some((l) => /atordoado|incapacitado/i.test(l.summary))
-        ? 'INCAPACITADO!'
-        : 'BLOQUEADO!';
+    } else if (enemyLogs.some((l) => /bloqueado|atordoado|incapacitado|blocked|stunned|down|bloqué|étourdi/i.test(l.summary))) {
+      eFloat = enemyLogs.some((l) => /atordoado|incapacitado|stunned|down|étourdi/i.test(l.summary))
+        ? pickLang(lang, 'INCAPACITADO!', 'STUNNED!', 'ÉTOURDI !')
+        : pickLang(lang, 'BLOQUEADO!', 'BLOCKED!', 'BLOQUÉ !');
       eColor = '#38bdf8';
     }
 

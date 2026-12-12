@@ -1,4 +1,5 @@
-import { DND_CONDITIONS, DND_SKILLS } from '../data/dnd52Catalog';
+import { DND_CONDITIONS, DND_SKILLS } from '../data/dnd52Catalog.js';
+import { pickLang } from '../i18n/pure.js';
 import {
   computeArmorClass,
   computeSavingThrowModifier,
@@ -6,12 +7,36 @@ import {
   getDifficultyBalance,
   getEffectiveProficiencyBonus,
   getThemedSkillLabel,
-} from './dnd52Rules';
+} from './dnd52Rules.js';
 import {
   defaultNpcAttributes,
   getAttributeModifier,
   getWeatherRollModifier,
-} from './rpgSystem';
+} from './rpgSystem.js';
+
+const DND_CONDITION_I18N: Record<string, { en: string; fr: string }> = {
+  blinded: { en: 'Blinded', fr: 'Aveuglé' },
+  charmed: { en: 'Charmed', fr: 'Charmé' },
+  deafened: { en: 'Deafened', fr: 'Assourdi' },
+  exhaustion: { en: 'Exhaustion', fr: 'Épuisement' },
+  frightened: { en: 'Frightened', fr: 'Effrayé' },
+  grappled: { en: 'Grappled', fr: 'Agrippé' },
+  incapacitated: { en: 'Incapacitated', fr: 'Incapacité' },
+  invisible: { en: 'Invisible', fr: 'Invisible' },
+  paralyzed: { en: 'Paralyzed', fr: 'Paralysé' },
+  petrified: { en: 'Petrified', fr: 'Pétrifié' },
+  poisoned: { en: 'Poisoned', fr: 'Empoisonné' },
+  prone: { en: 'Prone', fr: 'À terre' },
+  restrained: { en: 'Restrained', fr: 'Entravé' },
+  stunned: { en: 'Stunned', fr: 'Étourdi' },
+  unconscious: { en: 'Unconscious', fr: 'Inconscient' },
+};
+
+function getCondLabel(id: string, lang: LanguageId): string {
+  const base = DND_CONDITIONS[id as keyof typeof DND_CONDITIONS]?.label ?? id;
+  if (lang === 'pt-BR') return base;
+  return DND_CONDITION_I18N[id]?.[lang] ?? base;
+}
 import type {
   ActionIntent,
   ActionRisk,
@@ -125,6 +150,7 @@ export function evaluateOpposedContest(
   opponent: NpcRecord,
   attribute: AttributeId,
   actionText: string,
+  lang: LanguageId = 'pt-BR',
 ): OpposedContestResult {
   const unarmed = isUnarmedContest(actionText);
   const playerScore = unarmed
@@ -173,7 +199,9 @@ export function evaluateOpposedContest(
       );
     if (oppIsAthletic) {
       physicalDominance += 2;
-      reasonParts.push('porte atlético');
+      reasonParts.push(
+        pickLang(lang, 'porte atlético', 'athletic build', 'carrure athlétique'),
+      );
     }
 
     const playerPhysique = `${player.physique ?? ''} ${player.appearance ?? ''} ${player.occupation ?? ''}`.toLowerCase();
@@ -192,7 +220,9 @@ export function evaluateOpposedContest(
   const disadvantage = totalEdge >= 3;
 
   const detailText =
-    reasonParts.length > 0 ? reasonParts.join(', ') : `atributo ${oppScore}`;
+    reasonParts.length > 0
+      ? reasonParts.join(', ')
+      : `${pickLang(lang, 'atributo', 'attribute', 'attribut')} ${oppScore}`;
 
   return {
     opponent,
@@ -723,8 +753,10 @@ export function resolveDndSavingThrow(
     rerolledWithInspiration?: boolean;
     difficulty?: DifficultyId;
     partyNpcs?: NpcRecord[];
+    lang?: LanguageId;
   },
 ): DiceRollResult {
+  const lang = opts?.lang ?? 'pt-BR';
   const dnd = player.dnd;
   const conditions = dnd?.conditions ?? [];
   const autoFail =
@@ -768,7 +800,10 @@ export function resolveDndSavingThrow(
     advantageSource: finalMode === 'advantage' ? opts?.advantageSource : undefined,
     disadvantageSource:
       finalMode === 'disadvantage'
-        ? opts?.disadvantageSource ?? (ability === 'dex' && conditions.includes('restrained') ? 'Imobilizado' : undefined)
+        ? opts?.disadvantageSource ??
+          (ability === 'dex' && conditions.includes('restrained')
+            ? getCondLabel('restrained', lang)
+            : undefined)
         : undefined,
     opposedLabel: reason,
     rerolledWithInspiration: opts?.rerolledWithInspiration,
@@ -776,7 +811,9 @@ export function resolveDndSavingThrow(
     proficiencyBonus: isProf ? pb : 0,
     exhaustionPenalty: exhaustionPenalty > 0 ? exhaustionPenalty : undefined,
     bonus: mod,
-    bonusSource: isProf ? `Salvaguarda (+${pb} PB)` : 'Salvaguarda',
+    bonusSource: isProf
+      ? `${pickLang(lang, 'Salvaguarda', 'Saving Throw', 'Jet de Sauvegarde')} (+${pb} PB)`
+      : pickLang(lang, 'Salvaguarda', 'Saving Throw', 'Jet de Sauvegarde'),
     attribute: ability,
     attributeMod: attrMod,
     total,
@@ -787,6 +824,7 @@ export function resolveDndSavingThrow(
 
 export function resolveDndDeathSave(
   rerolledWithInspiration = false,
+  lang: LanguageId = 'pt-BR',
 ): DiceRollResult {
   // SRD 5.2 Death Saving Throw: flat 1d20 vs DC 10 (exempt from Exhaustion).
   // Nat 20 = regain 1 HP immediately; Nat 1 = 2 failures; >= 10 = 1 success.
@@ -803,11 +841,16 @@ export function resolveDndDeathSave(
   return {
     roll,
     rollMode: 'normal',
-    opposedLabel: 'Teste Contra a Morte (0 PV)',
+    opposedLabel: pickLang(
+      lang,
+      'Teste Contra a Morte (0 PV)',
+      'Death Saving Throw (0 HP)',
+      'Jet Contre la Mort (0 PV)',
+    ),
     rerolledWithInspiration,
     testKind: 'death_save',
     bonus: 0,
-    bonusSource: 'd20 Puro',
+    bonusSource: pickLang(lang, 'd20 Puro', 'Flat d20', 'd20 Pur'),
     total: roll,
     dc: 10,
     outcome,
@@ -841,11 +884,13 @@ export function resolveFateCheck(
     targetAc?: number;
     worldTheme?: WorldThemeId;
     useClassicDndNames?: boolean;
+    lang?: LanguageId;
   },
 ): DiceRollResult | undefined {
   if (requiresRoll === false) {
     return undefined;
   }
+  const lang: LanguageId = rpgContext?.lang ?? 'pt-BR';
 
   if (requiresRoll === undefined) {
     if (risk === 'safe') {
@@ -867,7 +912,7 @@ export function resolveFateCheck(
     const theme = rpgContext.worldTheme ?? 'fantasy';
 
     if (testKind === 'death_save') {
-      return resolveDndDeathSave(Boolean(rpgContext.rerolledWithInspiration));
+      return resolveDndDeathSave(Boolean(rpgContext.rerolledWithInspiration), lang);
     }
 
     if (testKind === 'saving_throw') {
@@ -881,13 +926,15 @@ export function resolveFateCheck(
         player,
         saveAttr,
         saveDc,
-        rpgContext.opposedLabel ?? 'Salvaguarda',
+        rpgContext.opposedLabel ??
+          pickLang(lang, 'Salvaguarda', 'Saving Throw', 'Jet de Sauvegarde'),
         {
           rollMode: rpgContext.rollMode,
           advantageSource: rpgContext.advantageSource,
           disadvantageSource: rpgContext.disadvantageSource,
           rerolledWithInspiration: rpgContext.rerolledWithInspiration,
           difficulty,
+          lang,
         },
       );
     }
@@ -914,30 +961,44 @@ export function resolveFateCheck(
     if (testKind === 'ability_check') {
       if (skillId === 'stealth' && acBreakdown.stealthDisadvantage) {
         hasDisadv = true;
-        disadvReasons.push('Armadura Pesada');
+        disadvReasons.push(pickLang(lang, 'Armadura Pesada', 'Heavy Armor', 'Armure Lourde'));
       }
       if ((attribute === 'str' || attribute === 'dex') && acBreakdown.nonProficientArmor) {
         hasDisadv = true;
-        disadvReasons.push('Armadura s/ Proficiência');
+        disadvReasons.push(
+          pickLang(
+            lang,
+            'Armadura s/ Proficiência',
+            'Non-Proficient Armor',
+            'Armure sans Maîtrise',
+          ),
+        );
       }
       if (conds.some((c) => DND_CONDITIONS[c]?.abilityCheckDisadvantage)) {
         hasDisadv = true;
         const cId = conds.find((c) => DND_CONDITIONS[c]?.abilityCheckDisadvantage)!;
-        disadvReasons.push(DND_CONDITIONS[cId].label);
+        disadvReasons.push(getCondLabel(cId, lang));
       }
     } else if (testKind === 'attack_roll') {
       if (conds.includes('invisible')) {
         hasAdv = true;
-        advReasons.push('Invisível');
+        advReasons.push(getCondLabel('invisible', lang));
       }
       if (conds.some((c) => DND_CONDITIONS[c]?.attackDisadvantage)) {
         hasDisadv = true;
         const cId = conds.find((c) => DND_CONDITIONS[c]?.attackDisadvantage)!;
-        disadvReasons.push(DND_CONDITIONS[cId].label);
+        disadvReasons.push(getCondLabel(cId, lang));
       }
       if ((attribute === 'str' || attribute === 'dex') && acBreakdown.nonProficientArmor) {
         hasDisadv = true;
-        disadvReasons.push('Armadura s/ Proficiência');
+        disadvReasons.push(
+          pickLang(
+            lang,
+            'Armadura s/ Proficiência',
+            'Non-Proficient Armor',
+            'Armure sans Maîtrise',
+          ),
+        );
       }
     }
 
@@ -974,7 +1035,7 @@ export function resolveFateCheck(
     if (testKind === 'attack_roll') {
       profApplied = pb;
       bonus = attrMod + pb - exhaustionPenalty;
-      bonusSource = `Prof. +${pb}`;
+      bonusSource = `${pickLang(lang, 'Prof.', 'Prof.', 'Maîtr.')} +${pb}`;
     } else {
       bonus = computeSkillModifier(player, skillId, difficulty);
       const isExp = dnd.skillExpertise.includes(skillId);
@@ -984,9 +1045,11 @@ export function resolveFateCheck(
         skillId,
         theme,
         Boolean(rpgContext.useClassicDndNames),
+        false,
+        lang,
       );
       bonusSource = isExp
-        ? `${skillName} (Esp. +${pb * 2})`
+        ? `${skillName} (${pickLang(lang, 'Esp.', 'Exp.', 'Exp.')} +${pb * 2})`
         : isProf
           ? `${skillName} (+${pb})`
           : skillName;
@@ -1081,6 +1144,7 @@ export function resolveFateCheck(
     rpgContext?.weatherType,
     attribute,
     intent,
+    lang,
   );
   const bonus = attributeMod + skillLevelBonus + weatherMod.mod;
   const bonusSourceParts = [

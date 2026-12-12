@@ -525,6 +525,7 @@ export interface NpcRecord {
   attackBonus?: number;
   damageDice?: string;
   attributes?: CharacterAttributes;
+  dnd?: Dnd5ePlayerSheet;
   equippedItems?: InventoryItem[];
   skills?: string[];
   traits?: string[];

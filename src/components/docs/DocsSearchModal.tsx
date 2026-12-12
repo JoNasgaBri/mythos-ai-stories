@@ -1,6 +1,8 @@
 import { ArrowRight, BookOpen, CornerDownLeft, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DOC_ARTICLES, searchDocsCatalog } from '../../data/docsCatalog';
+import { getDocArticles, searchDocsCatalog } from '../../data/docsCatalog';
+import { useI18n } from '../../i18n';
+import { pickLang } from '../../i18n/pure';
 
 interface DocsSearchModalProps {
   open: boolean;
@@ -22,13 +24,25 @@ export function DocsSearchModal({
   onClose,
   onSelectArticle,
 }: DocsSearchModalProps) {
+  const { language } = useI18n();
+  const tr = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const hits = useMemo(() => searchDocsCatalog(query), [query]);
+  const suggestedQueries = useMemo(
+    () =>
+      language === 'en'
+        ? ['d20', 'Direct', 'GPS Atlas', 'Guild', 'Inspiration', 'Android iOS']
+        : language === 'fr'
+          ? ['d20', 'Diriger', 'Atlas GPS', 'Guilde', 'Inspiration', 'Android iOS']
+          : SUGGESTED_QUERIES,
+    [language],
+  );
 
-  const fallbackArticles = useMemo(() => DOC_ARTICLES.slice(0, 6), []);
+  const hits = useMemo(() => searchDocsCatalog(query, language), [query, language]);
+
+  const fallbackArticles = useMemo(() => getDocArticles(language).slice(0, 6), [language]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,7 +96,7 @@ export function DocsSearchModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Buscar na documentação"
+      aria-label={tr('Buscar na documentação', 'Search documentation', 'Rechercher dans la documentation')}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -96,7 +110,11 @@ export function DocsSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Pesquisar mecânicas, dados d20, Atlas, Guilda, prompts..."
+            placeholder={tr(
+              'Pesquisar mecânicas, dados d20, Atlas, Guilda, prompts...',
+              'Search mechanics, d20 rolls, Atlas, Guild, prompts...',
+              'Rechercher mécaniques, dés d20, Atlas, Guilde, prompts...',
+            )}
             className="w-full bg-transparent text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none sm:text-sm"
           />
           {query ? (
@@ -121,9 +139,9 @@ export function DocsSearchModal({
         {!query.trim() ? (
           <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)]/45 px-4 py-2.5">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Populares:
+              {tr('Populares:', 'Popular:', 'Populaires :')}
             </span>
-            {SUGGESTED_QUERIES.map((sq) => (
+            {suggestedQueries.map((sq) => (
               <button
                 key={sq}
                 type="button"
@@ -141,11 +159,13 @@ export function DocsSearchModal({
           {query.trim() ? (
             hits.length === 0 ? (
               <div className="px-4 py-10 text-center text-xs text-[var(--text-muted)]">
-                Nenhum guia encontrado para “{query}”. Tente termos como{' '}
+                {tr('Nenhum guia encontrado para', 'No guides found for', 'Aucun guide trouvé pour')} “{query}”.{' '}
+                {tr('Tente termos como', 'Try terms like', 'Essayez des termes comme')}{' '}
                 <strong className="text-[var(--text-secondary)]">d20</strong>,{' '}
                 <strong className="text-[var(--text-secondary)]">Atlas</strong>,{' '}
-                <strong className="text-[var(--text-secondary)]">Guilda</strong> ou{' '}
-                <strong className="text-[var(--text-secondary)]">Dirigir</strong>.
+                <strong className="text-[var(--text-secondary)]">{tr('Guilda', 'Guild', 'Guilde')}</strong>{' '}
+                {tr('ou', 'or', 'ou')}{' '}
+                <strong className="text-[var(--text-secondary)]">{tr('Dirigir', 'Direct', 'Diriger')}</strong>.
               </div>
             ) : (
               <div className="space-y-1">
@@ -186,7 +206,7 @@ export function DocsSearchModal({
           ) : (
             <div className="space-y-1">
               <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Guias Essenciais
+                {tr('Guias Essenciais', 'Essential Guides', 'Guides Essentiels')}
               </div>
               {fallbackArticles.map((art, i) => {
                 const selected = i === activeIndex;
@@ -227,9 +247,9 @@ export function DocsSearchModal({
         {/* Footer keyboard hints */}
         <div className="hidden items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 px-4 py-2 text-[10px] text-[var(--text-muted)] sm:flex">
           <div className="flex items-center gap-3">
-            <span>↑↓ navegar</span>
-            <span>↵ abrir artigo</span>
-            <span>ESC fechar</span>
+            <span>↑↓ {tr('navegar', 'navigate', 'naviguer')}</span>
+            <span>↵ {tr('abrir artigo', 'open guide', 'ouvrir le guide')}</span>
+            <span>ESC {tr('fechar', 'close', 'fermer')}</span>
           </div>
           <span>MYTHOS Docs Search</span>
         </div>

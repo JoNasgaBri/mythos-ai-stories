@@ -4,6 +4,7 @@ import type {
   ClashAllyState,
   ClashArchetype,
   ClashEnemy,
+  LanguageId,
   WorldThemeId,
 } from '../types/game';
 
@@ -54,6 +55,77 @@ export const HERO_SPRITE_OPTIONS: HeroSpriteMeta[] = [
   { id: 'detective', label: 'Investigador', shortLabel: 'Noir', roleTag: 'Revólver & Lanterna' },
   { id: 'survivor', label: 'Sobrevivente', shortLabel: 'Tático', roleTag: 'Fuzil & Blindagem' },
 ];
+
+const HERO_SPRITE_TRANSLATIONS: Record<
+  HeroSpriteId,
+  {
+    en: { label: string; shortLabel: string; roleTag: string };
+    fr: { label: string; shortLabel: string; roleTag: string };
+  }
+> = {
+  knight: {
+    en: { label: 'Knight', shortLabel: 'Knight', roleTag: 'Fighter · Sword & Shield' },
+    fr: { label: 'Chevalier', shortLabel: 'Chev.', roleTag: 'Guerrier · Épée & Bouclier' },
+  },
+  barbarian: {
+    en: { label: 'Barbarian', shortLabel: 'Barb.', roleTag: 'Greataxe' },
+    fr: { label: 'Barbare', shortLabel: 'Barb.', roleTag: 'Grande Hache' },
+  },
+  paladin: {
+    en: { label: 'Paladin', shortLabel: 'Palad.', roleTag: 'Oath & Sun Shield' },
+    fr: { label: 'Paladin', shortLabel: 'Palad.', roleTag: 'Serment & Bouclier Solaire' },
+  },
+  rogue: {
+    en: { label: 'Rogue', shortLabel: 'Rogue', roleTag: 'Twin Blades' },
+    fr: { label: 'Roublard', shortLabel: 'Roub.', roleTag: 'Lames Jumelles' },
+  },
+  mage: {
+    en: { label: 'Arcanist', shortLabel: 'Mage', roleTag: 'Wizard · Runic Staff' },
+    fr: { label: 'Arcaniste', shortLabel: 'Mage', roleTag: 'Magicien · Bâton Runique' },
+  },
+  cleric: {
+    en: { label: 'Cleric', shortLabel: 'Cleric', roleTag: 'Mace & Sacred Light' },
+    fr: { label: 'Clerc', shortLabel: 'Clerc', roleTag: 'Masse & Lumière Sacrée' },
+  },
+  ranger: {
+    en: { label: 'Ranger', shortLabel: 'Ranger', roleTag: 'Longbow' },
+    fr: { label: 'Rôdeur', shortLabel: 'Rôd.', roleTag: 'Arc Long' },
+  },
+  bard: {
+    en: { label: 'Bard', shortLabel: 'Bard', roleTag: 'Rapier & Lute' },
+    fr: { label: 'Barde', shortLabel: 'Barde', roleTag: 'Rapière & Luth' },
+  },
+  cyber_ronin: {
+    en: { label: 'Cyber-Ronin', shortLabel: 'Ronin', roleTag: 'Plasma Katana' },
+    fr: { label: 'Cyber-Ronin', shortLabel: 'Ronin', roleTag: 'Katana Plasma' },
+  },
+  netrunner: {
+    en: { label: 'Netrunner', shortLabel: 'Netrun', roleTag: 'Pulse Rifle' },
+    fr: { label: 'Netrunner', shortLabel: 'Netrun', roleTag: 'Fusil à Impulsion' },
+  },
+  detective: {
+    en: { label: 'Investigator', shortLabel: 'Noir', roleTag: 'Revolver & Lantern' },
+    fr: { label: 'Enquêteur', shortLabel: 'Noir', roleTag: 'Revolver & Lanterne' },
+  },
+  survivor: {
+    en: { label: 'Survivor', shortLabel: 'Tactic', roleTag: 'Rifle & Armor' },
+    fr: { label: 'Survivant', shortLabel: 'Tact.', roleTag: 'Fusil & Blindage' },
+  },
+};
+
+export function getLocalizedHeroSpriteOption(
+  opt: HeroSpriteMeta,
+  lang: LanguageId,
+): { label: string; shortLabel: string; roleTag: string } {
+  if (lang === 'pt-BR') {
+    return { label: opt.label, shortLabel: opt.shortLabel, roleTag: opt.roleTag };
+  }
+  return HERO_SPRITE_TRANSLATIONS[opt.id]?.[lang] ?? {
+    label: opt.label,
+    shortLabel: opt.shortLabel,
+    roleTag: opt.roleTag,
+  };
+}
 
 type PaletteMap = Record<string, string>;
 

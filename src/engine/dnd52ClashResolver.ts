@@ -3,7 +3,8 @@ import {
   DND_CONDITIONS,
   DND_SPELLS,
   DMG_2024_XP_BUDGET,
-} from '../data/dnd52Catalog';
+} from '../data/dnd52Catalog.js';
+import { pickLang } from '../i18n/pure.js';
 import type {
   AttributeId,
   BaseSupplies,
@@ -21,11 +22,12 @@ import type {
   DndDamageType,
   Dnd5ePlayerSheet,
   InventoryItem,
+  LanguageId,
   StateDelta,
   TacticalClashState,
   WeaponMasteryId,
 } from '../types/game';
-import { resolveDndDeathSave, resolveDndSavingThrow } from './diceEngine';
+import { resolveDndDeathSave, resolveDndSavingThrow } from './diceEngine.js';
 import {
   applyDndDamageWithTempHp,
   applyDndTempHpGain,
@@ -41,12 +43,41 @@ import {
   getThemedSpellLabel,
   rollDiceFormula,
   scaleCantripDice,
-} from './dnd52Rules';
+} from './dnd52Rules.js';
 import {
   getAttributeModifier,
   getEffectiveAttributes,
-} from './rpgSystem';
-import { computePartyBondBonuses } from './bondSystem';
+} from './rpgSystem.js';
+import { computePartyBondBonuses } from './bondSystem.js';
+
+const DND52_COND_I18N: Record<string, { en: string; fr: string }> = {
+  blinded: { en: 'Blinded', fr: 'Aveuglé' },
+  charmed: { en: 'Charmed', fr: 'Charmé' },
+  deafened: { en: 'Deafened', fr: 'Assourdi' },
+  exhaustion: { en: 'Exhaustion', fr: 'Épuisement' },
+  frightened: { en: 'Frightened', fr: 'Effrayé' },
+  grappled: { en: 'Grappled', fr: 'Agrippé' },
+  incapacitated: { en: 'Incapacitated', fr: 'Incapacité' },
+  invisible: { en: 'Invisible', fr: 'Invisible' },
+  paralyzed: { en: 'Paralyzed', fr: 'Paralysé' },
+  petrified: { en: 'Petrified', fr: 'Pétrifié' },
+  prone: { en: 'Prone', fr: 'À terre' },
+  restrained: { en: 'Restrained', fr: 'Entravé' },
+  stunned: { en: 'Stunned', fr: 'Étourdi' },
+  unconscious: { en: 'Unconscious', fr: 'Inconscient' },
+};
+
+function dndCondLabel(id: DndConditionId, lang: LanguageId): string {
+  const base = DND_CONDITIONS[id]?.label ?? id;
+  if (lang === 'pt-BR') return base;
+  return DND52_COND_I18N[id]?.[lang] ?? base;
+}
+
+function zoneLabel52(zone: ClashZone, lang: LanguageId): string {
+  if (zone === 'close') return pickLang(lang, 'Vanguarda', 'Vanguard', 'Avant-Garde');
+  if (zone === 'far') return pickLang(lang, 'Retaguarda', 'Rearguard', 'Arrière-Garde');
+  return pickLang(lang, 'Centro', 'Midline', 'Centre');
+}
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(n)));
@@ -329,6 +360,7 @@ export function hydrateDnd52ClashState(
   campaign: Campaign,
   init: ClashInitResponse,
   baseClash: TacticalClashState,
+  lang: LanguageId = 'pt-BR',
 ): TacticalClashState {
   const player = campaign.player;
   const dnd = player.dnd;
@@ -528,7 +560,7 @@ export function hydrateDnd52ClashState(
     roundLog: [
       makeLog(
         1,
-        `Iniciativa D&D 5.2! ${turnOrder.slice(0, 3).map((t) => `${t.name} (${t.initiative})`).join(' → ')}`,
+        `${pickLang(lang, 'Iniciativa D&D 5.2!', 'D&D 5.2 Initiative!', 'Initiative D&D 5.2 !')} ${turnOrder.slice(0, 3).map((t) => `${t.name} (${t.initiative})`).join(' → ')}`,
         'system',
       ),
     ],
@@ -552,6 +584,7 @@ export function executeDnd52FreeMove(
   campaign: Campaign,
   clash: TacticalClashState,
   targetZone: ClashZone,
+  lang: LanguageId = 'pt-BR',
 ): Dnd52InstantSubActionResult | null {
   if (clash.movementUsed || clash.playerZone === targetZone) return null;
   const dnd = campaign.player.dnd;
@@ -574,15 +607,15 @@ export function executeDnd52FreeMove(
   nextClash.movementUsed = true;
 
   let nextPlayer = structuredClone(campaign.player);
-  const zoneLabel = targetZone === 'close' ? 'Vanguarda' : targetZone === 'far' ? 'Retaguarda' : 'Centro';
-  let caption = `${campaign.player.name} moveu-se para ${zoneLabel} (Deslocamento grátis).`;
+  const zoneLabel = zoneLabel52(targetZone, lang);
+  let caption = `${campaign.player.name} ${pickLang(lang, 'moveu-se para', 'moved to', 's’est déplacé vers')} ${zoneLabel} (${pickLang(lang, 'Deslocamento grátis', 'Free Movement', 'Déplacement gratuit')}).`;
   let floatingText = `→ ${zoneLabel.toUpperCase()}`;
   let floatingColor = '#38bdf8';
 
   // Opportunity Attack if retreating from close melee while a healthy Vanguard enemy is standing!
   if (prevZone === 'close' && targetZone !== 'close') {
     if (dnd?.featIds.includes('mobile_striker')) {
-      caption = `${campaign.player.name} recuou para ${zoneLabel} (Veloz: sem Ataque de Oportunidade!).`;
+      caption = `${campaign.player.name} ${pickLang(lang, `recuou para ${zoneLabel} (Veloz: sem Ataque de Oportunidade!).`, `retreated to ${zoneLabel} (Mobile: no Opportunity Attack!).`, `a reculé vers ${zoneLabel} (Mobile : pas d’Attaque d’Opportunité !).`)}`;
     } else {
       const oppEnemy = nextClash.enemies.find(
         (e) =>
@@ -594,16 +627,28 @@ export function executeDnd52FreeMove(
         const ac = computeArmorClass(nextPlayer, nextClash.shieldSpellBonusAc ?? 0).ac;
         const roll = Math.floor(Math.random() * 20) + 1;
         const total = roll + (oppEnemy.attackBonus ?? 3);
+        const acLabel = pickLang(lang, 'CA', 'AC', 'CA');
+        const hpLabel = pickLang(lang, 'PV', 'HP', 'PV');
         if (roll !== 1 && (roll === 20 || total >= ac)) {
           const dmg = rollDiceFormula(oppEnemy.damageDice ?? '1d6+1').total;
           const applied = applyDndDamageWithTempHp(nextPlayer.vigor, nextPlayer.dnd?.tempHp ?? 0, dmg);
           nextPlayer.vigor = applied.nextHp;
           if (nextPlayer.dnd) nextPlayer.dnd.tempHp = applied.nextTempHp;
-          caption = `Recuou para ${zoneLabel}, mas ${oppEnemy.name} acertou Ataque de Oportunidade (${total} vs CA ${ac}): −${dmg} PV!`;
-          floatingText = `OPORT. −${dmg}`;
+          caption = pickLang(
+            lang,
+            `Recuou para ${zoneLabel}, mas ${oppEnemy.name} acertou Ataque de Oportunidade (${total} vs ${acLabel} ${ac}): −${dmg} ${hpLabel}!`,
+            `Retreated to ${zoneLabel}, but ${oppEnemy.name} hit an Opportunity Attack (${total} vs ${acLabel} ${ac}): −${dmg} ${hpLabel}!`,
+            `Reculé vers ${zoneLabel}, mais ${oppEnemy.name} a réussi une Attaque d’Opportunité (${total} vs ${acLabel} ${ac}) : −${dmg} ${hpLabel} !`,
+          );
+          floatingText = `${pickLang(lang, 'OPORT.', 'OPPORT.', 'OPPORT.')} −${dmg}`;
           floatingColor = '#f87171';
         } else {
-          caption = `Recuou para ${zoneLabel} — Ataque de Oportunidade de ${oppEnemy.name} errou (${total} vs CA ${ac})!`;
+          caption = pickLang(
+            lang,
+            `Recuou para ${zoneLabel} — Ataque de Oportunidade de ${oppEnemy.name} errou (${total} vs ${acLabel} ${ac})!`,
+            `Retreated to ${zoneLabel} — ${oppEnemy.name}’s Opportunity Attack missed (${total} vs ${acLabel} ${ac})!`,
+            `Reculé vers ${zoneLabel} — l’Attaque d’Opportunité de ${oppEnemy.name} a raté (${total} vs ${acLabel} ${ac}) !`,
+          );
         }
       }
     }
@@ -633,10 +678,13 @@ export function executeDnd52BonusAction(
     | { kind: 'potion'; item: InventoryItem }
     | { kind: 'resource'; resourceId: string }
     | { kind: 'spell'; spellId: string },
+  lang: LanguageId = 'pt-BR',
 ): Dnd52InstantSubActionResult | null {
   const player = campaign.player;
   const dnd = player.dnd;
   if (!dnd) return null;
+  const hpShort = pickLang(lang, 'PV', 'HP', 'PV');
+  const bonusTag = pickLang(lang, 'Ação Bônus', 'Bonus Action', 'Action Bonus');
 
   // Action Surge is a Free Action on your turn (doesn't use Bonus Action!)
   if (action.kind === 'resource' && action.resourceId === 'action_surge') {
@@ -646,9 +694,10 @@ export function executeDnd52BonusAction(
     const nextPlayer = structuredClone(player);
     nextPlayer.dnd!.classResources[resIdx].current -= 1;
     nextClash.actionSurgeActive = true;
-    const caption = `⚡ SURTO DE AÇÃO! ${player.name} ganha uma 2ª Ação de Ataque neste turno!`;
+    const surgeTitle = pickLang(lang, 'SURTO DE AÇÃO!', 'ACTION SURGE!', 'SURSAUT D’ACTION !');
+    const caption = `⚡ ${surgeTitle} ${player.name} ${pickLang(lang, 'ganha uma 2ª Ação de Ataque neste turno!', 'gains a 2nd Attack Action this turn!', 'gagne une 2e Action d’Attaque ce tour !')}`;
     nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'combo')].slice(-24);
-    return { nextClash, nextPlayer, caption, floatingText: 'SURTO DE AÇÃO!', floatingColor: '#fbbf24', targetId: 'player', vfx: 'limit' };
+    return { nextClash, nextPlayer, caption, floatingText: surgeTitle, floatingColor: '#fbbf24', targetId: 'player', vfx: 'limit' };
   }
 
   if (clash.bonusActionUsed) return null;
@@ -669,9 +718,9 @@ export function executeDnd52BonusAction(
       .filter((i) => i.quantity > 0);
     nextClash.bonusActionUsed = true;
     nextClash.bonusItemUsedRound = nextClash.round;
-    const caption = `${player.name} bebeu ${action.item.name} (Ação Bônus · ${dice}): +${totalHeal} PV!`;
+    const caption = `${player.name} ${pickLang(lang, 'bebeu', 'drank', 'a bu')} ${action.item.name} (${bonusTag} · ${dice}): +${totalHeal} ${hpShort}!`;
     nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'hero')].slice(-24);
-    return { nextClash, nextPlayer, caption, floatingText: `+${totalHeal} PV`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
+    return { nextClash, nextPlayer, caption, floatingText: `+${totalHeal} ${hpShort}`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
   }
 
   if (action.kind === 'resource') {
@@ -682,9 +731,9 @@ export function executeDnd52BonusAction(
       nextDnd.classResources[resIdx].current -= 1;
       nextPlayer.vigor = Math.min(nextPlayer.maxVigor, nextPlayer.vigor + rolled.total);
       nextClash.bonusActionUsed = true;
-      const caption = `${player.name} usou Retomar o Fôlego (Ação Bônus · 1d10+${player.level}): +${rolled.total} PV!`;
+      const caption = `${player.name} ${pickLang(lang, 'usou Retomar o Fôlego', 'used Second Wind', 'a utilisé Second Souffle')} (${bonusTag} · 1d10+${player.level}): +${rolled.total} ${hpShort}!`;
       nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'hero')].slice(-24);
-      return { nextClash, nextPlayer, caption, floatingText: `+${rolled.total} PV`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
+      return { nextClash, nextPlayer, caption, floatingText: `+${rolled.total} ${hpShort}`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
     }
     if (action.resourceId === 'rage') {
       nextDnd.classResources[resIdx].current -= 1;
@@ -693,9 +742,10 @@ export function executeDnd52BonusAction(
       if (nextDnd.subclassId === 'iron_colossus') {
         nextDnd.tempHp = applyDndTempHpGain(nextDnd.tempHp, pb + player.level);
       }
-      const caption = `🔥 ${player.name} entrou em FÚRIA (Ação Bônus): +2 dano corpo a corpo e Resistência física!`;
+      const rageTitle = pickLang(lang, 'FÚRIA!', 'RAGE!', 'RAGE !');
+      const caption = `🔥 ${player.name} ${pickLang(lang, `entrou em ${rageTitle} (${bonusTag}): +2 dano corpo a corpo e Resistência física!`, `entered ${rageTitle} (${bonusTag}): +2 melee damage & physical Resistance!`, `est entré en ${rageTitle} (${bonusTag}) : +2 dégâts mêlée & Résistance physique !`)}`;
       nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'combo')].slice(-24);
-      return { nextClash, nextPlayer, caption, floatingText: 'FÚRIA!', floatingColor: '#fb923c', targetId: 'player', vfx: 'limit' };
+      return { nextClash, nextPlayer, caption, floatingText: rageTitle, floatingColor: '#fb923c', targetId: 'player', vfx: 'limit' };
     }
     if (action.resourceId === 'lay_on_hands') {
       const missing = Math.max(0, nextPlayer.maxVigor - nextPlayer.vigor);
@@ -704,16 +754,16 @@ export function executeDnd52BonusAction(
       nextDnd.classResources[resIdx].current -= spend;
       nextPlayer.vigor = Math.min(nextPlayer.maxVigor, nextPlayer.vigor + spend);
       nextClash.bonusActionUsed = true;
-      const caption = `${player.name} canalizou Imposição de Mãos (Ação Bônus): +${spend} PV!`;
+      const caption = `${player.name} ${pickLang(lang, 'canalizou Imposição de Mãos', 'channeled Lay on Hands', 'a canalisé Imposition des Mains')} (${bonusTag}): +${spend} ${hpShort}!`;
       nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'hero')].slice(-24);
-      return { nextClash, nextPlayer, caption, floatingText: `+${spend} PV`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
+      return { nextClash, nextPlayer, caption, floatingText: `+${spend} ${hpShort}`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
     }
     if (action.resourceId === 'wild_shape') {
       nextDnd.classResources[resIdx].current -= 1;
       const gain = nextDnd.subclassId === 'wild_warden' ? pb * 3 + player.level : pb * 2 + player.level;
       nextDnd.tempHp = applyDndTempHpGain(nextDnd.tempHp, gain);
       nextClash.bonusActionUsed = true;
-      const caption = `${player.name} ativou Forma Selvagem (Ação Bônus): +${gain} PV Temporários!`;
+      const caption = `${player.name} ${pickLang(lang, 'ativou Forma Selvagem', 'activated Wild Shape', 'a activé Forme Sauvage')} (${bonusTag}): +${gain} ${pickLang(lang, 'PV Temporários', 'Temp HP', 'PV Temporaires')}!`;
       nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'hero')].slice(-24);
       return { nextClash, nextPlayer, caption, floatingText: `+${gain} TEMP`, floatingColor: '#38bdf8', targetId: 'player', vfx: 'shield' };
     }
@@ -734,7 +784,7 @@ export function executeDnd52BonusAction(
   const activeDnd = nextPlayer.dnd!;
   const sc = computeSpellcastingInfo(nextPlayer, campaign.difficulty);
   const spellMod = sc?.spellMod ?? 2;
-  const spellLabel = getThemedSpellLabel(spell.id, campaign.world.primaryTheme);
+  const spellLabel = getThemedSpellLabel(spell.id, campaign.world.primaryTheme, false, false, lang);
 
   if (spell.concentration) {
     activeDnd.concentrationSpellId = spell.id;
@@ -751,17 +801,17 @@ export function executeDnd52BonusAction(
         if (!a.downed) a.vigor = Math.min(a.maxVigor, a.vigor + totalHeal);
       }
     }
-    const caption = `${player.name} conjurou ${spellLabel} (Bônus · ${spell.healDice}+${spellMod}): +${totalHeal} PV!`;
+    const caption = `${player.name} -> ${spellLabel} (${bonusTag} · ${spell.healDice}+${spellMod}): +${totalHeal} ${hpShort}!`;
     nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'hero')].slice(-24);
-    return { nextClash, nextPlayer, caption, floatingText: `+${totalHeal} PV`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
+    return { nextClash, nextPlayer, caption, floatingText: `+${totalHeal} ${hpShort}`, floatingColor: '#4ade80', targetId: 'player', vfx: 'heal' };
   }
 
   if (spell.id === 'misty_step') {
     nextClash.playerZone = nextClash.playerZone === 'close' ? 'far' : 'close';
-    const zLabel = nextClash.playerZone === 'close' ? 'Vanguarda' : 'Retaguarda';
-    const caption = `✨ ${spellLabel} (Bônus): teleportou para ${zLabel} sem Ataque de Oportunidade!`;
+    const zLabel = zoneLabel52(nextClash.playerZone, lang);
+    const caption = `✨ ${spellLabel} (${bonusTag}): ${pickLang(lang, `teleportou para ${zLabel} sem Ataque de Oportunidade!`, `teleported to ${zLabel} without Opportunity Attack!`, `téléporté vers ${zLabel} sans Attaque d’Opportunité !`)}`;
     nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'hero')].slice(-24);
-    return { nextClash, nextPlayer, caption, floatingText: 'TELEPORTE!', floatingColor: '#38bdf8', targetId: 'player', vfx: 'psychic' };
+    return { nextClash, nextPlayer, caption, floatingText: pickLang(lang, 'TELEPORTE!', 'TELEPORT!', 'TÉLÉPORT !'), floatingColor: '#38bdf8', targetId: 'player', vfx: 'psychic' };
   }
 
   if (spell.kind === 'auto_damage') {
@@ -772,15 +822,15 @@ export function executeDnd52BonusAction(
     if (target) {
       const dmg = rollDiceFormula(spell.damageDice ?? '2d8').total;
       target.hp = Math.max(0, target.hp - dmg);
-      const caption = `⚡ ${spellLabel} (Bônus · ${spell.damageDice}) em ${target.name}: −${dmg} PV Radiante!`;
+      const caption = `⚡ ${spellLabel} (${bonusTag} · ${spell.damageDice}) -> ${target.name}: −${dmg} ${hpShort} ${pickLang(lang, 'Radiante', 'Radiant', 'Radiant')}!`;
       nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'combo')].slice(-24);
       return { nextClash, nextPlayer, caption, floatingText: `−${dmg} RAD`, floatingColor: '#fbbf24', targetId: target.id, vfx: 'limit' };
     }
   }
 
-  const caption = `${player.name} ativou ${spellLabel} (Ação Bônus${spell.concentration ? ' · Concentração' : ''})!`;
+  const caption = `${player.name} -> ${spellLabel} (${bonusTag}${spell.concentration ? ` · ${pickLang(lang, 'Concentração', 'Concentration', 'Concentration')}` : ''})!`;
   nextClash.roundLog = [...nextClash.roundLog, makeLog(nextClash.round, caption, 'hero')].slice(-24);
-  return { nextClash, nextPlayer, caption, floatingText: spell.shortLabel.toUpperCase(), floatingColor: '#c084fc', targetId: 'player', vfx: 'psychic' };
+  return { nextClash, nextPlayer, caption, floatingText: spellLabel.toUpperCase(), floatingColor: '#c084fc', targetId: 'player', vfx: 'psychic' };
 }
 
 export interface Dnd52RoundResolution {
@@ -810,8 +860,12 @@ export function resolveDnd52ClashRound(params: {
   clash: TacticalClashState;
   actionText: string;
   clashAction?: ClashActionPayload;
+  lang?: LanguageId;
 }): Dnd52RoundResolution {
-  const { campaign, clashAction } = params;
+  const { campaign, clashAction, lang = 'pt-BR' } = params;
+  const hpShort = pickLang(lang, 'PV', 'HP', 'PV');
+  const acLabel = pickLang(lang, 'CA', 'AC', 'CA');
+  const dcLabel = pickLang(lang, 'CD', 'DC', 'DD');
   const nextClash: TacticalClashState = structuredClone(params.clash);
   const nextPlayer = structuredClone(campaign.player);
   const dnd = nextPlayer.dnd!;
@@ -829,7 +883,7 @@ export function resolveDnd52ClashRound(params: {
   let affinityBonus = 0;
   let headlineRoll: DiceRollResult | undefined;
   let sacrificeGuardianUsedId: string | undefined;
-  const partyBondBonuses = computePartyBondBonuses(campaign.codex.npcs);
+  const partyBondBonuses = computePartyBondBonuses(campaign.codex.npcs, lang);
 
   const targetId = clashAction?.targetEnemyId ?? nextClash.selectedTargetId;
   const target =
@@ -846,27 +900,72 @@ export function resolveDnd52ClashRound(params: {
   // SUB-PHASE 1: HERO MAIN ACTION (or Death Save / Ally Stabilize if at 0 PV)
   // =========================================================================
   if (kind === 'death_save' || (nextPlayer.vigor <= 0 && kind !== 'stabilize')) {
-    const dsRoll = resolveDndDeathSave(false);
+    const dsRoll = resolveDndDeathSave(false, lang);
     headlineRoll = dsRoll;
     if (dsRoll.outcome === 'critical_success') {
       nextPlayer.vigor = 1;
       dnd.deathSaves = { successes: 0, failures: 0, stabilized: false };
       dnd.conditions = dnd.conditions.filter((c) => c !== 'unconscious');
-      logs.push(makeLog(round, `✨ 20 NATURAL no Teste Contra a Morte! ${nextPlayer.name} desperta com 1 PV!`, 'combo'));
+      logs.push(
+        makeLog(
+          round,
+          pickLang(
+            lang,
+            `✨ 20 NATURAL no Teste Contra a Morte! ${nextPlayer.name} desperta com 1 PV!`,
+            `✨ NATURAL 20 on Death Save! ${nextPlayer.name} wakes up with 1 HP!`,
+            `✨ 20 NATUREL sur le Jet Contre la Mort ! ${nextPlayer.name} se relève avec 1 PV !`,
+          ),
+          'combo',
+        ),
+      );
     } else if (dsRoll.outcome === 'critical_failure') {
       dnd.deathSaves.failures = Math.min(3, dnd.deathSaves.failures + 2);
-      logs.push(makeLog(round, `💀 1 Natural no Teste Contra a Morte (2 falhas: ${dnd.deathSaves.failures}/3)!`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          pickLang(
+            lang,
+            `💀 1 Natural no Teste Contra a Morte (2 falhas: ${dnd.deathSaves.failures}/3)!`,
+            `💀 Natural 1 on Death Save (2 failures: ${dnd.deathSaves.failures}/3)!`,
+            `💀 1 Naturel sur le Jet Contre la Mort (2 échecs : ${dnd.deathSaves.failures}/3) !`,
+          ),
+          'enemy',
+        ),
+      );
     } else if (dsRoll.outcome === 'success') {
       dnd.deathSaves.successes = Math.min(3, dnd.deathSaves.successes + 1);
       if (dnd.deathSaves.successes >= 3) {
         dnd.deathSaves.stabilized = true;
-        logs.push(makeLog(round, `💚 Estabilizado (3/3 sucessos no Teste Contra a Morte)!`, 'hero'));
+        logs.push(
+          makeLog(
+            round,
+            pickLang(
+              lang,
+              `💚 Estabilizado (3/3 sucessos no Teste Contra a Morte)!`,
+              `💚 Stabilized (3/3 Death Save successes)!`,
+              `💚 Stabilisé (3/3 réussites contre la mort) !`,
+            ),
+            'hero',
+          ),
+        );
       } else {
-        logs.push(makeLog(round, `Teste Contra a Morte: Sucesso (${dsRoll.roll} vs CD 10 · ${dnd.deathSaves.successes}/3).`, 'hero'));
+        logs.push(
+          makeLog(
+            round,
+            `${pickLang(lang, 'Teste Contra a Morte: Sucesso', 'Death Save: Success', 'Jet Contre la Mort : Réussite')} (${dsRoll.roll} vs ${dcLabel} 10 · ${dnd.deathSaves.successes}/3).`,
+            'hero',
+          ),
+        );
       }
     } else {
       dnd.deathSaves.failures = Math.min(3, dnd.deathSaves.failures + 1);
-      logs.push(makeLog(round, `Teste Contra a Morte: Falha (${dsRoll.roll} vs CD 10 · ${dnd.deathSaves.failures}/3).`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          `${pickLang(lang, 'Teste Contra a Morte: Falha', 'Death Save: Failure', 'Jet Contre la Mort : Échec')} (${dsRoll.roll} vs ${dcLabel} 10 · ${dnd.deathSaves.failures}/3).`,
+          'enemy',
+        ),
+      );
     }
   } else if (kind === 'stabilize') {
     const healer = nextClash.allies.find((a) => !a.downed && a.vigor > 0);
@@ -875,7 +974,13 @@ export function resolveDnd52ClashRound(params: {
       nextPlayer.vigor = Math.min(nextPlayer.maxVigor, heal);
       dnd.deathSaves = { successes: 0, failures: 0, stabilized: false };
       dnd.conditions = dnd.conditions.filter((c) => c !== 'unconscious');
-      logs.push(makeLog(round, `💚 ${healer.name} socorreu ${nextPlayer.name} (+${heal} PV)!`, 'ally'));
+      logs.push(
+        makeLog(
+          round,
+          `💚 ${healer.name} ${pickLang(lang, 'socorreu', 'revived', 'a secouru')} ${nextPlayer.name} (+${heal} ${hpShort})!`,
+          'ally',
+        ),
+      );
     }
   } else if (kind === 'defend') {
     // D&D 5.2 Dodge Action (imposes Disadvantage on all attacks against you + DEX save Advantage!)
@@ -884,9 +989,31 @@ export function resolveDnd52ClashRound(params: {
     if (nextClash.archetype === 'siege') {
       const repair = 18;
       nextClash.barricadeHp = clamp((nextClash.barricadeHp ?? 100) + repair, 0, nextClash.barricadeMaxHp ?? 100);
-      logs.push(makeLog(round, `Ação Esquivar + Reforço de Barricada (+${repair} · inimigos têm Desvantagem contra você!).`, 'hero'));
+      logs.push(
+        makeLog(
+          round,
+          pickLang(
+            lang,
+            `Ação Esquivar + Reforço de Barricada (+${repair} · inimigos têm Desvantagem contra você!).`,
+            `Dodge Action + Barricade Reinforcement (+${repair} · enemies have Disadvantage against you!).`,
+            `Action Esquive + Renfort de Barricade (+${repair} · les ennemis ont un Désavantage !).`,
+          ),
+          'hero',
+        ),
+      );
     } else {
-      logs.push(makeLog(round, `Ação Esquivar: inimigos têm Desvantagem para acertar você até o próximo turno!`, 'hero'));
+      logs.push(
+        makeLog(
+          round,
+          pickLang(
+            lang,
+            `Ação Esquivar: inimigos têm Desvantagem para acertar você até o próximo turno!`,
+            `Dodge Action: enemies have Disadvantage to hit you until your next turn!`,
+            `Action Esquive : les ennemis ont un Désavantage jusqu’à votre prochain tour !`,
+          ),
+          'hero',
+        ),
+      );
     }
   } else if (kind === 'reposition') {
     const newZone: ClashZone =
@@ -898,7 +1025,12 @@ export function resolveDnd52ClashRound(params: {
     logs.push(
       makeLog(
         round,
-        `Desengajou para ${newZone === 'close' ? 'Vanguarda' : newZone === 'far' ? 'Retaguarda' : 'Centro'} (sem Ataque de Oportunidade · guarda ativa).`,
+        pickLang(
+          lang,
+          `Desengajou para ${zoneLabel52(newZone, lang)} (sem Ataque de Oportunidade · guarda ativa).`,
+          `Disengaged to ${zoneLabel52(newZone, lang)} (no Opportunity Attack · guard active).`,
+          `Désengagé vers ${zoneLabel52(newZone, lang)} (sans Attaque d’Opportunité · garde active).`,
+        ),
         'hero',
       ),
     );
@@ -908,18 +1040,35 @@ export function resolveDnd52ClashRound(params: {
     const spellMod = sc?.spellMod ?? 2;
     const spellDc = sc?.saveDc ?? (8 + pb + 2);
     const spellAtk = sc?.attackBonus ?? (pb + 2);
-    const spellName = getThemedSpellLabel(spell.id, theme);
+    const spellName = getThemedSpellLabel(spell.id, theme, false, false, lang);
 
     let canCast = true;
     if (spell.level > 0) {
       if (nextClash.spellSlotUsedThisTurn) {
         canCast = false;
-        logs.push(makeLog(round, `Regra 2024: já gastou 1 Espaço de Magia neste turno (use um Truque ou Ataque!).`, 'system'));
+        logs.push(
+          makeLog(
+            round,
+            pickLang(
+              lang,
+              `Regra 2024: já gastou 1 Espaço de Magia neste turno (use um Truque ou Ataque!).`,
+              `2024 Rule: you already spent a Spell Slot this turn (use a Cantrip or Attack!).`,
+              `Règle 2024 : un emplacement de sort a déjà été utilisé ce tour (utilisez un Tour de magie ou Attaque !).`,
+            ),
+            'system',
+          ),
+        );
       } else {
         const consumed = consumeSpellSlot(dnd, spell.level);
         if (!consumed) {
           canCast = false;
-          logs.push(makeLog(round, `Sem Espaços de Magia suficientes para ${spellName}!`, 'system'));
+          logs.push(
+            makeLog(
+              round,
+              `${pickLang(lang, 'Sem Espaços de Magia suficientes para', 'Not enough Spell Slots for', 'Emplacements de sort insuffisants pour')} ${spellName}!`,
+              'system',
+            ),
+          );
         } else {
           nextPlayer.dnd = consumed.nextDnd;
           nextClash.spellSlotUsedThisTurn = true;
@@ -937,12 +1086,30 @@ export function resolveDnd52ClashRound(params: {
         const lifeBonus = curDnd.subclassId === 'life_domain' ? 3 : 0;
         const heal = Math.max(2, rolled.total + spellMod + lifeBonus);
         nextPlayer.vigor = Math.min(nextPlayer.maxVigor, nextPlayer.vigor + heal);
-        logs.push(makeLog(round, `${spellName} (${spell.healDice}+${spellMod}): +${heal} PV restaurados!`, 'hero'));
+        logs.push(
+          makeLog(
+            round,
+            `${spellName} (${spell.healDice}+${spellMod}): +${heal} ${hpShort} ${pickLang(lang, 'restaurados', 'restored', 'restaurés')}!`,
+            'hero',
+          ),
+        );
       } else if (spell.kind === 'buff_ac') {
         nextClash.shieldSpellBonusAc = Math.max(nextClash.shieldSpellBonusAc ?? 0, spell.acBonus ?? 3);
-        logs.push(makeLog(round, `${spellName} ativa: +${spell.acBonus ?? 3} CA!`, 'hero'));
+        logs.push(
+          makeLog(
+            round,
+            `${spellName} ${pickLang(lang, 'ativa', 'active', 'actif')}: +${spell.acBonus ?? 3} ${acLabel}!`,
+            'hero',
+          ),
+        );
       } else if (spell.kind === 'buff_party') {
-        logs.push(makeLog(round, `${spellName} ativa no esquadrão${spell.concentration ? ' (Concentração)' : ''}!`, 'hero'));
+        logs.push(
+          makeLog(
+            round,
+            `${spellName} ${pickLang(lang, 'ativa no esquadrão', 'active on party', 'actif sur le groupe')}${spell.concentration ? ` (${pickLang(lang, 'Concentração', 'Concentration', 'Concentration')})` : ''}!`,
+            'hero',
+          ),
+        );
       } else if (spell.kind === 'auto_damage' && target) {
         // Magic Missile (guaranteed hit, ignores AC!)
         const hasAdept = curDnd.featIds.includes('elemental_adept');
@@ -955,7 +1122,13 @@ export function resolveDnd52ClashRound(params: {
             target.conditions = [...new Set([...(target.conditions ?? []), 'incapacitated' as DndConditionId])];
           }
         }
-        logs.push(makeLog(round, `✨ ${spellName} acertou ${target.name} automaticamente (${spell.damageDice}): −${rolled.total} PV!`, 'hero'));
+        logs.push(
+          makeLog(
+            round,
+            `✨ ${spellName} -> ${target.name} (${pickLang(lang, 'acerto garantido', 'auto-hit', 'touche auto')} · ${spell.damageDice}): −${rolled.total} ${hpShort}!`,
+            'hero',
+          ),
+        );
       } else if (spell.kind === 'attack' && target) {
         const diceRaw = spell.level === 0 ? scaleCantripDice(spell.damageDice ?? '1d10', nextPlayer.level) : (spell.damageDice ?? '3d8');
         let r = Math.floor(Math.random() * 20) + 1;
@@ -969,13 +1142,25 @@ export function resolveDnd52ClashRound(params: {
             luckRes.current -= 1;
             const rRetry = Math.floor(Math.random() * 20) + 1;
             if (rRetry > r) {
-              logs.push(makeLog(round, `🍀 PONTO DE SORTE! Rerrolou ${spellName} (${r} → ${rRetry}).`, 'combo'));
+              logs.push(
+                makeLog(
+                  round,
+                  `🍀 ${pickLang(lang, 'PONTO DE SORTE! Rerrolou', 'LUCK POINT! Rerolled', 'POINT DE CHANCE ! Relance')} ${spellName} (${r} → ${rRetry}).`,
+                  'combo',
+                ),
+              );
               r = rRetry;
               total = r + spellAtk;
               crit = r === 20;
               hit = r !== 1 && (crit || total >= targetAc);
             } else {
-              logs.push(makeLog(round, `🍀 PONTO DE SORTE gasto em ${spellName} (${r} → ${rRetry}).`, 'hero'));
+              logs.push(
+                makeLog(
+                  round,
+                  `🍀 ${pickLang(lang, 'PONTO DE SORTE gasto em', 'LUCK POINT spent on', 'POINT DE CHANCE dépensé sur')} ${spellName} (${r} → ${rRetry}).`,
+                  'hero',
+                ),
+              );
             }
           }
         }
@@ -1006,12 +1191,30 @@ export function resolveDnd52ClashRound(params: {
             const cSave = Math.floor(Math.random() * 20) + 1 + (target.saveMods?.con ?? 0);
             if (cSave < Math.max(10, Math.floor(dmg / 2))) {
               target.channeling = false;
-              logs.push(makeLog(round, `💥 Concentração de ${target.name} QUEBRADA! Golpe carregado cancelado!`, 'combo'));
+              logs.push(
+                makeLog(
+                  round,
+                  `💥 ${pickLang(lang, `Concentração de ${target.name} QUEBRADA! Golpe carregado cancelado!`, `${target.name}’s Concentration BROKEN! Charged strike canceled!`, `Concentration de ${target.name} BRISÉE ! Frappe chargée annulée !`)}`,
+                  'combo',
+                ),
+              );
             }
           }
-          logs.push(makeLog(round, `${crit ? '⚡ CRÍTICO! ' : ''}${spellName} em ${target.name} (${total} vs CA ${targetAc} · ${rolled.formula}): −${dmg} PV!`, 'hero'));
+          logs.push(
+            makeLog(
+              round,
+              `${crit ? `⚡ ${pickLang(lang, 'CRÍTICO!', 'CRIT!', 'CRITIQUE !')} ` : ''}${spellName} -> ${target.name} (${total} vs ${acLabel} ${targetAc} · ${rolled.formula}): −${dmg} ${hpShort}!`,
+              'hero',
+            ),
+          );
         } else {
-          logs.push(makeLog(round, `${spellName} errou ${target.name} (${total} vs CA ${targetAc}).`, 'hero'));
+          logs.push(
+            makeLog(
+              round,
+              `${spellName} ${pickLang(lang, 'errou', 'missed', 'a raté')} ${target.name} (${total} vs ${acLabel} ${targetAc}).`,
+              'hero',
+            ),
+          );
         }
       } else if ((spell.kind === 'save_damage' || spell.kind === 'control') && target) {
         const targets = spell.isAoE ? nextClash.enemies.filter((e) => e.hp > 0) : [target];
@@ -1046,10 +1249,10 @@ export function resolveDnd52ClashRound(params: {
             foe.zone = 'mid';
           }
           summaryParts.push(
-            `${foe.name}: ${saved ? `passou (${saveRoll})` : `falhou (${saveRoll})`}${dmg > 0 ? ` −${dmg} PV` : ''}${!saved && spell.inflictCondition ? ` [${DND_CONDITIONS[spell.inflictCondition].label}]` : ''}`,
+            `${foe.name}: ${saved ? `${pickLang(lang, 'passou', 'saved', 'réussi')} (${saveRoll})` : `${pickLang(lang, 'falhou', 'failed', 'raté')} (${saveRoll})`}${dmg > 0 ? ` −${dmg} ${hpShort}` : ''}${!saved && spell.inflictCondition ? ` [${dndCondLabel(spell.inflictCondition, lang)}]` : ''}`,
           );
         }
-        logs.push(makeLog(round, `${spellName} (CD ${spellDc} ${saveAttr.toUpperCase()}): ${summaryParts.join('; ')}.`, 'hero'));
+        logs.push(makeLog(round, `${spellName} (${dcLabel} ${spellDc} ${saveAttr.toUpperCase()}): ${summaryParts.join('; ')}.`, 'hero'));
       }
     }
   } else if (kind === 'terrain' && clashAction?.terrainId) {
@@ -1059,27 +1262,51 @@ export function resolveDnd52ClashRound(params: {
       const dmg = rollDiceFormula(nextPlayer.level >= 5 ? '3d6' : '2d6').total;
       if (feat.effectKind === 'cover_shield') {
         nextClash.shieldSpellBonusAc = Math.max(nextClash.shieldSpellBonusAc ?? 0, 2);
-        logs.push(makeLog(round, `Cobertura em ${feat.name}: +2 CA até o próximo turno!`, 'terrain'));
+        logs.push(
+          makeLog(
+            round,
+            `${feat.name}: +2 ${acLabel} ${pickLang(lang, 'até o próximo turno!', 'until next turn!', 'jusqu’au prochain tour !')}`,
+            'terrain',
+          ),
+        );
       } else {
         target.hp = Math.max(0, target.hp - dmg);
         target.conditions = [...new Set([...(target.conditions ?? []), 'prone' as DndConditionId])];
         target.channeling = false;
-        logs.push(makeLog(round, `${feat.name} atingiu ${target.name} (−${dmg} PV · Caído)!`, 'terrain'));
+        logs.push(
+          makeLog(
+            round,
+            `${feat.name} -> ${target.name} (−${dmg} ${hpShort} · ${dndCondLabel('prone', lang)})!`,
+            'terrain',
+          ),
+        );
       }
       nextClash.synergy = clamp(nextClash.synergy + 20, 0, 100);
     }
   } else if (kind === 'guild_support') {
     nextClash.guildSupportUsed = true;
-    const orgName = campaign.organization?.name || 'Organização';
+    const orgName =
+      campaign.organization?.name ||
+      pickLang(lang, 'Organização', 'Organization', 'Organisation');
     const dmg = rollDiceFormula(nextPlayer.level >= 5 ? '3d8' : '2d6').total;
     for (const e of nextClash.enemies) {
       if (e.hp > 0) e.hp = Math.max(0, e.hp - dmg);
     }
-    logs.push(makeLog(round, `Apoio Tático de ${orgName}: −${dmg} PV em todos os inimigos!`, 'combo'));
-    deltas.push({ kind: 'faction', label: `Apoio Tático: ${orgName}`, positive: true });
+    logs.push(
+      makeLog(
+        round,
+        `${pickLang(lang, 'Apoio Tático de', 'Tactical Support from', 'Soutien Tactique de')} ${orgName}: −${dmg} ${hpShort} ${pickLang(lang, 'em todos os inimigos!', 'to all enemies!', 'à tous les ennemis !')}`,
+        'combo',
+      ),
+    );
+    deltas.push({
+      kind: 'faction',
+      label: `${pickLang(lang, 'Apoio Tático:', 'Tactical Support:', 'Soutien Tactique :')} ${orgName}`,
+      positive: true,
+    });
   } else if (kind === 'combo' && target) {
     nextClash.synergy = 0;
-    const partyBonuses = computePartyBondBonuses(campaign.codex.npcs);
+    const partyBonuses = computePartyBondBonuses(campaign.codex.npcs, lang);
     const bondComboDmg = partyBonuses.comboDamageBonusDice
       ? rollDiceFormula(partyBonuses.comboDamageBonusDice).total
       : 0;
@@ -1091,7 +1318,7 @@ export function resolveDnd52ClashRound(params: {
     logs.push(
       makeLog(
         round,
-        `⚡ GOLPE DECISIVO (Limit Break) em ${target.name}: −${dmg} PV${bondComboDmg > 0 ? ` (incl. +${bondComboDmg} Elo Inquebrável!)` : ''} e ATORDOADO!`,
+        `⚡ ${pickLang(lang, 'GOLPE DECISIVO', 'DECISIVE STRIKE', 'FRAPPE DÉCISIVE')} -> ${target.name}: −${dmg} ${hpShort}${bondComboDmg > 0 ? ` (+${bondComboDmg} ${pickLang(lang, 'Elo Inquebrável', 'Unbreakable Bond', 'Lien Indéfectible')})` : ''} & ${dndCondLabel('stunned', lang).toUpperCase()}!`,
         'combo',
       ),
     );
@@ -1163,13 +1390,25 @@ export function resolveDnd52ClashRound(params: {
           luckUsedThisTurn = true;
           const luckRoll = rollOne();
           if (luckRoll > d20) {
-            logs.push(makeLog(round, `🍀 PONTO DE SORTE! Rerrolou ataque (${d20} → ${luckRoll}).`, 'combo'));
+            logs.push(
+              makeLog(
+                round,
+                `🍀 ${pickLang(lang, 'PONTO DE SORTE! Rerrolou ataque', 'LUCK POINT! Rerolled attack', 'POINT DE CHANCE ! Relance d’attaque')} (${d20} → ${luckRoll}).`,
+                'combo',
+              ),
+            );
             d20 = luckRoll;
             totalAtk = d20 + weapon.attackBonus + blessBonus;
             isCrit = (d20 >= critThreshold || (paralyzedMeleeCrit && totalAtk >= targetAc)) && d20 !== 1;
             isHit = d20 !== 1 && (isCrit || totalAtk >= targetAc);
           } else {
-            logs.push(makeLog(round, `🍀 PONTO DE SORTE gasto (${d20} → ${luckRoll}).`, 'hero'));
+            logs.push(
+              makeLog(
+                round,
+                `🍀 ${pickLang(lang, 'PONTO DE SORTE gasto', 'LUCK POINT spent', 'POINT DE CHANCE dépensé')} (${d20} → ${luckRoll}).`,
+                'hero',
+              ),
+            );
           }
         }
       }
@@ -1178,7 +1417,12 @@ export function resolveDnd52ClashRound(params: {
         roll: d20,
         rolls: r2 !== undefined ? [r1, r2] : undefined,
         rollMode,
-        advantageSource: rollMode === 'advantage' ? (targetConds.includes('prone') ? 'Alvo Caído' : 'Vantagem Tática') : undefined,
+        advantageSource:
+          rollMode === 'advantage'
+            ? targetConds.includes('prone')
+              ? pickLang(lang, 'Alvo Caído', 'Target Prone', 'Cible À terre')
+              : pickLang(lang, 'Vantagem Tática', 'Tactical Advantage', 'Avantage Tactique')
+            : undefined,
         testKind: 'attack_roll',
         targetAc,
         bonus: weapon.attackBonus + blessBonus,
@@ -1236,25 +1480,25 @@ export function resolveDnd52ClashRound(params: {
         const activeMastery = isShoveOrTopple ? 'topple' : weapon.mastery;
         if (activeMastery === 'sap' && currentTarget.hp > 0) {
           currentTarget.sappedUntilRound = round + 1;
-          masteryNotes.push('Minar: Desvantagem no inimigo');
+          masteryNotes.push(pickLang(lang, 'Minar: Desvantagem no inimigo', 'Sap: Disadvantage on foe', 'Saper : Désavantage ennemi'));
         } else if (activeMastery === 'vex' && currentTarget.hp > 0) {
           currentTarget.vexedUntilRound = round + 1;
-          masteryNotes.push('Afligir: Vantagem próximo golpe');
+          masteryNotes.push(pickLang(lang, 'Afligir: Vantagem próximo golpe', 'Vex: Advantage next hit', 'Vexer : Avantage au prochain coup'));
         } else if (activeMastery === 'slow' && currentTarget.hp > 0) {
           currentTarget.slowedUntilRound = round + 1;
-          masteryNotes.push('Lentidão');
+          masteryNotes.push(pickLang(lang, 'Lentidão', 'Slowed', 'Ralenti'));
         } else if (activeMastery === 'push' && currentTarget.hp > 0) {
           if (currentTarget.zone === 'close') currentTarget.zone = 'mid';
           else if (currentTarget.zone === 'mid') currentTarget.zone = 'far';
           currentTarget.channeling = false;
-          masteryNotes.push('Empurrado →');
+          masteryNotes.push(`${pickLang(lang, 'Empurrado', 'Pushed', 'Repoussé')} →`);
         } else if (activeMastery === 'topple' && currentTarget.hp > 0) {
           const toppleDc = 8 + pb + getAttributeModifier(getEffectiveAttributes(nextPlayer)[weapon.attribute]);
           const conSave = Math.floor(Math.random() * 20) + 1 + (currentTarget.saveMods?.con ?? 0);
           if (conSave < toppleDc) {
             currentTarget.conditions = [...new Set([...(currentTarget.conditions ?? []), 'prone' as DndConditionId])];
             currentTarget.channeling = false;
-            masteryNotes.push(`Derrubado (CON ${conSave} vs CD ${toppleDc})!`);
+            masteryNotes.push(`${pickLang(lang, 'Derrubado', 'Toppled', 'Renversé')} (CON ${conSave} vs ${dcLabel} ${toppleDc})!`);
           }
         } else if (activeMastery === 'cleave' && !cleaveUsed) {
           const secondFoe = nextClash.enemies.find(
@@ -1264,7 +1508,7 @@ export function resolveDnd52ClashRound(params: {
             cleaveUsed = true;
             const cleaveDmg = rollDiceFormula(weapon.dice).total; // RAW 2024: no ability mod on Cleave 2nd hit
             secondFoe.hp = Math.max(0, secondFoe.hp - cleaveDmg);
-            masteryNotes.push(`Transpassar em ${secondFoe.name}: −${cleaveDmg} PV`);
+            masteryNotes.push(`${pickLang(lang, 'Transpassar em', 'Cleave on', 'Fendre sur')} ${secondFoe.name}: −${cleaveDmg} ${hpShort}`);
           }
         }
 
@@ -1279,7 +1523,7 @@ export function resolveDnd52ClashRound(params: {
         ) {
           gwmBonusUsed = true;
           maxAttacksAllowed += 1;
-          masteryNotes.push('⚔️ Ataque Bônus (Armas Pesadas)!');
+          masteryNotes.push(`⚔️ ${pickLang(lang, 'Ataque Bônus (Armas Pesadas)!', 'Bonus Attack (GWM)!', 'Attaque Bonus (Armes Lourdes) !')}`);
         }
 
         // Boss Channeling / Concentration save on taking damage!
@@ -1288,7 +1532,7 @@ export function resolveDnd52ClashRound(params: {
           const cRoll = Math.floor(Math.random() * 20) + 1 + (currentTarget.saveMods?.con ?? 1);
           if (cRoll < cDc) {
             currentTarget.channeling = false;
-            masteryNotes.push(`Canalização quebrada (CON ${cRoll} vs CD ${cDc})!`);
+            masteryNotes.push(`${pickLang(lang, 'Canalização quebrada', 'Channeling broken', 'Canalisation brisée')} (CON ${cRoll} vs ${dcLabel} ${cDc})!`);
           }
         }
 
@@ -1296,7 +1540,7 @@ export function resolveDnd52ClashRound(params: {
         logs.push(
           makeLog(
             round,
-            `${isCrit ? '⚡ CRÍTICO! ' : ''}${weapon.name}${isGwmBonusHit ? ' (Bônus GWM)' : isNickOffhand ? ' (Ágil)' : ''} em ${currentTarget.name} (${totalAtk} vs CA ${targetAc} · ${thisRoll.damageFormula}): −${totalDmg} PV${sneakAttackUsed && atkIdx === 0 ? ' [Furtivo!]' : ''}${extraTag}.`,
+            `${isCrit ? `⚡ ${pickLang(lang, 'CRÍTICO!', 'CRIT!', 'CRITIQUE !')} ` : ''}${weapon.name}${isGwmBonusHit ? ` (${pickLang(lang, 'Bônus GWM', 'GWM Bonus', 'Bonus GWM')})` : isNickOffhand ? ` (${pickLang(lang, 'Ágil', 'Nick', 'Entaille')})` : ''} -> ${currentTarget.name} (${totalAtk} vs ${acLabel} ${targetAc} · ${thisRoll.damageFormula}): −${totalDmg} ${hpShort}${sneakAttackUsed && atkIdx === 0 ? ` [${pickLang(lang, 'Furtivo!', 'Sneak!', 'Sournoise !')}]` : ''}${extraTag}.`,
             'hero',
           ),
         );
@@ -1305,21 +1549,30 @@ export function resolveDnd52ClashRound(params: {
         const grazeDmg = Math.max(0, getAttributeModifier(getEffectiveAttributes(nextPlayer)[weapon.attribute]));
         if (grazeDmg > 0) {
           currentTarget.hp = Math.max(0, currentTarget.hp - grazeDmg);
-          thisRoll.damageFormula = 'Raspão';
+          thisRoll.damageFormula = pickLang(lang, 'Raspão', 'Graze', 'Érafler');
           thisRoll.damageTotal = grazeDmg;
         }
         nextClash.synergy = clamp(nextClash.synergy + 12, 0, 100);
         logs.push(
           makeLog(
             round,
-            `Errou ${currentTarget.name} (${totalAtk} vs CA ${targetAc}), mas Maestria Raspão causou −${grazeDmg} PV!`,
+            pickLang(
+              lang,
+              `Errou ${currentTarget.name} (${totalAtk} vs ${acLabel} ${targetAc}), mas Maestria Raspão causou −${grazeDmg} ${hpShort}!`,
+              `Missed ${currentTarget.name} (${totalAtk} vs ${acLabel} ${targetAc}), but Graze Mastery dealt −${grazeDmg} ${hpShort}!`,
+              `Raté sur ${currentTarget.name} (${totalAtk} vs ${acLabel} ${targetAc}), mais Érafler a infligé −${grazeDmg} ${hpShort} !`,
+            ),
             'hero',
           ),
         );
       } else {
         nextClash.synergy = clamp(nextClash.synergy + 10, 0, 100);
         logs.push(
-          makeLog(round, `${weapon.name} errou ${currentTarget.name} (${totalAtk} vs CA ${targetAc}).`, 'hero'),
+          makeLog(
+            round,
+            `${weapon.name} ${pickLang(lang, 'errou', 'missed', 'a raté')} ${currentTarget.name} (${totalAtk} vs ${acLabel} ${targetAc}).`,
+            'hero',
+          ),
         );
       }
 
@@ -1369,11 +1622,23 @@ export function resolveDnd52ClashRound(params: {
       const heal = rollDiceFormula('1d6+2').total;
       nextPlayer.vigor = Math.min(nextPlayer.maxVigor, nextPlayer.vigor + heal);
       nextClash.synergy = clamp(nextClash.synergy + 15, 0, 100);
-      logs.push(makeLog(round, `${ally.name} socorreu você (+${heal} PV).`, 'ally'));
+      logs.push(
+        makeLog(
+          round,
+          `${ally.name} ${pickLang(lang, 'socorreu você', 'healed you', 'vous a soigné')} (+${heal} ${hpShort}).`,
+          'ally',
+        ),
+      );
     } else if (ally.directive === 'guard') {
       nextPlayer.dnd!.tempHp = applyDndTempHpGain(nextPlayer.dnd!.tempHp, 3 + Math.floor(ally.level / 2));
       nextClash.synergy = clamp(nextClash.synergy + 10, 0, 100);
-      logs.push(makeLog(round, `${ally.name} protegeu o flanco (+${3 + Math.floor(ally.level / 2)} PV Temp).`, 'ally'));
+      logs.push(
+        makeLog(
+          round,
+          `${ally.name} ${pickLang(lang, 'protegeu o flanco', 'guarded your flank', 'a couvert votre flanc')} (+${3 + Math.floor(ally.level / 2)} ${pickLang(lang, 'PV Temp', 'Temp HP', 'PV Temp.')}).`,
+          'ally',
+        ),
+      );
     } else if (foe) {
       const r = Math.floor(Math.random() * 20) + 1;
       const atkTotal = r + (ally.attackBonus ?? 4);
@@ -1382,9 +1647,21 @@ export function resolveDnd52ClashRound(params: {
         const dmg = rollDiceFormula(ally.damageDice ?? '1d8+2', r === 20).total;
         foe.hp = Math.max(0, foe.hp - dmg);
         if (ally.directive === 'flank') foe.vexedUntilRound = round + 1;
-        logs.push(makeLog(round, `${ally.name} acertou ${foe.name} (${atkTotal} vs CA ${foe.ac ?? 13}): −${dmg} PV!`, 'ally'));
+        logs.push(
+          makeLog(
+            round,
+            `${ally.name} ${pickLang(lang, 'acertou', 'hit', 'a touché')} ${foe.name} (${atkTotal} vs ${acLabel} ${foe.ac ?? 13}): −${dmg} ${hpShort}!`,
+            'ally',
+          ),
+        );
       } else {
-        logs.push(makeLog(round, `${ally.name} atacou ${foe.name}, mas errou (${atkTotal} vs CA ${foe.ac ?? 13}).`, 'ally'));
+        logs.push(
+          makeLog(
+            round,
+            `${ally.name} ${pickLang(lang, 'atacou', 'attacked', 'a attaqué')} ${foe.name}, ${pickLang(lang, 'mas errou', 'but missed', 'mais a raté')} (${atkTotal} vs ${acLabel} ${foe.ac ?? 13}).`,
+            'ally',
+          ),
+        );
       }
       nextClash.synergy = clamp(nextClash.synergy + 8, 0, 100);
     }
@@ -1403,20 +1680,38 @@ export function resolveDnd52ClashRound(params: {
     // Stunned / Paralyzed / Incapacitated enemies skip their turn and clear 1-round stun
     if (eConds.some((c) => DND_CONDITIONS[c]?.incapacitated)) {
       enemy.conditions = eConds.filter((c) => c !== 'stunned' && c !== 'incapacitated');
-      logs.push(makeLog(round, `${enemy.name} perdeu o turno incapacitado!`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          `${enemy.name} ${pickLang(lang, 'perdeu o turno incapacitado!', 'lost their turn incapacitated!', 'a perdu son tour incapacité !')}`,
+          'enemy',
+        ),
+      );
       continue;
     }
 
     // Prone enemy spends movement standing up (and suffers Disadvantage if slowed)
     if (eConds.includes('prone')) {
       enemy.conditions = eConds.filter((c) => c !== 'prone');
-      logs.push(makeLog(round, `${enemy.name} gastou esforço para se levantar do chão.`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          `${enemy.name} ${pickLang(lang, 'gastou esforço para se levantar do chão.', 'spent effort standing back up.', 's’est relevé du sol.')}`,
+          'enemy',
+        ),
+      );
     }
 
     const intent = enemy.nextIntent;
     if (intent.kind === 'defend') {
       enemy.ac = Math.min(22, (enemy.ac ?? 13) + 1);
-      logs.push(makeLog(round, `${enemy.name} assumiu postura defensiva (+1 CA).`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          `${enemy.name} ${pickLang(lang, 'assumiu postura defensiva', 'took a defensive stance', 'a pris une posture défensive')} (+1 ${acLabel}).`,
+          'enemy',
+        ),
+      );
       continue;
     }
 
@@ -1424,7 +1719,13 @@ export function resolveDnd52ClashRound(params: {
     if (nextClash.archetype === 'siege' && intent.target === 'barricade') {
       const bDmg = Math.max(4, rollDiceFormula(intent.damageDice ?? enemy.damageDice ?? '1d8+2').total);
       nextClash.barricadeHp = clamp((nextClash.barricadeHp ?? 100) - bDmg, 0, nextClash.barricadeMaxHp ?? 100);
-      logs.push(makeLog(round, `${enemy.name} golpeou a barricada (−${bDmg} Integridade)!`, 'enemy'));
+      logs.push(
+        makeLog(
+          round,
+          `${enemy.name} ${pickLang(lang, 'golpeou a barricada', 'struck the barricade', 'a frappé la barricade')} (−${bDmg} ${pickLang(lang, 'Integridade', 'Integrity', 'Intégrité')})!`,
+          'enemy',
+        ),
+      );
       continue;
     }
 
@@ -1435,9 +1736,10 @@ export function resolveDnd52ClashRound(params: {
       const rawDmg = Math.max(1, rollDiceFormula(intent.damageDice ?? enemy.damageDice ?? '2d6').total + dm.dmgMod);
       const saveRoll = resolveDndSavingThrow(nextPlayer, saveAbility, saveDc, intent.label, {
         rollMode: nextClash.dodgeActive && saveAbility === 'dex' ? 'advantage' : 'normal',
-        advantageSource: nextClash.dodgeActive && saveAbility === 'dex' ? 'Esquivar' : undefined,
+        advantageSource: nextClash.dodgeActive && saveAbility === 'dex' ? pickLang(lang, 'Esquivar', 'Dodge', 'Esquive') : undefined,
         difficulty: campaign.difficulty,
         partyNpcs: campaign.codex.npcs,
+        lang,
       });
       const finalHeroDmg = saveRoll.outcome === 'success' ? Math.max(1, Math.floor(rawDmg / 2)) : rawDmg;
       const applied = applyDndDamageWithTempHp(nextPlayer.vigor, curDnd.tempHp, finalHeroDmg);
@@ -1447,7 +1749,7 @@ export function resolveDnd52ClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `${enemy.name} usou ${intent.label} em área! Salvaguarda ${saveAbility.toUpperCase()} (${saveRoll.total} vs CD ${saveDc}): ${saveRoll.outcome === 'success' ? 'Passou (metade)' : 'Falhou'} −${finalHeroDmg} PV.`,
+          `${enemy.name} (${intent.label} · ${pickLang(lang, 'Área', 'AoE', 'Zone')})! ${pickLang(lang, 'Salvaguarda', 'Save', 'JdS')} ${saveAbility.toUpperCase()} (${saveRoll.total} vs ${dcLabel} ${saveDc}): ${saveRoll.outcome === 'success' ? pickLang(lang, 'Passou (metade)', 'Saved (half)', 'Réussi (moitié)') : pickLang(lang, 'Falhou', 'Failed', 'Raté')} −${finalHeroDmg} ${hpShort}.`,
           'enemy',
         ),
       );
@@ -1465,7 +1767,13 @@ export function resolveDnd52ClashRound(params: {
           const dmg = Math.max(1, rollDiceFormula(intent.damageDice ?? enemy.damageDice ?? '1d6+1').total + dm.dmgMod);
           ally.vigor = Math.max(0, ally.vigor - dmg);
           if (ally.vigor === 0) ally.downed = true;
-          logs.push(makeLog(round, `${enemy.name} acertou ${ally.name} (${atkTotal} vs CA ${allyAc}): −${dmg} PV${ally.downed ? ' (CAÍDO!)' : ''}.`, 'enemy'));
+          logs.push(
+            makeLog(
+              round,
+              `${enemy.name} -> ${ally.name} (${atkTotal} vs ${acLabel} ${allyAc}): −${dmg} ${hpShort}${ally.downed ? ` (${pickLang(lang, 'CAÍDO!', 'DOWN!', 'À TERRE !')})` : ''}.`,
+              'enemy',
+            ),
+          );
           if (
             !nextClash.reactionUsed &&
             nextPlayer.vigor > 0 &&
@@ -1476,10 +1784,22 @@ export function resolveDnd52ClashRound(params: {
             const sDmg = Math.max(1, rollDiceFormula(weapon.dice).total + weapon.damageBonus);
             enemy.hp = Math.max(0, enemy.hp - sDmg);
             enemy.slowedUntilRound = round + 1;
-            logs.push(makeLog(round, `⚔️ REAÇÃO SENTINELA: puniu ${enemy.name} por atacar ${ally.name} (−${sDmg} PV · Travado)!`, 'combo'));
+            logs.push(
+              makeLog(
+                round,
+                `⚔️ ${pickLang(lang, 'REAÇÃO SENTINELA: puniu', 'SENTINEL REACTION: punished', 'RÉACTION SENTINELLE : a puni')} ${enemy.name} (${ally.name}): −${sDmg} ${hpShort} · ${pickLang(lang, 'Travado', 'Stopped', 'Stoppé')}!`,
+                'combo',
+              ),
+            );
           }
         } else {
-          logs.push(makeLog(round, `${enemy.name} errou ${ally.name} (${atkTotal} vs CA ${allyAc})!`, 'enemy'));
+          logs.push(
+            makeLog(
+              round,
+              `${enemy.name} ${pickLang(lang, 'errou', 'missed', 'a raté')} ${ally.name} (${atkTotal} vs ${acLabel} ${allyAc})!`,
+              'enemy',
+            ),
+          );
         }
         continue;
       }
@@ -1492,7 +1812,13 @@ export function resolveDnd52ClashRound(params: {
         const dmg = Math.max(1, rollDiceFormula(enemy.damageDice ?? '1d6+1').total);
         standingAlly.vigor = Math.max(0, standingAlly.vigor - dmg);
         if (standingAlly.vigor === 0) standingAlly.downed = true;
-        logs.push(makeLog(round, `${enemy.name} avançou sobre ${standingAlly.name} (−${dmg} PV).`, 'enemy'));
+        logs.push(
+          makeLog(
+            round,
+            `${enemy.name} -> ${standingAlly.name} (−${dmg} ${hpShort}).`,
+            'enemy',
+          ),
+        );
       }
       continue;
     }
@@ -1529,7 +1855,7 @@ export function resolveDnd52ClashRound(params: {
         logs.push(
           makeLog(
             round,
-            `🛡️ REAÇÃO: Escudo Arcano (+5 CA → CA ${effectiveAc}) BLOQUEOU ${enemy.name} (${atkTotal})!`,
+            `🛡️ ${pickLang(lang, 'REAÇÃO: Escudo Arcano', 'REACTION: Shield Spell', 'RÉACTION : Bouclier Arcanique')} (+5 ${acLabel} → ${acLabel} ${effectiveAc}) ${pickLang(lang, 'BLOQUEOU', 'BLOCKED', 'A BLOQUÉ')} ${enemy.name} (${atkTotal})!`,
             'combo',
           ),
         );
@@ -1553,7 +1879,7 @@ export function resolveDnd52ClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `🛡️ REAÇÃO: Duelista Defensivo (+${pb} CA → CA ${effectiveAc}) aparou ${enemy.name} (${atkTotal})!`,
+          `🛡️ ${pickLang(lang, 'REAÇÃO: Duelista Defensivo', 'REACTION: Defensive Duelist', 'RÉACTION : Duelliste Défensif')} (+${pb} ${acLabel} → ${acLabel} ${effectiveAc}) ${pickLang(lang, 'aparou', 'parried', 'a paré')} ${enemy.name} (${atkTotal})!`,
           'combo',
         ),
       );
@@ -1565,7 +1891,7 @@ export function resolveDnd52ClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `${enemy.name} usou ${intent.label}, mas ERROU (${atkTotal} vs CA ${effectiveAc})!`,
+          `${enemy.name} (${intent.label}) ${pickLang(lang, 'ERROU', 'MISSED', 'A RATÉ')} (${atkTotal} vs ${acLabel} ${effectiveAc})!`,
           'enemy',
         ),
       );
@@ -1593,12 +1919,12 @@ export function resolveDnd52ClashRound(params: {
     ) {
       nextClash.reactionUsed = true;
       dmg = Math.max(1, Math.floor(dmg / 2));
-      reactionNote = ' [Esquiva Sobrenatural ½]';
+      reactionNote = ` [${pickLang(lang, 'Esquiva Sobrenatural ½', 'Uncanny Dodge ½', 'Esquive Instinctive ½')}]`;
     }
     // Heavy Armor Master: reduce physical damage by PB while wearing Heavy Armor
     if (isPhysical && curDnd.featIds.includes('heavy_armor_master') && baseAcInfo.armorCategory === 'heavy') {
       dmg = Math.max(1, dmg - pb);
-      reactionNote += ` [Armadura Maestra −${pb}]`;
+      reactionNote += ` [${pickLang(lang, 'Armadura Maestra', 'Heavy Armor Master', 'Maître Armure Lourde')} −${pb}]`;
     }
 
     const applied = applyDndDamageWithTempHp(nextPlayer.vigor, nextPlayer.dnd!.tempHp, dmg);
@@ -1617,7 +1943,7 @@ export function resolveDnd52ClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `🔥 RESISTÊNCIA IMPLACÁVEL (Orc)! ${nextPlayer.name} recusou cair e manteve 1 PV!`,
+          `🔥 ${pickLang(lang, 'RESISTÊNCIA IMPLACÁVEL (Orc)!', 'RELENTLESS ENDURANCE (Orc)!', 'ENDURANCE IMPLACABLE (Orc) !')} ${nextPlayer.name} ${pickLang(lang, 'recusou cair e manteve 1 PV!', 'refused to drop and kept 1 HP!', 'a refusé de tomber et garde 1 PV !')}`,
           'combo',
         ),
       );
@@ -1637,13 +1963,13 @@ export function resolveDnd52ClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `🛡️ ESCUDO DE SACRIFÍCIO (Rank 5)! ${guardian.name} interceptou o golpe mortal por você (+${interceptTempHp} PV Temp)!`,
+          `🛡️ ${pickLang(lang, 'ESCUDO DE SACRIFÍCIO (Rank 5)!', 'SACRIFICE SHIELD (Rank 5)!', 'BOUCLIER DU SACRIFICE (Rang 5) !')} ${guardian.name} ${pickLang(lang, 'interceptou o golpe mortal por você', 'intercepted the fatal blow for you', 'a intercepté le coup fatal pour vous')} (+${interceptTempHp} ${pickLang(lang, 'PV Temp', 'Temp HP', 'PV Temp.')})!`,
           'combo',
         ),
       );
       deltas.push({
         kind: 'bond',
-        label: `🛡️ Escudo de Sacrifício: ${guardian.name}`,
+        label: `🛡️ ${pickLang(lang, 'Escudo de Sacrifício:', 'Sacrifice Shield:', 'Bouclier du Sacrifice :')} ${guardian.name}`,
         positive: true,
       });
     }
@@ -1652,24 +1978,31 @@ export function resolveDnd52ClashRound(params: {
     let concNote = '';
     if (applied.hpLost > 0 && nextPlayer.dnd!.concentrationSpellId) {
       const concDc = Math.max(10, Math.floor(applied.hpLost / 2));
-      const cRoll = resolveDndSavingThrow(nextPlayer, 'con', concDc, 'Concentração', {
-        rollMode: nextPlayer.dnd!.featIds.includes('war_focus') ? 'advantage' : 'normal',
-        difficulty: campaign.difficulty,
-        partyNpcs: campaign.codex.npcs,
-      });
+      const cRoll = resolveDndSavingThrow(
+        nextPlayer,
+        'con',
+        concDc,
+        pickLang(lang, 'Concentração', 'Concentration', 'Concentration'),
+        {
+          rollMode: nextPlayer.dnd!.featIds.includes('war_focus') ? 'advantage' : 'normal',
+          difficulty: campaign.difficulty,
+          partyNpcs: campaign.codex.npcs,
+          lang,
+        },
+      );
       if (cRoll.outcome !== 'success') {
-        const lostSpell = getThemedSpellLabel(nextPlayer.dnd!.concentrationSpellId, theme);
+        const lostSpell = getThemedSpellLabel(nextPlayer.dnd!.concentrationSpellId, theme, false, false, lang);
         nextPlayer.dnd!.concentrationSpellId = null;
-        concNote = ` · Concentração em ${lostSpell} perdida!`;
+        concNote = ` · ${pickLang(lang, `Concentração em ${lostSpell} perdida!`, `Concentration on ${lostSpell} broken!`, `Concentration sur ${lostSpell} perdue !`)}`;
       } else {
-        concNote = ` · Concentração mantida (CON ${cRoll.total})`;
+        concNote = ` · ${pickLang(lang, 'Concentração mantida', 'Concentration kept', 'Concentration maintenue')} (CON ${cRoll.total})`;
       }
     }
 
     logs.push(
       makeLog(
         round,
-        `${enemy.name} acertou ${intent.label} (${atkTotal} vs CA ${effectiveAc}): −${dmg} PV${applied.absorbed > 0 ? ` (${applied.absorbed} absorvido)` : ''}${reactionNote}${concNote}.`,
+        `${enemy.name} -> ${intent.label} (${atkTotal} vs ${acLabel} ${effectiveAc}): −${dmg} ${hpShort}${applied.absorbed > 0 ? ` (${applied.absorbed} ${pickLang(lang, 'absorvido', 'absorbed', 'absorbé')})` : ''}${reactionNote}${concNote}.`,
         'enemy',
       ),
     );
@@ -1689,12 +2022,19 @@ export function resolveDnd52ClashRound(params: {
     );
     if (legBoss) {
       const legDc = clamp(12 + Math.floor(nextPlayer.level / 3), 12, 18);
-      const legRoll = resolveDndSavingThrow(nextPlayer, 'dex', legDc, 'Ação Lendária', {
-        rollMode: nextClash.dodgeActive ? 'advantage' : 'normal',
-        advantageSource: nextClash.dodgeActive ? 'Esquivar' : undefined,
-        difficulty: campaign.difficulty,
-        partyNpcs: campaign.codex.npcs,
-      });
+      const legRoll = resolveDndSavingThrow(
+        nextPlayer,
+        'dex',
+        legDc,
+        pickLang(lang, 'Ação Lendária', 'Legendary Action', 'Action Légendaire'),
+        {
+          rollMode: nextClash.dodgeActive ? 'advantage' : 'normal',
+          advantageSource: nextClash.dodgeActive ? pickLang(lang, 'Esquivar', 'Dodge', 'Esquive') : undefined,
+          difficulty: campaign.difficulty,
+          partyNpcs: campaign.codex.npcs,
+          lang,
+        },
+      );
       const rawLegDmg = Math.max(
         2,
         rollDiceFormula('1d6').total + Math.max(1, Math.floor(nextPlayer.level / 2)) + dm.dmgMod,
@@ -1712,7 +2052,7 @@ export function resolveDnd52ClashRound(params: {
       logs.push(
         makeLog(
           round,
-          `👑 AÇÃO LENDÁRIA (${legBoss.name}): Investida Implacável! Salvaguarda DES (${legRoll.total} vs CD ${legDc}): ${legRoll.outcome === 'success' ? 'Passou (½)' : 'Falhou'} −${legDmg} PV.`,
+          `👑 ${pickLang(lang, 'AÇÃO LENDÁRIA', 'LEGENDARY ACTION', 'ACTION LÉGENDAIRE')} (${legBoss.name}): ${pickLang(lang, 'Investida Implacável!', 'Relentless Surge!', 'Assaut Implacable !')} ${pickLang(lang, 'Salvaguarda DES', 'DEX Save', 'JdS DEX')} (${legRoll.total} vs ${dcLabel} ${legDc}): ${legRoll.outcome === 'success' ? pickLang(lang, 'Passou (½)', 'Saved (½)', 'Réussi (½)') : pickLang(lang, 'Falhou', 'Failed', 'Raté')} −${legDmg} ${hpShort}.`,
           'combo',
         ),
       );
@@ -1777,7 +2117,7 @@ export function resolveDnd52ClashRound(params: {
         idx === 0 && enemy.isBoss
           ? {
               kind: 'heavy_attack',
-              label: 'Golpe Carregado',
+              label: pickLang(lang, 'Golpe Carregado', 'Charged Strike', 'Frappe Chargée'),
               damage: Math.round(avg * 1.35),
               damageDice: dice,
               damageType: enemy.damageType ?? 'slashing',
@@ -1786,7 +2126,7 @@ export function resolveDnd52ClashRound(params: {
           : idx === 1 && enemy.isBoss && nextPlayer.level >= 3
             ? {
                 kind: 'special',
-                label: 'Investida em Área',
+                label: pickLang(lang, 'Investida em Área', 'Area Onslaught', 'Assaut de Zone'),
                 damage: avg,
                 damageDice: dice,
                 damageType: enemy.damageType ?? 'fire',
@@ -1796,7 +2136,7 @@ export function resolveDnd52ClashRound(params: {
               }
             : {
                 kind: 'attack',
-                label: 'Ataque Direto',
+                label: pickLang(lang, 'Ataque Direto', 'Direct Attack', 'Attaque Directe'),
                 damage: avg,
                 damageDice: dice,
                 damageType: enemy.damageType ?? 'slashing',
@@ -1816,13 +2156,13 @@ export function resolveDnd52ClashRound(params: {
       if (nextClash.allies.length > 0) affinityBonus += 5;
       deltas.push({
         kind: 'quest',
-        label: `Vitória D&D 5.2: ${nextClash.title} (+${xpBonus} XP)`,
+        label: `${pickLang(lang, 'Vitória D&D 5.2:', 'D&D 5.2 Victory:', 'Victoire D&D 5.2 :')} ${nextClash.title} (+${xpBonus} XP)`,
         positive: true,
       });
     } else {
       deltas.push({
         kind: 'crisis',
-        label: `Derrota em ${nextClash.title}`,
+        label: `${pickLang(lang, 'Derrota em', 'Defeat in', 'Défaite dans')} ${nextClash.title}`,
         positive: false,
       });
     }

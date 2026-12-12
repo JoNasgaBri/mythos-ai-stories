@@ -12,28 +12,37 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LOCATION_KIND_META } from '../engine/rpgSystem';
+import { useI18n } from '../i18n';
+import { getLocationKindLabel } from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import type { LocationRecord } from '../types/game';
 
 type TilePresetId = 'dark' | 'satellite' | 'streets';
 
 const TILE_PRESETS: Record<
   TilePresetId,
-  { label: string; url: string; attribution: string; maxZoom: number }
+  { pt: string; en: string; fr: string; url: string; attribution: string; maxZoom: number }
 > = {
   dark: {
-    label: 'Tático Escuro',
+    pt: 'Tático Escuro',
+    en: 'Tactical Dark',
+    fr: 'Tactique Sombre',
     url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
     attribution: '&copy; OpenStreetMap &copy; CARTO',
     maxZoom: 19,
   },
   satellite: {
-    label: 'Satélite',
+    pt: 'Satélite',
+    en: 'Satellite',
+    fr: 'Satellite',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     attribution: '&copy; Esri World Imagery',
     maxZoom: 18,
   },
   streets: {
-    label: 'Urbano',
+    pt: 'Urbano',
+    en: 'Streets',
+    fr: 'Urbain',
     url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
     attribution: '&copy; OpenStreetMap &copy; CARTO',
     maxZoom: 19,
@@ -77,6 +86,8 @@ export function RealWorldLeafletMap({
   onSelectLocation,
   onSyncGeo,
 }: RealWorldLeafletMapProps) {
+  const { language } = useI18n();
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
@@ -229,10 +240,11 @@ export function RealWorldLeafletMap({
         zIndexOffset: isCurrent ? 900 : isSelected ? 700 : isStronghold ? 500 : 100,
       });
 
+      const kindLabel = getLocationKindLabel(kind, language);
       const tooltipHtml = `
         <div class="mythos-leaflet-tip">
           <strong>${escapeHtml(loc.name)}</strong>
-          ${loc.region ? `<span>${escapeHtml(loc.region)} · ${escapeHtml(kindMeta.label)}</span>` : `<span>${escapeHtml(kindMeta.label)}</span>`}
+          ${loc.region ? `<span>${escapeHtml(loc.region)} · ${escapeHtml(kindLabel)}</span>` : `<span>${escapeHtml(kindLabel)}</span>`}
         </div>
       `;
 
@@ -267,6 +279,7 @@ export function RealWorldLeafletMap({
     strongholdLocation,
     selectedId,
     defaultZoom,
+    language,
     onSelectLocation,
   ]);
 
@@ -315,9 +328,9 @@ export function RealWorldLeafletMap({
       <div className="pointer-events-none absolute top-3 left-3 z-[400] flex flex-wrap items-center gap-2">
         <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md">
           <Globe2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>{regionLabel || 'Mapa Real (GPS)'}</span>
+          <span>{regionLabel || t('Mapa Real (GPS)', 'Real Map (GPS)', 'Carte Réelle (GPS)')}</span>
           <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-            {geoLocations.length} pins
+            {geoLocations.length} {t('pinos', 'pins', 'repères')}
           </span>
         </div>
 
@@ -333,7 +346,7 @@ export function RealWorldLeafletMap({
             ) : (
               <Sparkles className="h-3 w-3" />
             )}
-            <span>+{missingGeoCount} sem GPS · Sincronizar</span>
+            <span>+{missingGeoCount} {t('sem GPS · Sincronizar', 'no GPS · Sync', 'sans GPS · Synchroniser')}</span>
           </button>
         ) : null}
       </div>
@@ -343,6 +356,7 @@ export function RealWorldLeafletMap({
         <Layers className="ml-2 mr-1 h-3.5 w-3.5 text-[var(--text-muted)]" />
         {(Object.keys(TILE_PRESETS) as TilePresetId[]).map((presetKey) => {
           const active = tilePreset === presetKey;
+          const preset = TILE_PRESETS[presetKey];
           return (
             <button
               key={presetKey}
@@ -354,7 +368,7 @@ export function RealWorldLeafletMap({
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {TILE_PRESETS[presetKey].label}
+              {pickLang(language, preset.pt, preset.en, preset.fr)}
             </button>
           );
         })}
@@ -365,7 +379,7 @@ export function RealWorldLeafletMap({
         <button
           type="button"
           onClick={handleFocusPlayer}
-          title="Centralizar na sua posição atual"
+          title={t('Centralizar na sua posição atual', 'Center on your current position', 'Centrer sur votre position actuelle')}
           className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 text-[var(--accent)] shadow-lg backdrop-blur-md transition hover:border-[var(--accent)]/60 hover:bg-[var(--bg-elevated)]"
         >
           <Crosshair className="h-4 w-4" />
@@ -373,7 +387,7 @@ export function RealWorldLeafletMap({
         <button
           type="button"
           onClick={handleFitAll}
-          title="Enquadrar todos os locais"
+          title={t('Enquadrar todos os locais', 'Fit all locations', 'Tout afficher')}
           className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 text-[var(--text-secondary)] shadow-lg backdrop-blur-md transition hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
         >
           <Maximize2 className="h-4 w-4" />
@@ -382,7 +396,7 @@ export function RealWorldLeafletMap({
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
-            title="Aproximar"
+            title={t('Aproximar', 'Zoom in', 'Zoomer')}
             className="flex h-8 w-9 items-center justify-center border-b border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
           >
             <Plus className="h-4 w-4" />
@@ -390,7 +404,7 @@ export function RealWorldLeafletMap({
           <button
             type="button"
             onClick={() => mapRef.current?.zoomOut()}
-            title="Afastar"
+            title={t('Afastar', 'Zoom out', 'Dézoomer')}
             className="flex h-8 w-9 items-center justify-center text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
           >
             <Minus className="h-4 w-4" />
@@ -406,12 +420,14 @@ export function RealWorldLeafletMap({
               <Globe2 className="h-6 w-6" />
             </div>
             <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-              Geolocalizar locais no Mapa Real
+              {t('Geolocalizar locais no Mapa Real', 'Geolocate locations on Real Map', 'Géolocaliser les lieux sur la Carte Réelle')}
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              A IA identifica automaticamente os bairros, avenidas e pontos reais
-              da sua crônica ({totalLocationsCount} locais descobertos) e posiciona
-              cada pino nas coordenadas GPS reais.
+              {t(
+                `A IA identifica automaticamente os bairros, avenidas e pontos reais da sua crônica (${totalLocationsCount} locais descobertos) e posiciona cada pino nas coordenadas GPS reais.`,
+                `AI automatically identifies districts, avenues, and real landmarks in your chronicle (${totalLocationsCount} discovered locations) and plots every pin on real GPS coordinates.`,
+                `L’IA identifie automatiquement les quartiers, avenues et lieux réels de votre chronique (${totalLocationsCount} lieux découverts) et place chaque repère aux coordonnées GPS réelles.`,
+              )}
             </p>
             <button
               type="button"
@@ -422,12 +438,12 @@ export function RealWorldLeafletMap({
               {isSyncingGeo ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Mapeando coordenadas GPS...</span>
+                  <span>{t('Mapeando coordenadas GPS...', 'Mapping GPS coordinates...', 'Cartographie GPS...')}</span>
                 </>
               ) : (
                 <>
                   <Sparkles className="h-4 w-4" />
-                  <span>Sincronizar GPS com IA</span>
+                  <span>{t('Sincronizar GPS com IA', 'Sync GPS with AI', 'Synchroniser GPS avec l’IA')}</span>
                 </>
               )}
             </button>

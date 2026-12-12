@@ -46,7 +46,6 @@ import {
   ORG_HIERARCHY_STRUCTURE_META,
   ORG_OPERATION_KIND_META,
   ORG_OUTPOST_SPECIALTY_META,
-  ORG_POLICY_META,
   ORG_RANK_META,
   ORG_RANK_ORDER,
   resolveFactionHierarchy,
@@ -57,6 +56,18 @@ import {
   defaultBaseSuppliesForTheme,
   getSupplyMetaForTheme,
 } from '../engine/rpgSystem';
+import { fmtNumberForLang, pickLang } from '../i18n/pure';
+import {
+  getFactionHierarchyText,
+  getFactionTreatyText,
+  getOrgArchetypeText,
+  getOrgDivisionText,
+  getOrgOpKindText,
+  getOrgOutpostText,
+  getOrgPolicyText,
+  getOrgRankText,
+  getOrgStructureText,
+} from '../i18n/catalogLocalizers';
 import type {
   Campaign,
   FactionHierarchyStyle,
@@ -177,18 +188,18 @@ const ALL_OUTPOST_SPECIALTIES: OrgOutpostSpecialty[] = [
 ];
 
 const DUTY_BADGE = {
-  available: { label: 'Na Base', color: '#4ade80' },
-  in_party: { label: 'Com Você', color: '#38bdf8' },
-  on_mission: { label: 'Em Missão', color: '#fbbf24' },
-  injured: { label: 'Ferido', color: '#f472b6' },
-  captured: { label: 'Capturado!', color: '#f87171' },
+  available: { pt: 'Na Base', en: 'At Base', fr: 'À la Base', color: '#4ade80' },
+  in_party: { pt: 'Com Você', en: 'In Party', fr: 'Avec Vous', color: '#38bdf8' },
+  on_mission: { pt: 'Em Missão', en: 'On Mission', fr: 'En Mission', color: '#fbbf24' },
+  injured: { pt: 'Ferido', en: 'Injured', fr: 'Blessé', color: '#f472b6' },
+  captured: { pt: 'Capturado!', en: 'Captured!', fr: 'Capturé !', color: '#f87171' },
 } as const;
 
 const DIFF_LABEL = {
-  low: { label: 'Baixa', color: '#4ade80' },
-  medium: { label: 'Média', color: '#fbbf24' },
-  high: { label: 'Alta', color: '#fb923c' },
-  extreme: { label: 'Extrema', color: '#f87171' },
+  low: { pt: 'Baixa', en: 'Low', fr: 'Faible', color: '#4ade80' },
+  medium: { pt: 'Média', en: 'Medium', fr: 'Moyenne', color: '#fbbf24' },
+  high: { pt: 'Alta', en: 'High', fr: 'Élevée', color: '#fb923c' },
+  extreme: { pt: 'Extrema', en: 'Extreme', fr: 'Extrême', color: '#f87171' },
 } as const;
 
 export function OrganizationModal({
@@ -222,10 +233,20 @@ export function OrganizationModal({
   onCreateFaction,
   onNegotiateFactionInChat,
 }: OrganizationModalProps) {
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
+  const standingLabel = (st: FactionStanding) =>
+    st === 'allied'
+      ? t('Aliada', 'Allied', 'Alliée')
+      : st === 'wary'
+        ? t('Cautelosa', 'Wary', 'Méfiante')
+        : st === 'hostile'
+          ? t('Hostil', 'Hostile', 'Hostile')
+          : t('Neutra', 'Neutral', 'Neutre');
+
   const org = campaign.organization;
-  const currencyLabel = campaign.player.currency?.label ?? 'Ouro';
+  const currencyLabel = campaign.player.currency?.label ?? t('Ouro', 'Gold', 'Or');
   const currencyAmount = campaign.player.currency?.amount ?? 0;
-  const supplyMeta = getSupplyMetaForTheme(campaign.world.primaryTheme);
+  const supplyMeta = getSupplyMetaForTheme(campaign.world.primaryTheme, language);
   const supplies =
     campaign.stronghold?.supplies ??
     defaultBaseSuppliesForTheme(campaign.world.primaryTheme);
@@ -233,10 +254,21 @@ export function OrganizationModal({
 
   // Founding wizard local state
   const defaultArch = getDefaultArchetypeForTheme(campaign.world.primaryTheme);
+  const locOrigin = campaign.currentLocation.split(',')[0] || campaign.world.title;
   const [draftName, setDraftName] = useState(
-    `Vanguarda de ${campaign.currentLocation.split(',')[0] || campaign.world.title}`,
+    language === 'en'
+      ? `Vanguard of ${locOrigin}`
+      : language === 'fr'
+        ? `Avant-Garde de ${locOrigin}`
+        : `Vanguarda de ${locOrigin}`,
   );
-  const [draftMotto, setDraftMotto] = useState('Unidos sob qualquer tempestade.');
+  const [draftMotto, setDraftMotto] = useState(
+    t(
+      'Unidos sob qualquer tempestade.',
+      'United through any storm.',
+      'Unis sous toute tempête.',
+    ),
+  );
   const [draftArchetype, setDraftArchetype] =
     useState<OrganizationArchetype>(defaultArch);
   const [founderIds, setFounderIds] = useState<string[]>(() =>
@@ -260,7 +292,9 @@ export function OrganizationModal({
   const [showNewFactionForm, setShowNewFactionForm] = useState(false);
   const [newFacName, setNewFacName] = useState('');
   const [newFacDesc, setNewFacDesc] = useState('');
-  const [newFacInfluence, setNewFacInfluence] = useState('Regional');
+  const [newFacInfluence, setNewFacInfluence] = useState(() =>
+    t('Regional', 'Regional', 'Régionale'),
+  );
   const [newFacStyle, setNewFacStyle] = useState<FactionHierarchyStyle>('guild');
   const [newFacLeader, setNewFacLeader] = useState('');
   const [newFacStanding, setNewFacStanding] = useState<FactionStanding>('neutral');
@@ -302,8 +336,8 @@ export function OrganizationModal({
   );
 
   const chemistry = useMemo(
-    () => (org ? evaluateRosterChemistry(org, campaign.codex.npcs) : null),
-    [org, campaign.codex.npcs],
+    () => (org ? evaluateRosterChemistry(org, campaign.codex.npcs, language) : null),
+    [org, campaign.codex.npcs, language],
   );
 
   const tierInfo = useMemo(
@@ -343,8 +377,9 @@ export function OrganizationModal({
       squadNpcs,
       selectedVehicle,
       campaign.codex.factions,
+      language,
     );
-  }, [org, selectedOp, squadNpcs, selectedVehicle, campaign.codex.factions]);
+  }, [org, selectedOp, squadNpcs, selectedVehicle, campaign.codex.factions, language]);
 
   if (!open) return null;
 
@@ -378,7 +413,7 @@ export function OrganizationModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Comando da Organização"
+      aria-label={t('Comando da Organização', 'Organization Command', 'Commandement de l’Organisation')}
     >
       <div
         className="animate-modal-spring flex h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-t-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl sm:h-[90vh] sm:rounded-3xl"
@@ -395,12 +430,16 @@ export function OrganizationModal({
               <h2 className="truncate font-display text-sm font-semibold text-[var(--text-primary)] sm:text-base">
                 {org
                   ? org.name
-                  : `Fundar ${getOrgRailLabelForTheme(campaign.world.primaryTheme)}`}
+                  : `${t('Fundar', 'Found', 'Fonder')} ${getOrgRailLabelForTheme(campaign.world.primaryTheme, language)}`}
               </h2>
               <p className="truncate text-[11px] text-[var(--text-muted)]">
                 {org
-                  ? `${ORG_ARCHETYPE_META[org.archetype].label} · Tier ${tierInfo.tier} · ${orgMembers.length} membros`
-                  : 'Organize aliados, contrate mercenários, despache esquadrões e controle territórios'}
+                  ? `${getOrgArchetypeText(org.archetype, language).label} · ${t('Tier', 'Tier', 'Rang')} ${tierInfo.tier} · ${orgMembers.length} ${t('membros', 'members', 'membres')}`
+                  : t(
+                      'Organize aliados, contrate mercenários, despache esquadrões e controle territórios',
+                      'Organize allies, hire mercenaries, dispatch squads, and control territories',
+                      'Organisez vos alliés, recrutez des mercenaires, déployez des escouades et contrôlez des territoires',
+                    )}
               </p>
             </div>
           </div>
@@ -409,13 +448,13 @@ export function OrganizationModal({
             <span className="hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[#fbbf24] sm:inline-flex">
               <Coins className="h-3.5 w-3.5" />
               <span>
-                {currencyAmount.toLocaleString()} {currencyLabel}
+                {fmtNumberForLang(currencyAmount, language)} {currencyLabel}
               </span>
             </span>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fechar Organização"
+              aria-label={t('Fechar Organização', 'Close Organization', 'Fermer l’Organisation')}
               className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
@@ -429,38 +468,52 @@ export function OrganizationModal({
             <div className="mx-auto max-w-3xl space-y-5">
               <div className="rounded-2xl border border-[var(--accent)]/35 bg-[var(--accent-soft)]/35 p-4">
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Crie sua própria{' '}
+                  {t('Crie sua própria', 'Create your own', 'Créez votre propre')}{' '}
                   <strong className="text-[var(--text-primary)]">
-                    Guilda, Companhia Mercenária, Comunidade ou Sindicato
+                    {t(
+                      'Guilda, Companhia Mercenária, Comunidade ou Sindicato',
+                      'Guild, Mercenary Company, Community, or Syndicate',
+                      'Guilde, Compagnie Mercenaire, Communauté ou Syndicat',
+                    )}
                   </strong>
-                  . Recrute especialistas, aloque divisões na base, reivindique
-                  postos avançados no Atlas e envie esquadrões autônomos em
-                  operações paralelas enquanto vive sua história.
+                  {t(
+                    '. Recrute especialistas, aloque divisões na base, reivindique postos avançados no Atlas e envie esquadrões autônomos em operações paralelas enquanto vive sua história.',
+                    '. Recruit specialists, assign base divisions, claim outposts across the Atlas, and dispatch autonomous squads on side operations while you play your story.',
+                    '. Recrutez des spécialistes, assignez des divisions à la base, revendiquez des avant-postes sur l’Atlas et envoyez des escouades autonomes en missions parallèles.',
+                  )}
                 </p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1.5">
                   <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Nome da Organização
+                    {t('Nome da Organização', 'Organization Name', 'Nom de l’Organisation')}
                   </span>
                   <input
                     type="text"
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
-                    placeholder="Ex.: Vanguarda de Redland, Companhia Cinza..."
+                    placeholder={t(
+                      'Ex.: Vanguarda de Redland, Companhia Cinza...',
+                      'e.g. Redland Vanguard, Grey Company...',
+                      'Ex. : Avant-Garde de Redland, Compagnie Grise...',
+                    )}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[16px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:text-sm"
                   />
                 </label>
                 <label className="block space-y-1.5">
                   <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Lema ou Doutrina
+                    {t('Lema ou Doutrina', 'Motto or Doctrine', 'Devise ou Doctrine')}
                   </span>
                   <input
                     type="text"
                     value={draftMotto}
                     onChange={(e) => setDraftMotto(e.target.value)}
-                    placeholder="Ex.: Ninguém fica para trás."
+                    placeholder={t(
+                      'Ex.: Ninguém fica para trás.',
+                      'e.g. No one gets left behind.',
+                      'Ex. : Personne n’est laissé pour compte.',
+                    )}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[16px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:text-sm"
                   />
                 </label>
@@ -468,11 +521,12 @@ export function OrganizationModal({
 
               <div>
                 <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Escolha o Tipo / Arquétipo
+                  {t('Escolha o Tipo / Arquétipo', 'Choose Type / Archetype', 'Choisissez le Type / Archétype')}
                 </span>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                   {ALL_ARCHETYPES.map((arch) => {
-                    const meta = ORG_ARCHETYPE_META[arch];
+                    const metaColor = ORG_ARCHETYPE_META[arch].color;
+                    const archText = getOrgArchetypeText(arch, language);
                     const selected = draftArchetype === arch;
                     return (
                       <button
@@ -488,19 +542,19 @@ export function OrganizationModal({
                         <div className="flex items-center justify-between gap-2">
                           <span
                             className="font-display text-xs font-bold"
-                            style={{ color: meta.color }}
+                            style={{ color: metaColor }}
                           >
-                            {meta.label}
+                            {archText.label}
                           </span>
                           {selected ? (
                             <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" />
                           ) : null}
                         </div>
                         <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
-                          {meta.tagline}
+                          {archText.tagline}
                         </p>
                         <p className="mt-2 rounded-lg bg-[var(--bg-canvas)]/70 px-2 py-1 text-[10px] font-medium text-[var(--text-primary)]">
-                          {meta.bonusLabel}
+                          {archText.bonusLabel}
                         </p>
                       </button>
                     );
@@ -512,7 +566,11 @@ export function OrganizationModal({
               0 ? (
                 <div>
                   <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Membros Fundadores (Aliados Já Conhecidos)
+                    {t(
+                      'Membros Fundadores (Aliados Já Conhecidos)',
+                      'Founding Members (Known Allies)',
+                      'Membres Fondateurs (Alliés Connus)',
+                    )}
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {campaign.codex.npcs
@@ -551,7 +609,13 @@ export function OrganizationModal({
                   onClick={() =>
                     onFoundOrganization({
                       name: draftName.trim(),
-                      motto: draftMotto.trim() || 'Força, lealdade e propósito.',
+                      motto:
+                        draftMotto.trim() ||
+                        t(
+                          'Força, lealdade e propósito.',
+                          'Strength, loyalty, and purpose.',
+                          'Force, loyauté et dessein.',
+                        ),
                       archetype: draftArchetype,
                       founderNpcIds: founderIds,
                     })
@@ -559,7 +623,7 @@ export function OrganizationModal({
                   className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-[#111] shadow-lg transition hover:brightness-110 disabled:opacity-45"
                 >
                   <Crown className="h-4 w-4" />
-                  <span>Fundar Organização</span>
+                  <span>{t('Fundar Organização', 'Found Organization', 'Fonder l’Organisation')}</span>
                 </button>
               </div>
             </div>
@@ -570,17 +634,17 @@ export function OrganizationModal({
             <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 sm:px-5">
               {(
                 [
-                  { id: 'overview', label: 'Comando & Leis', icon: Crown },
-                  { id: 'hierarchy', label: 'Hierarquia', icon: GitBranch },
+                  { id: 'overview', label: t('Comando & Leis', 'Command & Laws', 'Commandement & Lois'), icon: Crown },
+                  { id: 'hierarchy', label: t('Hierarquia', 'Hierarchy', 'Hiérarchie'), icon: GitBranch },
                   {
                     id: 'roster',
-                    label: `Membros (${orgMembers.length})`,
+                    label: `${t('Membros', 'Members', 'Membres')} (${orgMembers.length})`,
                     icon: Users,
                     badge: capturedCount > 0 ? capturedCount : undefined,
                   },
                   {
                     id: 'operations',
-                    label: 'Esquadrões & Ops',
+                    label: t('Esquadrões & Ops', 'Squads & Ops', 'Escouades & Ops'),
                     icon: Swords,
                     badge:
                       readyOpsCount > 0
@@ -591,12 +655,12 @@ export function OrganizationModal({
                   },
                   {
                     id: 'outposts',
-                    label: `Postos (${org.outposts.length})`,
+                    label: `${t('Postos', 'Outposts', 'Avant-Postes')} (${org.outposts.length})`,
                     icon: MapPin,
                   },
                   {
                     id: 'diplomacy',
-                    label: `Facções (${campaign.codex.factions.length})`,
+                    label: `${t('Facções', 'Factions', 'Factions')} (${campaign.codex.factions.length})`,
                     icon: Handshake,
                   },
                 ] as Array<{
@@ -645,7 +709,7 @@ export function OrganizationModal({
                     <div className="flex flex-wrap items-center gap-2">
                       <ScrollText className="h-4 w-4 text-[var(--accent)]" />
                       <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-                        Relatório de Operação · {lastReportBanner.opTitle}
+                        {t('Relatório de Operação', 'Operation Report', 'Rapport d’Opération')} · {lastReportBanner.opTitle}
                       </span>
                       <span className="font-mono-tech rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
                         {lastReportBanner.rollSummary}
@@ -680,7 +744,8 @@ export function OrganizationModal({
               {activeTab === 'hierarchy' ? (
                 (() => {
                   const hier = resolveOrgHierarchy(org);
-                  const structMeta = ORG_HIERARCHY_STRUCTURE_META[hier.structure];
+                  const structColor = ORG_HIERARCHY_STRUCTURE_META[hier.structure].color;
+                  const structText = getOrgStructureText(hier.structure, language);
                   const groupedRanks: Array<{ rank: OrgRank; members: typeof orgMembers }> = (
                     ['commander', 'lieutenant', 'specialist', 'member', 'recruit', 'hired_merc'] as OrgRank[]
                   ).map((rk) => ({
@@ -695,26 +760,31 @@ export function OrganizationModal({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                              Estrutura de Poder & Governança
+                              {t('Estrutura de Poder & Governança', 'Power Structure & Governance', 'Structure de Pouvoir & Gouvernance')}
                             </h3>
                             <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                              Escolha o modelo hierárquico da sua organização — altera bônus de operação, moral e manutenção.
+                              {t(
+                                'Escolha o modelo hierárquico da sua organização — altera bônus de operação, moral e manutenção.',
+                                'Choose your organization’s hierarchy model — alters operation bonuses, morale, and upkeep.',
+                                'Choisissez le modèle hiérarchique de votre organisation — modifie les bonus d’opération, le moral et l’entretien.',
+                              )}
                             </p>
                           </div>
                           <span
                             className="rounded-full px-2.5 py-1 text-[10px] font-bold"
                             style={{
-                              backgroundColor: `${structMeta.color}20`,
-                              color: structMeta.color,
+                              backgroundColor: `${structColor}20`,
+                              color: structColor,
                             }}
                           >
-                            Ativo: {structMeta.short}
+                            {t('Ativo:', 'Active:', 'Actif :')} {structText.short}
                           </span>
                         </div>
 
                         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                           {ALL_HIERARCHY_STRUCTURES.map((st) => {
-                            const sm = ORG_HIERARCHY_STRUCTURE_META[st];
+                            const smColor = ORG_HIERARCHY_STRUCTURE_META[st].color;
+                            const smText = getOrgStructureText(st, language);
                             const isCur = hier.structure === st;
                             return (
                               <button
@@ -730,16 +800,16 @@ export function OrganizationModal({
                                 <div className="flex items-center justify-between gap-2">
                                   <span
                                     className="font-display text-xs font-bold"
-                                    style={{ color: sm.color }}
+                                    style={{ color: smColor }}
                                   >
-                                    {sm.label}
+                                    {smText.label}
                                   </span>
                                   {isCur ? (
                                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                                   ) : null}
                                 </div>
                                 <p className="mt-1 text-[10px] leading-snug text-[var(--text-secondary)]">
-                                  {sm.bonusSummary}
+                                  {smText.bonusSummary}
                                 </p>
                               </button>
                             );
@@ -752,10 +822,14 @@ export function OrganizationModal({
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                              Cadeia de Comando & Patentes
+                              {t('Cadeia de Comando & Patentes', 'Chain of Command & Ranks', 'Chaîne de Commandement & Grades')}
                             </h3>
                             <p className="text-[11px] text-[var(--text-muted)]">
-                              Promova oficiais para desbloquear bônus de esquadrão (+1 a +3) e ampliar o poder das divisões.
+                              {t(
+                                'Promova oficiais para desbloquear bônus de esquadrão (+1 a +3) e ampliar o poder das divisões.',
+                                'Promote officers to unlock squad bonuses (+1 to +3) and expand division power.',
+                                'Promeut des officiers pour débloquer des bonus d’escouade (+1 à +3) et accroître la puissance des divisions.',
+                              )}
                             </p>
                           </div>
                           <button
@@ -764,7 +838,11 @@ export function OrganizationModal({
                             className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
                           >
                             <Pencil className="h-3 w-3" />
-                            <span>{showRankTitlesEditor ? 'Fechar Títulos' : 'Personalizar Títulos'}</span>
+                            <span>
+                              {showRankTitlesEditor
+                                ? t('Fechar Títulos', 'Close Titles', 'Fermer les Titres')
+                                : t('Personalizar Títulos', 'Customize Titles', 'Personnaliser les Titres')}
+                            </span>
                           </button>
                         </div>
 
@@ -773,11 +851,11 @@ export function OrganizationModal({
                             {ORG_RANK_ORDER.map((rk) => (
                               <label key={rk} className="block">
                                 <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-                                  Patente ({rk})
+                                  {t('Patente', 'Rank', 'Grade')} ({getOrgRankText(rk, language).defaultLabel})
                                 </span>
                                 <input
                                   type="text"
-                                  value={hier.rankTitles?.[rk] ?? getEffectiveRankTitle(org, rk)}
+                                  value={hier.rankTitles?.[rk] ?? getEffectiveRankTitle(org, rk, undefined, language)}
                                   onChange={(e) =>
                                     onUpdateOrgHierarchy?.({
                                       rankTitles: { [rk]: e.target.value },
@@ -803,11 +881,11 @@ export function OrganizationModal({
                                     {campaign.player.name}
                                   </span>
                                   <span className="rounded-full bg-[#fbbf24]/20 px-2 py-0.5 text-[10px] font-bold text-[#fbbf24]">
-                                    {getEffectiveRankTitle(org, 'leader')}
+                                    {getEffectiveRankTitle(org, 'leader', undefined, language)}
                                   </span>
                                 </div>
                                 <p className="text-[10px] text-[var(--text-secondary)]">
-                                  Topo da Hierarquia · Nv.{campaign.player.level} · Comando Supremo
+                                  {t('Topo da Hierarquia', 'Top of Hierarchy', 'Sommet de la Hiérarchie')} · {t('Nv.', 'Lv.', 'Niv.')}{campaign.player.level} · {t('Comando Supremo', 'Supreme Command', 'Commandement Suprême')}
                                 </p>
                               </div>
                             </div>
@@ -818,7 +896,8 @@ export function OrganizationModal({
                         <div className="space-y-2.5">
                           {groupedRanks.map(({ rank, members: rankMembers }) => {
                             const rMeta = ORG_RANK_META[rank];
-                            const title = getEffectiveRankTitle(org, rank);
+                            const rText = getOrgRankText(rank, language);
+                            const title = getEffectiveRankTitle(org, rank, undefined, language);
                             return (
                               <div
                                 key={rank}
@@ -836,17 +915,21 @@ export function OrganizationModal({
                                       {title}
                                     </span>
                                     <span className="text-[10px] text-[var(--text-muted)]">
-                                      {rMeta.description}
+                                      {rText.description}
                                     </span>
                                   </div>
                                   <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
-                                    {rankMembers.length} memb.
+                                    {rankMembers.length} {t('memb.', 'memb.', 'memb.')}
                                   </span>
                                 </div>
 
                                 {rankMembers.length === 0 ? (
                                   <p className="text-[11px] italic text-[var(--text-muted)]">
-                                    Nenhum integrante nesta patente ainda.
+                                    {t(
+                                      'Nenhum integrante nesta patente ainda.',
+                                      'No members at this rank yet.',
+                                      'Aucun membre à ce grade pour le moment.',
+                                    )}
                                   </p>
                                 ) : (
                                   <div className="flex flex-wrap gap-2">
@@ -860,7 +943,7 @@ export function OrganizationModal({
                                             {m.name}
                                           </span>
                                           <span className="ml-1.5 text-[10px] text-[var(--text-muted)]">
-                                            Nv.{m.level ?? 1} · {ORG_DIVISION_META[m.orgDivision ?? 'reserve'].short}
+                                            {t('Nv.', 'Lv.', 'Niv.')}{m.level ?? 1} · {getOrgDivisionText(m.orgDivision ?? 'reserve', language).short}
                                           </span>
                                         </div>
                                         {onPromoteDemoteMember ? (
@@ -869,7 +952,7 @@ export function OrganizationModal({
                                               type="button"
                                               disabled={rank === 'commander'}
                                               onClick={() => onPromoteDemoteMember(m.id, 'promote')}
-                                              title="Promover patente"
+                                              title={t('Promover patente', 'Promote rank', 'Promouvoir le grade')}
                                               className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--success)] hover:border-[var(--success)] disabled:opacity-30"
                                             >
                                               <ArrowUp className="h-3 w-3" />
@@ -878,7 +961,7 @@ export function OrganizationModal({
                                               type="button"
                                               disabled={rank === 'recruit'}
                                               onClick={() => onPromoteDemoteMember(m.id, 'demote')}
-                                              title="Rebaixar patente"
+                                              title={t('Rebaixar patente', 'Demote rank', 'Rétrograder le grade')}
                                               className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--warning)] hover:border-[var(--warning)] disabled:opacity-30"
                                             >
                                               <ArrowDown className="h-3 w-3" />
@@ -898,14 +981,23 @@ export function OrganizationModal({
                       {/* Division Commanders */}
                       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
                         <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                          Chefes de Divisão (+35% Poder na Divisão)
+                          {t(
+                            'Chefes de Divisão (+35% Poder na Divisão)',
+                            'Division Chiefs (+35% Division Power)',
+                            'Chefs de Division (+35 % Puissance de Division)',
+                          )}
                         </h3>
                         <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                          Nomeie um comandante responsável por cada setor estratégico.
+                          {t(
+                            'Nomeie um comandante responsável por cada setor estratégico.',
+                            'Appoint a commander in charge of each strategic sector.',
+                            'Nommez un commandant responsable de chaque secteur stratégique.',
+                          )}
                         </p>
                         <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                           {ALL_DIVISIONS.filter((d) => d !== 'reserve').map((div) => {
                             const dMeta = ORG_DIVISION_META[div];
+                            const dText = getOrgDivisionText(div, language);
                             const currentLeaderId = hier.divisionLeaders?.[div] ?? '';
                             return (
                               <div
@@ -916,7 +1008,7 @@ export function OrganizationModal({
                                   className="text-[11px] font-bold"
                                   style={{ color: dMeta.color }}
                                 >
-                                  {dMeta.label}
+                                  {dText.label}
                                 </div>
                                 <select
                                   value={currentLeaderId}
@@ -927,10 +1019,10 @@ export function OrganizationModal({
                                   }
                                   className="mt-1.5 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                                 >
-                                  <option value="">Sem chefe nomeado</option>
+                                  <option value="">{t('Sem chefe nomeado', 'No chief appointed', 'Aucun chef nommé')}</option>
                                   {orgMembers.map((m) => (
                                     <option key={m.id} value={m.id}>
-                                      {m.name} ({getEffectiveRankTitle(org, m.orgRank ?? 'member')})
+                                      {m.name} ({getEffectiveRankTitle(org, m.orgRank ?? 'member', undefined, language)})
                                     </option>
                                   ))}
                                 </select>
@@ -951,12 +1043,12 @@ export function OrganizationModal({
                   <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                        <span>Renome & Tier</span>
+                        <span>{t('Renome & Tier', 'Renown & Tier', 'Renommée & Rang')}</span>
                         <Crown className="h-3.5 w-3.5 text-[#fbbf24]" />
                       </div>
                       <div className="mt-1 flex items-baseline gap-2">
                         <span className="font-display text-xl font-bold text-[var(--text-primary)]">
-                          Tier {tierInfo.tier}
+                          {t('Tier', 'Tier', 'Rang')} {tierInfo.tier}
                         </span>
                         <span className="text-[11px] text-[var(--text-muted)]">
                           {org.renown}/{tierInfo.nextThreshold}
@@ -972,7 +1064,7 @@ export function OrganizationModal({
 
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                        <span>Moral Coletiva</span>
+                        <span>{t('Moral Coletiva', 'Collective Morale', 'Moral Collectif')}</span>
                         <Heart className="h-3.5 w-3.5 text-[#4ade80]" />
                       </div>
                       <div className="mt-1 flex items-baseline gap-2">
@@ -981,10 +1073,10 @@ export function OrganizationModal({
                         </span>
                         <span className="text-[11px] text-[var(--text-muted)]">
                           {org.morale >= 75
-                            ? 'Inspirada'
+                            ? t('Inspirada', 'Inspired', 'Inspiré')
                             : org.morale >= 45
-                              ? 'Estável'
-                              : 'Crítica'}
+                              ? t('Estável', 'Steady', 'Stable')
+                              : t('Crítica', 'Critical', 'Critique')}
                         </span>
                       </div>
                       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
@@ -1005,7 +1097,7 @@ export function OrganizationModal({
 
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                        <span>Notoriedade (Heat)</span>
+                        <span>{t('Notoriedade (Heat)', 'Notoriety (Heat)', 'Notoriété (Heat)')}</span>
                         <Flame className="h-3.5 w-3.5 text-[#f87171]" />
                       </div>
                       <div className="mt-1 flex items-baseline gap-2">
@@ -1013,7 +1105,7 @@ export function OrganizationModal({
                           {org.heat}%
                         </span>
                         <span className="text-[11px] text-[var(--text-muted)]">
-                          -{divisionSummary.dailyHeatCooling}/dia
+                          -{divisionSummary.dailyHeatCooling}/{t('dia', 'day', 'jour')}
                         </span>
                       </div>
                       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
@@ -1034,7 +1126,7 @@ export function OrganizationModal({
 
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                        <span>Defesa & Cura</span>
+                        <span>{t('Defesa & Cura', 'Defense & Healing', 'Défense & Soins')}</span>
                         <Shield className="h-3.5 w-3.5 text-[var(--accent)]" />
                       </div>
                       <div className="mt-1 flex items-baseline gap-2">
@@ -1042,11 +1134,15 @@ export function OrganizationModal({
                           +{divisionSummary.defenseBonus}
                         </span>
                         <span className="text-[11px] text-[var(--text-muted)]">
-                          Defesa
+                          {t('Defesa', 'Defense', 'Défense')}
                         </span>
                       </div>
                       <p className="mt-1.5 text-[10px] text-[var(--text-secondary)]">
-                        Enfermaria cura {divisionSummary.healingRateHoursPerDay}h/dia
+                        {t(
+                          `Enfermaria cura ${divisionSummary.healingRateHoursPerDay}h/dia`,
+                          `Infirmary heals ${divisionSummary.healingRateHoursPerDay}h/day`,
+                          `Infirmerie soigne ${divisionSummary.healingRateHoursPerDay}h/jour`,
+                        )}
                       </p>
                     </div>
                   </div>
@@ -1055,16 +1151,16 @@ export function OrganizationModal({
                   <div className="grid gap-3 lg:grid-cols-2">
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-4">
                       <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                        Balanço Diário (Virada do Dia)
+                        {t('Balanço Diário (Virada do Dia)', 'Daily Balance (Day Turn)', 'Bilan Quotidien (Changement de Jour)')}
                       </h3>
                       <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                        “{org.motto}” · {ORG_ARCHETYPE_META[org.archetype].bonusLabel}
+                        “{org.motto}” · {getOrgArchetypeText(org.archetype, language).bonusLabel}
                       </p>
 
                       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                         <div className="rounded-xl border border-[var(--success)]/30 bg-[var(--success)]/10 p-2.5">
                           <div className="text-[10px] font-semibold uppercase text-[var(--success)]">
-                            Produção / Dia
+                            {t('Produção / Dia', 'Production / Day', 'Production / Jour')}
                           </div>
                           <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--text-primary)]">
                             {divisionSummary.dailyYieldCurrency > 0 ? (
@@ -1089,7 +1185,11 @@ export function OrganizationModal({
                               divisionSummary.dailyYieldSupplies,
                             ).every((v) => !v) ? (
                               <li className="text-[var(--text-muted)]">
-                                Aloque membros em divisões ou reivindique postos.
+                                {t(
+                                  'Aloque membros em divisões ou reivindique postos.',
+                                  'Assign members to divisions or claim outposts.',
+                                  'Assignez des membres aux divisions ou revendiquez des avant-postes.',
+                                )}
                               </li>
                             ) : null}
                           </ul>
@@ -1097,16 +1197,16 @@ export function OrganizationModal({
 
                         <div className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-2.5">
                           <div className="text-[10px] font-semibold uppercase text-[var(--warning)]">
-                            Consumo / Dia
+                            {t('Consumo / Dia', 'Upkeep / Day', 'Consommation / Jour')}
                           </div>
                           <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--text-primary)]">
                             <li>
                               -{divisionSummary.dailyFoodConsumption}{' '}
-                              {supplyMeta.food.label} (estoque: {supplies.food})
+                              {supplyMeta.food.label} ({t('estoque', 'stock', 'réserve')}: {supplies.food})
                             </li>
                             <li>
                               -{divisionSummary.dailyWagesTotal} {currencyLabel}{' '}
-                              em salários
+                              {t('em salários', 'in wages', 'en salaires')}
                             </li>
                           </ul>
                         </div>
@@ -1115,7 +1215,7 @@ export function OrganizationModal({
 
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-4">
                       <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                        Química & Clima Interno da Equipe
+                        {t('Química & Clima Interno da Equipe', 'Team Chemistry & Internal Climate', 'Chimie & Climat Interne de l’Équipe')}
                       </h3>
                       <div className="mt-2.5 space-y-1.5 text-xs">
                         {chemistry.synergies.map((syn, i) => (
@@ -1139,8 +1239,11 @@ export function OrganizationModal({
                         {chemistry.synergies.length === 0 &&
                         chemistry.tensions.length === 0 ? (
                           <p className="text-[11px] text-[var(--text-muted)]">
-                            Recrute ou convide aliados para ativar sinergias de
-                            equipe.
+                            {t(
+                              'Recrute ou convide aliados para ativar sinergias de equipe.',
+                              'Recruit or invite allies to unlock team synergies.',
+                              'Recrutez ou invitez des alliés pour activer les synergies d’équipe.',
+                            )}
                           </p>
                         ) : null}
                       </div>
@@ -1150,24 +1253,24 @@ export function OrganizationModal({
                   {/* Internal Policies / Doctrines */}
                   <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-4">
                     <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                      Leis Internas & Doutrinas
+                      {t('Leis Internas & Doutrinas', 'Internal Laws & Doctrines', 'Lois Internes & Doctrines')}
                     </h3>
                     <div className="mt-3 grid gap-3 md:grid-cols-3">
                       {(
                         [
                           {
                             key: 'rations' as const,
-                            title: 'Política de Rações',
+                            title: t('Política de Rações', 'Rations Policy', 'Politique des Rations'),
                             options: ['generous', 'standard', 'strict'] as const,
                           },
                           {
                             key: 'conduct' as const,
-                            title: 'Código de Conduta',
+                            title: t('Código de Conduta', 'Code of Conduct', 'Code de Conduite'),
                             options: ['merciful', 'pragmatic', 'ruthless'] as const,
                           },
                           {
                             key: 'recruitment' as const,
-                            title: 'Regra de Recrutamento',
+                            title: t('Regra de Recrutamento', 'Recruitment Rule', 'Règle de Recrutement'),
                             options: ['open', 'selective', 'contract'] as const,
                           },
                         ] as const
@@ -1182,12 +1285,7 @@ export function OrganizationModal({
                           <div className="mt-2 flex flex-wrap gap-1">
                             {group.options.map((opt) => {
                               const current = org.policies[group.key] === opt;
-                              const meta = (
-                                ORG_POLICY_META[group.key] as Record<
-                                  string,
-                                  { label: string; hint: string }
-                                >
-                              )[opt];
+                              const meta = getOrgPolicyText(group.key, opt, language);
                               return (
                                 <button
                                   key={opt}
@@ -1207,14 +1305,7 @@ export function OrganizationModal({
                             })}
                           </div>
                           <p className="mt-2 text-[10px] leading-snug text-[var(--text-muted)]">
-                            {
-                              (
-                                ORG_POLICY_META[group.key] as Record<
-                                  string,
-                                  { label: string; hint: string }
-                                >
-                              )[org.policies[group.key]].hint
-                            }
+                            {getOrgPolicyText(group.key, org.policies[group.key], language).hint}
                           </p>
                         </div>
                       ))}
@@ -1225,7 +1316,7 @@ export function OrganizationModal({
                   {org.historyLog.length > 0 ? (
                     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-4">
                       <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Registro Recente da Organização
+                        {t('Registro Recente da Organização', 'Recent Organization Log', 'Journal Récent de l’Organisation')}
                       </h3>
                       <div className="mt-2 space-y-1.5">
                         {org.historyLog.slice(0, 6).map((item) => (
@@ -1237,7 +1328,7 @@ export function OrganizationModal({
                               {item.text}
                             </span>
                             <span className="shrink-0 font-mono-tech text-[10px] text-[var(--text-muted)]">
-                              D{item.day}
+                              {t('D', 'D', 'J')}{item.day}
                             </span>
                           </div>
                         ))}
@@ -1254,6 +1345,7 @@ export function OrganizationModal({
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                     {ALL_DIVISIONS.filter((d) => d !== 'reserve').map((div) => {
                       const meta = ORG_DIVISION_META[div];
+                      const divText = getOrgDivisionText(div, language);
                       const stats = divisionSummary.byDivision[div];
                       return (
                         <div
@@ -1265,14 +1357,14 @@ export function OrganizationModal({
                               className="text-[11px] font-bold"
                               style={{ color: meta.color }}
                             >
-                              {meta.short}
+                              {divText.short}
                             </span>
                             <span className="font-mono-tech rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
-                              Nv.{stats.level}
+                              {t('Nv.', 'Lv.', 'Niv.')}{stats.level}
                             </span>
                           </div>
                           <p className="mt-1 text-[10px] leading-tight text-[var(--text-muted)]">
-                            {stats.members.length} memb. · Poder {stats.power}
+                            {stats.members.length} {t('memb.', 'memb.', 'memb.')} · {t('Poder', 'Power', 'Puissance')} {stats.power}
                           </p>
                         </div>
                       );
@@ -1282,18 +1374,22 @@ export function OrganizationModal({
                   {/* Active Roster */}
                   <div>
                     <h3 className="mb-2.5 font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                      Membros da Organização ({orgMembers.length})
+                      {t('Membros da Organização', 'Organization Members', 'Membres de l’Organisation')} ({orgMembers.length})
                     </h3>
                     {orgMembers.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-xs text-[var(--text-muted)]">
-                        Nenhum membro recrutado ainda. Convide aliados conhecidos
-                        ou contrate especialistas abaixo!
+                        {t(
+                          'Nenhum membro recrutado ainda. Convide aliados conhecidos ou contrate especialistas abaixo!',
+                          'No members recruited yet. Invite known allies or hire specialists below!',
+                          'Aucun membre recruté pour l’instant. Invitez des alliés connus ou engagez des spécialistes ci-dessous !',
+                        )}
                       </p>
                     ) : (
                       <div className="grid gap-2.5 md:grid-cols-2">
                         {orgMembers.map((member) => {
                           const duty = getMemberDuty(member);
                           const dutyMeta = DUTY_BADGE[duty];
+                          const dutyLabel = pickLang(language, dutyMeta.pt, dutyMeta.en, dutyMeta.fr);
                           const div = member.orgDivision ?? 'reserve';
                           const curRank = member.orgRank ?? 'member';
                           const rankMeta = ORG_RANK_META[curRank];
@@ -1301,6 +1397,7 @@ export function OrganizationModal({
                             org,
                             curRank,
                             member.orgRankTitle,
+                            language,
                           );
                           const isDivLeader =
                             resolveOrgHierarchy(org).divisionLeaders?.[div] === member.id;
@@ -1322,7 +1419,7 @@ export function OrganizationModal({
                                         color: dutyMeta.color,
                                       }}
                                     >
-                                      {dutyMeta.label}
+                                      {dutyLabel}
                                       {duty === 'injured' && member.recoveryHoursLeft
                                         ? ` (${member.recoveryHoursLeft}h)`
                                         : ''}
@@ -1339,15 +1436,15 @@ export function OrganizationModal({
                                     </span>
                                     {isDivLeader ? (
                                       <span className="rounded bg-[#fbbf24]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#fbbf24]">
-                                        Chefe de Divisão
+                                        {t('Chefe de Divisão', 'Division Chief', 'Chef de Division')}
                                       </span>
                                     ) : null}
                                   </div>
                                   <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                                    {member.role} · Nv.{member.level ?? 1}
+                                    {member.role} · {t('Nv.', 'Lv.', 'Niv.')}{member.level ?? 1}
                                     {(member.dailyWage ?? 0) > 0
-                                      ? ` · ${member.dailyWage} ${currencyLabel}/dia`
-                                      : ' · Voluntário'}
+                                      ? ` · ${member.dailyWage} ${currencyLabel}/${t('dia', 'day', 'jour')}`
+                                      : ` · ${t('Voluntário', 'Volunteer', 'Volontaire')}`}
                                   </p>
                                 </div>
 
@@ -1358,7 +1455,7 @@ export function OrganizationModal({
                                         type="button"
                                         disabled={curRank === 'commander' || curRank === 'leader'}
                                         onClick={() => onPromoteDemoteMember(member.id, 'promote')}
-                                        title="Promover patente"
+                                        title={t('Promover patente', 'Promote rank', 'Promouvoir le grade')}
                                         className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--success)] hover:border-[var(--success)] disabled:opacity-30"
                                       >
                                         <ArrowUp className="h-3 w-3" />
@@ -1367,7 +1464,7 @@ export function OrganizationModal({
                                         type="button"
                                         disabled={curRank === 'recruit' || curRank === 'leader'}
                                         onClick={() => onPromoteDemoteMember(member.id, 'demote')}
-                                        title="Rebaixar patente"
+                                        title={t('Rebaixar patente', 'Demote rank', 'Rétrograder le grade')}
                                         className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--warning)] hover:border-[var(--warning)] disabled:opacity-30"
                                       >
                                         <ArrowDown className="h-3 w-3" />
@@ -1377,7 +1474,7 @@ export function OrganizationModal({
                                   <button
                                     type="button"
                                     onClick={() => onDismissMember(member.id)}
-                                    title="Dispensar da organização"
+                                    title={t('Dispensar da organização', 'Dismiss from organization', 'Renvoyer de l’organisation')}
                                     className="rounded-lg p-1 text-[var(--text-muted)] hover:text-[var(--danger)]"
                                   >
                                     <X className="h-3.5 w-3.5" />
@@ -1420,7 +1517,7 @@ export function OrganizationModal({
                                 >
                                   {ALL_DIVISIONS.map((d) => (
                                     <option key={d} value={d}>
-                                      Divisão: {ORG_DIVISION_META[d].short}
+                                      {t('Divisão:', 'Division:', 'Division :')} {getOrgDivisionText(d, language).short}
                                     </option>
                                   ))}
                                 </select>
@@ -1436,7 +1533,11 @@ export function OrganizationModal({
                   {nonMemberAllies.length > 0 ? (
                     <div>
                       <h3 className="mb-2 font-display text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Convidar Aliados Já Conhecidos na História
+                        {t(
+                          'Convidar Aliados Já Conhecidos na História',
+                          'Invite Known Story Allies',
+                          'Inviter des Alliés Connus de l’Histoire',
+                        )}
                       </h3>
                       <div className="flex flex-wrap gap-2">
                         {nonMemberAllies.slice(0, 10).map((npc) => (
@@ -1462,11 +1563,18 @@ export function OrganizationModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[#fbbf24]">
-                          Quadro de Mercenários & Candidatos
+                          {t(
+                            'Quadro de Mercenários & Candidatos',
+                            'Mercenary & Specialist Board',
+                            'Tableau des Mercenaires & Candidats',
+                          )}
                         </h3>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          Especialistas disponíveis na região — atenção ao custo,
-                          salário diário e defeito de cada um.
+                          {t(
+                            'Especialistas disponíveis na região — atenção ao custo, salário diário e defeito de cada um.',
+                            'Available local specialists — watch their hiring cost, daily wage, and visible flaw.',
+                            'Spécialistes disponibles dans la région — surveillez le coût, le salaire journalier et le défaut de chacun.',
+                          )}
                         </p>
                       </div>
                       <button
@@ -1482,8 +1590,8 @@ export function OrganizationModal({
                         )}
                         <span>
                           {isLoadingRecruits
-                            ? 'Procurando...'
-                            : 'Buscar Candidatos (IA)'}
+                            ? t('Procurando...', 'Searching...', 'Recherche...')
+                            : t('Buscar Candidatos (IA)', 'Find Candidates (AI)', 'Chercher des Candidats (IA)')}
                         </span>
                       </button>
                     </div>
@@ -1497,6 +1605,7 @@ export function OrganizationModal({
                         const canAfford = currencyAmount >= discountedCost;
                         const divMeta =
                           ORG_DIVISION_META[cand.recommendedDivision];
+                        const divText = getOrgDivisionText(cand.recommendedDivision, language);
                         return (
                           <div
                             key={cand.id}
@@ -1519,7 +1628,7 @@ export function OrganizationModal({
                                     color: divMeta.color,
                                   }}
                                 >
-                                  {divMeta.short}
+                                  {divText.short}
                                 </span>
                               </div>
 
@@ -1564,8 +1673,8 @@ export function OrganizationModal({
                                 </div>
                                 <div className="text-[10px] text-[var(--text-muted)]">
                                   {cand.dailyWage > 0
-                                    ? `+${cand.dailyWage}/dia`
-                                    : 'Sem salário fixo'}
+                                    ? `+${cand.dailyWage}/${t('dia', 'day', 'jour')}`
+                                    : t('Sem salário fixo', 'No fixed wage', 'Sans salaire fixe')}
                                 </div>
                               </div>
                               <button
@@ -1575,7 +1684,7 @@ export function OrganizationModal({
                                 className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[#111] transition hover:brightness-110 disabled:opacity-40"
                               >
                                 <Plus className="h-3.5 w-3.5" />
-                                <span>Recrutar</span>
+                                <span>{t('Recrutar', 'Hire', 'Recruter')}</span>
                               </button>
                             </div>
                           </div>
@@ -1595,7 +1704,7 @@ export function OrganizationModal({
                   ) ? (
                     <div className="space-y-2.5">
                       <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[#fbbf24]">
-                        Operações em Campo
+                        {t('Operações em Campo', 'Field Operations', 'Opérations sur le Terrain')}
                       </h3>
                       <div className="grid gap-2.5 md:grid-cols-2">
                         {org.operations
@@ -1628,14 +1737,14 @@ export function OrganizationModal({
                                 <div className="flex items-start justify-between gap-2">
                                   <div>
                                     <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
-                                      {ORG_OPERATION_KIND_META[op.kind].label}
+                                      {getOrgOpKindText(op.kind, language).label}
                                     </span>
                                     <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                                       {op.title}
                                     </h4>
                                     <p className="text-[11px] text-[var(--text-muted)]">
-                                      Alvo: {op.targetLocationName} · Esquadrão:{' '}
-                                      {squadNames.join(', ') || 'Equipe'}
+                                      {t('Alvo:', 'Target:', 'Cible :')} {op.targetLocationName} · {t('Esquadrão:', 'Squad:', 'Escouade :')}{' '}
+                                      {squadNames.join(', ') || t('Equipe', 'Team', 'Équipe')}
                                       {veh ? ` · 🚗 ${veh.name}` : ''}
                                     </p>
                                   </div>
@@ -1651,7 +1760,7 @@ export function OrganizationModal({
                                       ) : (
                                         <ScrollText className="h-3.5 w-3.5" />
                                       )}
-                                      <span>Abrir Relatório</span>
+                                      <span>{t('Abrir Relatório', 'Open Report', 'Ouvrir le Rapport')}</span>
                                     </button>
                                   ) : (
                                     <span className="shrink-0 rounded-full border border-[#fbbf24]/40 bg-[#fbbf24]/15 px-2.5 py-1 font-mono-tech text-[10px] font-semibold text-[#fbbf24]">
@@ -1672,11 +1781,18 @@ export function OrganizationModal({
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                          Quadro de Contratos & Operações (War Table)
+                          {t(
+                            'Quadro de Contratos & Operações (War Table)',
+                            'Contracts & Operations Board (War Table)',
+                            'Tableau des Contrats & Opérations (War Table)',
+                          )}
                         </h3>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          Delegue para um esquadrão autônomo ou assuma o controle
-                          pessoalmente no chat!
+                          {t(
+                            'Delegue para um esquadrão autônomo ou assuma o controle pessoalmente no chat!',
+                            'Delegate to an autonomous squad or take command personally in chat!',
+                            'Déléguez à une escouade autonome ou prenez le commandement vous-même dans le chat !',
+                          )}
                         </p>
                       </div>
                       <button
@@ -1692,8 +1808,8 @@ export function OrganizationModal({
                         )}
                         <span>
                           {isLoadingOps
-                            ? 'Buscando...'
-                            : 'Novos Contratos (IA)'}
+                            ? t('Buscando...', 'Searching...', 'Recherche...')
+                            : t('Novos Contratos (IA)', 'New Contracts (AI)', 'Nouveaux Contrats (IA)')}
                         </span>
                       </button>
                     </div>
@@ -1703,7 +1819,9 @@ export function OrganizationModal({
                         .filter((o) => o.status === 'available')
                         .map((op) => {
                           const kindMeta = ORG_OPERATION_KIND_META[op.kind];
+                          const kindText = getOrgOpKindText(op.kind, language);
                           const diffMeta = DIFF_LABEL[op.difficulty];
+                          const diffLabel = pickLang(language, diffMeta.pt, diffMeta.en, diffMeta.fr);
                           const isSelected = selectedOpId === op.id;
 
                           return (
@@ -1724,14 +1842,14 @@ export function OrganizationModal({
                                       color: kindMeta.color,
                                     }}
                                   >
-                                    {kindMeta.short}
+                                    {kindText.short}
                                   </span>
                                   <div className="flex items-center gap-1.5 text-[10px]">
                                     <span
                                       className="font-semibold"
                                       style={{ color: diffMeta.color }}
                                     >
-                                      Risco {diffMeta.label}
+                                      {t('Risco', 'Risk', 'Risque')} {diffLabel}
                                     </span>
                                     <span className="text-[var(--text-muted)]">
                                       · {op.durationHours}h / {op.durationTurns}t
@@ -1782,8 +1900,8 @@ export function OrganizationModal({
                                   <Send className="h-3.5 w-3.5" />
                                   <span>
                                     {isSelected
-                                      ? 'Fechar Montagem'
-                                      : 'Montar Esquadrão'}
+                                      ? t('Fechar Montagem', 'Close Setup', 'Fermer')
+                                      : t('Montar Esquadrão', 'Assemble Squad', 'Former l’Escouade')}
                                   </span>
                                 </button>
                                 <button
@@ -1796,7 +1914,7 @@ export function OrganizationModal({
                                   className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--accent)] disabled:opacity-45"
                                 >
                                   <Compass className="h-3.5 w-3.5 text-[var(--accent)]" />
-                                  <span>Jogar no Chat</span>
+                                  <span>{t('Jogar no Chat', 'Play in Chat', 'Jouer dans le Chat')}</span>
                                 </button>
                               </div>
 
@@ -1805,14 +1923,17 @@ export function OrganizationModal({
                                 <div className="mt-3 space-y-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-3">
                                   <div>
                                     <span className="text-[11px] font-semibold text-[var(--text-primary)]">
-                                      1. Selecione 1 a 3 Operadores (
+                                      1. {t('Selecione 1 a 3 Operadores', 'Select 1 to 3 Operators', 'Sélectionnez 1 à 3 Opérateurs')} (
                                       {squadSelection.length}/3):
                                     </span>
                                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                                       {dispatchableMembers.length === 0 ? (
                                         <span className="text-[11px] text-[var(--warning)]">
-                                          Nenhum membro disponível. Recrute ou
-                                          convide aliados na aba Membros!
+                                          {t(
+                                            'Nenhum membro disponível. Recrute ou convide aliados na aba Membros!',
+                                            'No members available. Recruit or invite allies in the Members tab!',
+                                            'Aucun membre disponible. Recrutez ou invitez des alliés dans l’onglet Membres !',
+                                          )}
                                         </span>
                                       ) : (
                                         dispatchableMembers.map((m) => {
@@ -1843,7 +1964,7 @@ export function OrganizationModal({
                                   {vehicles.length > 0 ? (
                                     <div>
                                       <span className="text-[11px] font-semibold text-[var(--text-primary)]">
-                                        2. Veículo de Apoio (Opcional):
+                                        2. {t('Veículo de Apoio (Opcional)', 'Support Vehicle (Optional)', 'Véhicule d’Appui (Optionnel)')}:
                                       </span>
                                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                                         <button
@@ -1855,7 +1976,7 @@ export function OrganizationModal({
                                               : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
                                           }`}
                                         >
-                                          A pé
+                                          {t('A pé', 'On foot', 'À pied')}
                                         </button>
                                         {vehicles.map((v) => (
                                           <button
@@ -1884,7 +2005,7 @@ export function OrganizationModal({
                                     <div className="flex items-center gap-2">
                                       <Dices className="h-4 w-4 text-[var(--accent)]" />
                                       <span className="font-semibold text-[var(--text-primary)]">
-                                        Chance:{' '}
+                                        {t('Chance:', 'Odds:', 'Chances :')}{' '}
                                         <span
                                           style={{
                                             color: opEstimate.ratingColor,
@@ -1896,7 +2017,7 @@ export function OrganizationModal({
                                       </span>
                                     </div>
                                     <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">
-                                      DC {opEstimate.dc} · +{opEstimate.squadBonus} ·{' '}
+                                      {t('DC', 'DC', 'DD')} {opEstimate.dc} · +{opEstimate.squadBonus} ·{' '}
                                       {opEstimate.effectiveHours}h /{' '}
                                       {opEstimate.effectiveTurns}t
                                     </span>
@@ -1917,7 +2038,7 @@ export function OrganizationModal({
                                     }}
                                     className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-xs font-bold text-[#111] shadow transition hover:brightness-110 disabled:opacity-40"
                                   >
-                                    Despachar Esquadrão Agora
+                                    {t('Despachar Esquadrão Agora', 'Dispatch Squad Now', 'Déployer l’Escouade')}
                                   </button>
                                 </div>
                               ) : null}
@@ -1934,18 +2055,22 @@ export function OrganizationModal({
                 <div className="space-y-5">
                   <div>
                     <h3 className="mb-2.5 font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                      Postos Avançados Controlados ({org.outposts.length})
+                      {t('Postos Avançados Controlados', 'Controlled Outposts', 'Avant-Postes Contrôlés')} ({org.outposts.length})
                     </h3>
                     {org.outposts.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-xs text-[var(--text-muted)]">
-                        Reivindique locais descobertos no seu Atlas abaixo para
-                        gerar recursos passivos diários e expandir seu território!
+                        {t(
+                          'Reivindique locais descobertos no seu Atlas abaixo para gerar recursos passivos diários e expandir seu território!',
+                          'Claim discovered Atlas locations below to generate daily passive resources and expand your territory!',
+                          'Revendiquez des lieux découverts dans votre Atlas ci-dessous pour générer des ressources quotidiennes et étendre votre territoire !',
+                        )}
                       </p>
                     ) : (
                       <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                         {org.outposts.map((post) => {
                           const meta =
                             ORG_OUTPOST_SPECIALTY_META[post.specialty];
+                          const postText = getOrgOutpostText(post.specialty, language);
                           return (
                             <div
                               key={post.id}
@@ -1957,7 +2082,7 @@ export function OrganizationModal({
                                     className="text-[10px] font-bold uppercase"
                                     style={{ color: meta.color }}
                                   >
-                                    {meta.label}
+                                    {postText.label}
                                   </span>
                                   <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                                     {post.locationName}
@@ -1966,15 +2091,15 @@ export function OrganizationModal({
                                 <button
                                   type="button"
                                   onClick={() => onReleaseOutpost(post.id)}
-                                  title="Abandonar posto avançado"
+                                  title={t('Abandonar posto avançado', 'Abandon outpost', 'Abandonner l’avant-poste')}
                                   className="rounded-lg p-1 text-[var(--text-muted)] hover:text-[var(--danger)]"
                                 >
                                   <X className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                               <p className="mt-2 text-xs font-medium text-[var(--success)]">
-                                +{post.dailyYield} {meta.yieldLabel} · +
-                                {post.defenseBonus} Defesa
+                                +{post.dailyYield} {postText.yieldLabel} · +
+                                {post.defenseBonus} {t('Defesa', 'Defense', 'Défense')}
                               </p>
                             </div>
                           );
@@ -1985,7 +2110,7 @@ export function OrganizationModal({
 
                   <div>
                     <h3 className="mb-2.5 font-display text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Locais do Atlas Disponíveis para Reivindicar
+                      {t('Locais do Atlas Disponíveis para Reivindicar', 'Atlas Locations Available to Claim', 'Lieux de l’Atlas Disponibles à Revendiquer')}
                     </h3>
                     <div className="grid gap-2.5 md:grid-cols-2">
                       {campaign.codex.locations
@@ -2011,8 +2136,8 @@ export function OrganizationModal({
                                     {loc.name}
                                   </h4>
                                   <p className="text-[11px] text-[var(--text-muted)]">
-                                    {loc.region || 'Território Descoberto'} ·
-                                    Risco {loc.danger}
+                                    {loc.region || t('Território Descoberto', 'Discovered Territory', 'Territoire Découvert')} ·{' '}
+                                    {t('Risco', 'Risk', 'Risque')} {loc.danger}
                                   </p>
                                 </div>
                                 <select
@@ -2028,7 +2153,7 @@ export function OrganizationModal({
                                 >
                                   {ALL_OUTPOST_SPECIALTIES.map((sp) => (
                                     <option key={sp} value={sp}>
-                                      {ORG_OUTPOST_SPECIALTY_META[sp].label}
+                                      {getOrgOutpostText(sp, language).label}
                                     </option>
                                   ))}
                                 </select>
@@ -2036,7 +2161,7 @@ export function OrganizationModal({
 
                               <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11px]">
                                 <span className="text-[var(--text-secondary)]">
-                                  Custo: {specMeta.claimCostMaterials} Mat. +{' '}
+                                  {t('Custo:', 'Cost:', 'Coût :')} {specMeta.claimCostMaterials} {t('Mat.', 'Mat.', 'Mat.')} +{' '}
                                   {specMeta.claimCostCurrency} {currencyLabel}
                                 </span>
                                 <button
@@ -2046,7 +2171,7 @@ export function OrganizationModal({
                                   className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[#111] transition hover:brightness-110 disabled:opacity-40"
                                 >
                                   <Flag className="h-3.5 w-3.5" />
-                                  <span>Reivindicar</span>
+                                  <span>{t('Reivindicar', 'Claim', 'Revendiquer')}</span>
                                 </button>
                               </div>
                             </div>
@@ -2062,7 +2187,11 @@ export function OrganizationModal({
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-[var(--text-muted)]">
-                      Gerencie tratados, hierarquias internas, liderança e sua patente dentro de cada facção do mundo.
+                      {t(
+                        'Gerencie tratados, hierarquias internas, liderança e sua patente dentro de cada facção do mundo.',
+                        'Manage treaties, internal hierarchies, leadership, and your rank within each faction in the world.',
+                        'Gérez les traités, hiérarchies internes, dirigeants et votre rang au sein de chaque faction du monde.',
+                      )}
                     </p>
                     {onCreateFaction ? (
                       <button
@@ -2071,7 +2200,11 @@ export function OrganizationModal({
                         className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:brightness-110"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        <span>{showNewFactionForm ? 'Cancelar' : 'Nova Facção'}</span>
+                        <span>
+                          {showNewFactionForm
+                            ? t('Cancelar', 'Cancel', 'Annuler')
+                            : t('Nova Facção', 'New Faction', 'Nouvelle Faction')}
+                        </span>
                       </button>
                     ) : null}
                   </div>
@@ -2079,14 +2212,18 @@ export function OrganizationModal({
                   {showNewFactionForm && onCreateFaction ? (
                     <div className="rounded-2xl border border-[var(--accent)]/45 bg-[var(--bg-elevated)] p-4">
                       <h4 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                        Registrar Nova Facção no Mundo
+                        {t('Registrar Nova Facção no Mundo', 'Register New World Faction', 'Enregistrer une Nouvelle Faction')}
                       </h4>
                       <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                         <input
                           type="text"
                           value={newFacName}
                           onChange={(e) => setNewFacName(e.target.value)}
-                          placeholder="Nome da facção (ex.: Ordem da Aurora)"
+                          placeholder={t(
+                            'Nome da facção (ex.: Ordem da Aurora)',
+                            'Faction name (e.g. Order of the Dawn)',
+                            'Nom de la faction (ex. : Ordre de l’Aurore)',
+                          )}
                           className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                         />
                         <select
@@ -2096,7 +2233,7 @@ export function OrganizationModal({
                         >
                           {ALL_FACTION_STYLES.map((st) => (
                             <option key={st} value={st}>
-                              Hierarquia: {FACTION_HIERARCHY_STYLE_META[st].label}
+                              {t('Hierarquia:', 'Hierarchy:', 'Hiérarchie :')} {getFactionHierarchyText(st, language).label}
                             </option>
                           ))}
                         </select>
@@ -2104,7 +2241,7 @@ export function OrganizationModal({
                           type="text"
                           value={newFacLeader}
                           onChange={(e) => setNewFacLeader(e.target.value)}
-                          placeholder="Nome do(a) Líder (opcional)"
+                          placeholder={t('Nome do(a) Líder (opcional)', 'Leader name (optional)', 'Nom du dirigeant (optionnel)')}
                           className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                         />
                         <div className="grid grid-cols-2 gap-2">
@@ -2112,7 +2249,7 @@ export function OrganizationModal({
                             type="text"
                             value={newFacInfluence}
                             onChange={(e) => setNewFacInfluence(e.target.value)}
-                            placeholder="Influência"
+                            placeholder={t('Influência', 'Influence', 'Influence')}
                             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                           />
                           <select
@@ -2120,10 +2257,10 @@ export function OrganizationModal({
                             onChange={(e) => setNewFacStanding(e.target.value as FactionStanding)}
                             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                           >
-                            <option value="neutral">Neutra</option>
-                            <option value="allied">Aliada</option>
-                            <option value="wary">Cautelosa</option>
-                            <option value="hostile">Hostil</option>
+                            <option value="neutral">{t('Neutra', 'Neutral', 'Neutre')}</option>
+                            <option value="allied">{t('Aliada', 'Allied', 'Alliée')}</option>
+                            <option value="wary">{t('Cautelosa', 'Wary', 'Méfiante')}</option>
+                            <option value="hostile">{t('Hostil', 'Hostile', 'Hostile')}</option>
                           </select>
                         </div>
                       </div>
@@ -2131,7 +2268,11 @@ export function OrganizationModal({
                         rows={2}
                         value={newFacDesc}
                         onChange={(e) => setNewFacDesc(e.target.value)}
-                        placeholder="Objetivos, leis e atuação desta facção..."
+                        placeholder={t(
+                          'Objetivos, leis e atuação desta facção...',
+                          'Goals, laws, and activities of this faction...',
+                          'Objectifs, lois et actions de cette faction...',
+                        )}
                         className="mt-2.5 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                       />
                       <div className="mt-2.5 flex justify-end gap-2">
@@ -2141,9 +2282,17 @@ export function OrganizationModal({
                           onClick={() => {
                             onCreateFaction({
                               name: newFacName.trim(),
-                              description: newFacDesc.trim() || 'Nova força política na região.',
+                              description:
+                                newFacDesc.trim() ||
+                                t(
+                                  'Nova força política na região.',
+                                  'New political force in the region.',
+                                  'Nouvelle force politique dans la région.',
+                                ),
                               standing: newFacStanding,
-                              influence: newFacInfluence.trim() || 'Regional',
+                              influence:
+                                newFacInfluence.trim() ||
+                                t('Regional', 'Regional', 'Régionale'),
                               hierarchyStyle: newFacStyle,
                               leaderName: newFacLeader.trim() || undefined,
                             });
@@ -2154,7 +2303,7 @@ export function OrganizationModal({
                           }}
                           className="rounded-xl bg-[var(--accent)] px-4 py-1.5 text-xs font-bold text-[#111] disabled:opacity-45"
                         >
-                          Criar Facção
+                          {t('Criar Facção', 'Create Faction', 'Créer la Faction')}
                         </button>
                       </div>
                     </div>
@@ -2162,15 +2311,25 @@ export function OrganizationModal({
 
                   {campaign.codex.factions.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
-                      Nenhuma outra facção registrada ainda. Crie uma acima ou avance na história para encontrá-las.
+                      {t(
+                        'Nenhuma outra facção registrada ainda. Crie uma acima ou avance na história para encontrá-las.',
+                        'No other factions recorded yet. Create one above or advance the story to encounter them.',
+                        'Aucune autre faction enregistrée pour le moment. Créez-en une ci-dessus ou progressez dans l’histoire pour les rencontrer.',
+                      )}
                     </div>
                   ) : (
                     <div className="grid gap-3 md:grid-cols-2">
                       {campaign.codex.factions.map((fac) => {
                         const treaty = fac.treaty ?? 'none';
                         const treatyMeta = FACTION_TREATY_META[treaty];
-                        const hier = resolveFactionHierarchy(fac, campaign.world.primaryTheme);
+                        const treatyText = getFactionTreatyText(treaty, language);
+                        const hier = resolveFactionHierarchy(
+                          fac,
+                          campaign.world.primaryTheme,
+                          language,
+                        );
                         const styleMeta = FACTION_HIERARCHY_STYLE_META[hier.style];
+                        const styleText = getFactionHierarchyText(hier.style, language);
                         const isEditingFac = editingFactionId === fac.id;
                         const playerRankTitle =
                           hier.playerRankIndex >= 0 ? hier.ranks[hier.playerRankIndex] : null;
@@ -2193,14 +2352,14 @@ export function OrganizationModal({
                                       color: styleMeta.color,
                                     }}
                                   >
-                                    {styleMeta.label}
+                                    {styleText.label}
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-[var(--text-muted)]">
-                                  Influência: {fac.influence} · Postura: {fac.standing}
+                                  {t('Influência:', 'Influence:', 'Influence :')} {fac.influence} · {t('Postura:', 'Standing:', 'Posture :')} {standingLabel(fac.standing)}
                                 </p>
                                 <p className="mt-0.5 text-[11px] text-[var(--accent)]">
-                                  Líder ({hier.leaderTitle}): <strong className="text-[var(--text-primary)]">{hier.leaderName}</strong>
+                                  {t('Líder', 'Leader', 'Dirigeant')} ({hier.leaderTitle}): <strong className="text-[var(--text-primary)]">{hier.leaderName}</strong>
                                 </p>
                               </div>
                               <div className="flex shrink-0 flex-col items-end gap-1">
@@ -2211,7 +2370,7 @@ export function OrganizationModal({
                                     color: treatyMeta.color,
                                   }}
                                 >
-                                  {treatyMeta.label}
+                                  {treatyText.label}
                                 </span>
                                 {onUpdateFactionHierarchy ? (
                                   <button
@@ -2231,7 +2390,11 @@ export function OrganizationModal({
                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--accent)]"
                                   >
                                     <Pencil className="h-2.5 w-2.5" />
-                                    <span>{isEditingFac ? 'Fechar' : 'Editar Hierarquia'}</span>
+                                    <span>
+                                      {isEditingFac
+                                        ? t('Fechar', 'Close', 'Fermer')
+                                        : t('Editar Hierarquia', 'Edit Hierarchy', 'Éditer la Hiérarchie')}
+                                    </span>
                                   </button>
                                 ) : null}
                               </div>
@@ -2247,9 +2410,9 @@ export function OrganizationModal({
                             <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px]">
                                 <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                                  Escada Hierárquica · Sua Patente:{' '}
+                                  {t('Escada Hierárquica · Sua Patente:', 'Rank Ladder · Your Rank:', 'Échelle Hiérarchique · Votre Rang :')}{' '}
                                   <strong className="text-[#fbbf24]">
-                                    {playerRankTitle ?? 'Externo (Sem Patente)'}
+                                    {playerRankTitle ?? t('Externo (Sem Patente)', 'Outsider (Unranked)', 'Externe (Sans Rang)')}
                                   </strong>
                                 </span>
                                 {onUpdateFactionHierarchy ? (
@@ -2262,7 +2425,7 @@ export function OrganizationModal({
                                           playerRankIndex: Math.max(-1, hier.playerRankIndex - 1),
                                         })
                                       }
-                                      title="Reduzir patente na facção"
+                                      title={t('Reduzir patente na facção', 'Lower faction rank', 'Réduire le rang dans la faction')}
                                       className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
                                     >
                                       ↓
@@ -2278,10 +2441,10 @@ export function OrganizationModal({
                                           ),
                                         })
                                       }
-                                      title="Promover patente na facção"
+                                      title={t('Promover patente na facção', 'Promote faction rank', 'Promouvoir le rang dans la faction')}
                                       className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--success)] hover:border-[var(--success)] disabled:opacity-35"
                                     >
-                                      ↑ Promover
+                                      ↑ {t('Promover', 'Promote', 'Promouvoir')}
                                     </button>
                                   </div>
                                 ) : null}
@@ -2299,7 +2462,7 @@ export function OrganizationModal({
                                           playerRankIndex: isMe ? -1 : rIdx,
                                         })
                                       }
-                                      title="Clique para definir sua patente na facção"
+                                      title={t('Clique para definir sua patente na facção', 'Click to set your faction rank', 'Cliquez pour définir votre rang')}
                                       className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
                                         isMe
                                           ? 'bg-[#fbbf24] font-bold text-[#111] shadow-sm'
@@ -2325,15 +2488,16 @@ export function OrganizationModal({
                                     value={editFacStyle}
                                     onChange={(e) => {
                                       const nextSt = e.target.value as FactionHierarchyStyle;
+                                      const nextHierText = getFactionHierarchyText(nextSt, language);
                                       setEditFacStyle(nextSt);
-                                      setEditFacLeaderTitle(FACTION_HIERARCHY_STYLE_META[nextSt].defaultLeaderTitle);
-                                      setEditFacRanksCsv(FACTION_HIERARCHY_STYLE_META[nextSt].defaultRanks.join(', '));
+                                      setEditFacLeaderTitle(nextHierText.defaultLeaderTitle);
+                                      setEditFacRanksCsv(nextHierText.defaultRanks.join(', '));
                                     }}
                                     className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                                   >
                                     {ALL_FACTION_STYLES.map((st) => (
                                       <option key={st} value={st}>
-                                        {FACTION_HIERARCHY_STYLE_META[st].label}
+                                        {getFactionHierarchyText(st, language).label}
                                       </option>
                                     ))}
                                   </select>
@@ -2341,7 +2505,7 @@ export function OrganizationModal({
                                     type="text"
                                     value={editFacLeaderTitle}
                                     onChange={(e) => setEditFacLeaderTitle(e.target.value)}
-                                    placeholder="Título do Líder"
+                                    placeholder={t('Título do Líder', 'Leader Title', 'Titre du Dirigeant')}
                                     className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                                   />
                                 </div>
@@ -2349,21 +2513,29 @@ export function OrganizationModal({
                                   type="text"
                                   value={editFacLeaderName}
                                   onChange={(e) => setEditFacLeaderName(e.target.value)}
-                                  placeholder="Nome do(a) Líder"
+                                  placeholder={t('Nome do(a) Líder', 'Leader Name', 'Nom du Dirigeant')}
                                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                                 />
                                 <input
                                   type="text"
                                   value={editFacRanksCsv}
                                   onChange={(e) => setEditFacRanksCsv(e.target.value)}
-                                  placeholder="Patentes do menor ao maior (separadas por vírgula)"
+                                  placeholder={t(
+                                    'Patentes do menor ao maior (separadas por vírgula)',
+                                    'Ranks lowest to highest (comma-separated)',
+                                    'Grades du plus bas au plus haut (séparés par des virgules)',
+                                  )}
                                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                                 />
                                 <input
                                   type="text"
                                   value={editFacNotes}
                                   onChange={(e) => setEditFacNotes(e.target.value)}
-                                  placeholder="Notas de hierarquia / conselho..."
+                                  placeholder={t(
+                                    'Notas de hierarquia / conselho...',
+                                    'Hierarchy / council notes...',
+                                    'Notes de hiérarchie / conseil...',
+                                  )}
                                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                                 />
                                 <div className="flex justify-end">
@@ -2385,7 +2557,7 @@ export function OrganizationModal({
                                     }}
                                     className="rounded-lg bg-[var(--accent)] px-3 py-1 text-[11px] font-bold text-[#111]"
                                   >
-                                    Salvar Hierarquia
+                                    {t('Salvar Hierarquia', 'Save Hierarchy', 'Enregistrer la Hiérarchie')}
                                   </button>
                                 </div>
                               </div>
@@ -2399,16 +2571,16 @@ export function OrganizationModal({
                                   'alliance',
                                   'war',
                                 ] as FactionTreaty[]
-                              ).map((t) => {
-                                const active = treaty === t;
+                              ).map((tr) => {
+                                const active = treaty === tr;
                                 return (
                                   <button
-                                    key={t}
+                                    key={tr}
                                     type="button"
                                     onClick={() =>
                                       onSetFactionTreaty(
                                         fac.id,
-                                        active ? 'none' : t,
+                                        active ? 'none' : tr,
                                       )
                                     }
                                     className={`rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
@@ -2417,7 +2589,7 @@ export function OrganizationModal({
                                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                                     }`}
                                   >
-                                    {FACTION_TREATY_META[t].label}
+                                    {getFactionTreatyText(tr, language).label}
                                   </button>
                                 );
                               })}
@@ -2432,7 +2604,7 @@ export function OrganizationModal({
                                 className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-semibold text-[var(--accent)]"
                               >
                                 <MessageSquare className="h-3 w-3" />
-                                <span>Negociar no Chat</span>
+                                <span>{t('Negociar no Chat', 'Negotiate in Chat', 'Négocier dans le Chat')}</span>
                               </button>
                             </div>
                           </div>

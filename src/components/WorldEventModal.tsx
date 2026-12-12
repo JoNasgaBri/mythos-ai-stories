@@ -16,6 +16,7 @@ import {
   RELATIONSHIP_META,
   SUPPLY_KEYS,
 } from '../engine/rpgSystem';
+import { pickLang } from '../i18n/pure';
 import type {
   Campaign,
   LanguageId,
@@ -34,40 +35,52 @@ interface WorldEventInlineCardProps {
 
 const CATEGORY_META: Record<
   WorldEventCategory,
-  { label: string; accent: string; bg: string; Icon: typeof Zap }
+  { pt: string; en: string; fr: string; accent: string; bg: string; Icon: typeof Zap }
 > = {
   crisis: {
-    label: 'Emergência no Mundo',
+    pt: 'Emergência no Mundo',
+    en: 'World Emergency',
+    fr: 'Urgence Mondiale',
     accent: '#f87171',
     bg: 'rgba(248, 113, 113, 0.14)',
     Icon: AlertTriangle,
   },
   dilemma: {
-    label: 'Dilema Decisivo',
+    pt: 'Dilema Decisivo',
+    en: 'Decisive Dilemma',
+    fr: 'Dilemme Décisif',
     accent: '#fbbf24',
     bg: 'rgba(251, 191, 36, 0.14)',
     Icon: Scale,
   },
   opportunity: {
-    label: 'Oportunidade Rara',
+    pt: 'Oportunidade Rara',
+    en: 'Rare Opportunity',
+    fr: 'Opportunité Rare',
     accent: '#4ade80',
     bg: 'rgba(74, 222, 128, 0.14)',
     Icon: Sparkles,
   },
   encounter: {
-    label: 'Encontro Inesperado',
+    pt: 'Encontro Inesperado',
+    en: 'Unexpected Encounter',
+    fr: 'Rencontre Inattendue',
     accent: '#38bdf8',
     bg: 'rgba(56, 189, 248, 0.14)',
     Icon: Users,
   },
   base: {
-    label: 'Evento na Base',
+    pt: 'Evento na Base',
+    en: 'Base Event',
+    fr: 'Événement à la Base',
     accent: '#c084fc',
     bg: 'rgba(192, 132, 252, 0.14)',
     Icon: Home,
   },
   weather: {
-    label: 'Clima & Ambiente',
+    pt: 'Clima & Ambiente',
+    en: 'Weather & Environment',
+    fr: 'Météo & Environnement',
     accent: '#60a5fa',
     bg: 'rgba(96, 165, 250, 0.14)',
     Icon: CloudLightning,
@@ -81,9 +94,11 @@ export function WorldEventInlineCard({
   isBusy,
   onSelectChoice,
 }: WorldEventInlineCardProps) {
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const meta = CATEGORY_META[event.category] ?? CATEGORY_META.dilemma;
+  const categoryLabel = pickLang(language, meta.pt, meta.en, meta.fr);
   const CatIcon = meta.Icon;
-  const supplyMeta = getSupplyMetaForTheme(campaign.world.primaryTheme);
+  const supplyMeta = getSupplyMetaForTheme(campaign.world.primaryTheme, language);
 
   const reactionNpc = event.companionReaction
     ? campaign.codex.npcs.find((n) =>
@@ -106,7 +121,10 @@ export function WorldEventInlineCard({
       const attrShort = choice.attribute
         ? ATTRIBUTE_META[choice.attribute].short[language]
         : 'd20';
-      chips.push({ label: `Teste d20 (${attrShort})`, neutral: true });
+      chips.push({
+        label: `${t('Teste d20', 'd20 Check', 'Jet d20')} (${attrShort})`,
+        neutral: true,
+      });
     }
 
     if (choice.supplyDeltas) {
@@ -121,7 +139,7 @@ export function WorldEventInlineCard({
       }
     }
     if (typeof choice.currencyDelta === 'number' && choice.currencyDelta !== 0) {
-      const unit = campaign.player.currency?.label ?? 'Ouro';
+      const unit = campaign.player.currency?.label ?? t('Ouro', 'Gold', 'Or');
       chips.push({
         label: `${choice.currencyDelta > 0 ? '+' : ''}${choice.currencyDelta} ${unit}`,
         positive: choice.currencyDelta > 0,
@@ -129,25 +147,25 @@ export function WorldEventInlineCard({
     }
     if (typeof choice.defenseDelta === 'number' && choice.defenseDelta !== 0) {
       chips.push({
-        label: `${choice.defenseDelta > 0 ? '+' : ''}${choice.defenseDelta} Defesa`,
+        label: `${choice.defenseDelta > 0 ? '+' : ''}${choice.defenseDelta} ${t('Defesa', 'Defense', 'Défense')}`,
         positive: choice.defenseDelta > 0,
       });
     }
     if (typeof choice.affinityDelta === 'number' && choice.affinityDelta !== 0) {
       chips.push({
-        label: `${choice.affinityDelta > 0 ? '+' : ''}${choice.affinityDelta} Afinidade${choice.targetNpcName ? ` (${choice.targetNpcName})` : ''}`,
+        label: `${choice.affinityDelta > 0 ? '+' : ''}${choice.affinityDelta} ${t('Afinidade', 'Affinity', 'Affinité')}${choice.targetNpcName ? ` (${choice.targetNpcName})` : ''}`,
         positive: choice.affinityDelta > 0,
       });
     }
     if (typeof choice.vigorDelta === 'number' && choice.vigorDelta !== 0) {
       chips.push({
-        label: `${choice.vigorDelta > 0 ? '+' : ''}${choice.vigorDelta} ${campaign.ruleset === 'dnd5e_2024' ? 'PV' : 'Vigor'}`,
+        label: `${choice.vigorDelta > 0 ? '+' : ''}${choice.vigorDelta} ${campaign.ruleset === 'dnd5e_2024' ? t('PV', 'HP', 'PV') : t('Vigor', 'Vigor', 'Vigueur')}`,
         positive: choice.vigorDelta > 0,
       });
     }
     if (typeof choice.tensionDelta === 'number' && choice.tensionDelta !== 0) {
       chips.push({
-        label: `${choice.tensionDelta > 0 ? '+' : ''}${choice.tensionDelta} Tensão`,
+        label: `${choice.tensionDelta > 0 ? '+' : ''}${choice.tensionDelta} ${t('Tensão', 'Tension', 'Tension')}`,
         positive: choice.tensionDelta < 0,
       });
     }
@@ -156,7 +174,7 @@ export function WorldEventInlineCard({
 
   return (
     <article
-      aria-label="Evento Dinâmico do Mundo"
+      aria-label={t('Evento Dinâmico do Mundo', 'Dynamic World Event', 'Événement Dynamique du Monde')}
       className="animate-modal-spring overflow-hidden rounded-2xl border-2 bg-[var(--bg-surface)] shadow-[0_14px_40px_rgba(0,0,0,0.45)]"
       style={{ borderColor: `${meta.accent}80` }}
     >
@@ -180,14 +198,14 @@ export function WorldEventInlineCard({
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
-              <span style={{ color: meta.accent }}>{meta.label}</span>
+              <span style={{ color: meta.accent }}>{categoryLabel}</span>
               <span className="text-[var(--text-muted)]">·</span>
               <span className="font-mono-tech text-[var(--text-secondary)]">
-                Dia {event.dayTriggered} · {event.timeTriggered}
+                {t('Dia', 'Day', 'Jour')} {event.dayTriggered} · {event.timeTriggered}
               </span>
               {event.urgency === 'urgent' ? (
                 <span className="rounded-full bg-[#f87171]/20 px-2 py-0.5 text-[9px] text-[#f87171]">
-                  URGENTE
+                  {t('URGENTE', 'URGENT', 'URGENT')}
                 </span>
               ) : null}
             </div>
@@ -196,7 +214,7 @@ export function WorldEventInlineCard({
             </h3>
             {event.triggerReason ? (
               <p className="mt-0.5 text-[10px] italic text-[var(--text-muted)]">
-                Mundo Vivo: {event.triggerReason}
+                {t('Mundo Vivo:', 'Living World:', 'Monde Vivant :')} {event.triggerReason}
               </p>
             ) : null}
           </div>
@@ -211,7 +229,7 @@ export function WorldEventInlineCard({
           }}
         >
           <Lock className="h-3 w-3" />
-          Decisão Obrigatória
+          {t('Decisão Obrigatória', 'Mandatory Decision', 'Décision Obligatoire')}
         </span>
       </div>
 
@@ -245,7 +263,7 @@ export function WorldEventInlineCard({
                   <Heart className="h-3 w-3 fill-[#f472b6] text-[#f472b6]" />
                 ) : null}
                 <span className="text-[10px] font-normal text-[var(--text-muted)]">
-                  reage ao evento
+                  {t('reage ao evento', 'reacts to event', 'réagit à l’événement')}
                 </span>
               </div>
               <p className="mt-1 text-xs leading-relaxed italic text-[var(--text-secondary)] sm:text-[13px]">
@@ -260,7 +278,7 @@ export function WorldEventInlineCard({
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <Zap className="h-3.5 w-3.5" style={{ color: meta.accent }} />
-              Escolha uma decisão para continuar
+              {t('Escolha uma decisão para continuar', 'Choose a decision to continue', 'Choisissez une décision pour continuer')}
             </span>
           </div>
 

@@ -3,11 +3,13 @@ import type {
   BondRank,
   CampInteractionKind,
   CompanionPersonalArc,
+  LanguageId,
   NpcPeerRelation,
   NpcRecord,
   RomanceStatus,
   WorldThemeId,
 } from '../types/game';
+import { pickLang } from '../i18n/pure.js';
 
 export const BOND_RANK_META: Record<
   BondRank,
@@ -176,7 +178,10 @@ export function computeBondRank(npc: NpcRecord): BondRank {
   return 1;
 }
 
-export function getNextBondRankInfo(npc: NpcRecord): {
+export function getNextBondRankInfo(
+  npc: NpcRecord,
+  lang: LanguageId = 'pt-BR',
+): {
   currentRank: BondRank;
   nextRank: BondRank | null;
   progressPct: number;
@@ -197,53 +202,96 @@ export function getNextBondRankInfo(npc: NpcRecord): {
   const arcDone = npc.personalArc?.stage === 'completed';
   let blockerHint: string | null = null;
   if (BOND_RANK_META[nextRank].requiresArcComplete && !arcDone && affinity >= targetAff) {
-    blockerHint = `Conclua a Missão de Lealdade para desbloquear o Rank ${nextRank}!`;
+    blockerHint = pickLang(
+      lang,
+      `Conclua a Missão de Lealdade para desbloquear o Rank ${nextRank}!`,
+      `Complete the Loyalty Quest to unlock Rank ${nextRank}!`,
+      `Terminez la quête de loyauté pour débloquer le rang ${nextRank} !`,
+    );
   }
   return { currentRank, nextRank, progressPct, blockerHint };
 }
 
-export function resolveBondPassive(npc: NpcRecord): {
+export function resolveBondPassive(
+  npc: NpcRecord,
+  lang: LanguageId = 'pt-BR',
+): {
   name: string;
   description: string;
 } {
   if (npc.bondPassiveLabel?.trim()) {
     return {
       name: npc.bondPassiveLabel.trim(),
-      description: 'Passiva pessoal desbloqueada no Rank 3 (Confidente).',
+      description: pickLang(
+        lang,
+        'Passiva pessoal desbloqueada no Rank 3 (Confidente).',
+        'Personal passive unlocked at Rank 3 (Confidant).',
+        'Passif personnel débloqué au Rang 3 (Confident).',
+      ),
     };
   }
   const attr: AttributeId = npc.assistAttribute ?? 'wis';
   switch (attr) {
     case 'str':
       return {
-        name: 'Vanguarda Protetora',
-        description: '+2 de dano físico nos ataques coordenados e interceptação tática.',
+        name: pickLang(lang, 'Vanguarda Protetora', 'Protective Vanguard', 'Avant-garde protectrice'),
+        description: pickLang(
+          lang,
+          '+2 de dano físico nos ataques coordenados e interceptação tática.',
+          '+2 physical damage on coordinated attacks and tactical interception.',
+          '+2 dégâts physiques sur les attaques coordonnées et interception tactique.',
+        ),
       };
     case 'dex':
       return {
-        name: 'Sombra Sincronizada',
-        description: '+2 de Iniciativa para o protagonista enquanto estiver no grupo ativo.',
+        name: pickLang(lang, 'Sombra Sincronizada', 'Synchronized Shadow', 'Ombre synchronisée'),
+        description: pickLang(
+          lang,
+          '+2 de Iniciativa para o protagonista enquanto estiver no grupo ativo.',
+          '+2 Initiative for the protagonist while in the active party.',
+          '+2 Initiative pour le protagoniste tant qu’il est dans le groupe actif.',
+        ),
       };
     case 'con':
       return {
-        name: 'Muralha Leal',
-        description: 'Concede +4 PV Temporários ao grupo após Descansos Curtos.',
+        name: pickLang(lang, 'Muralha Leal', 'Loyal Bulwark', 'Rempart loyal'),
+        description: pickLang(
+          lang,
+          'Concede +4 PV Temporários ao grupo após Descansos Curtos.',
+          'Grants +4 Temporary HP to the party after Short Rests.',
+          'Confère +4 PV temporaires au groupe après les repos courts.',
+        ),
       };
     case 'int':
       return {
-        name: 'Olhar Analítico',
-        description: '+1 em testes de Investigação/Arcanismo e fraquezas reveladas.',
+        name: pickLang(lang, 'Olhar Analítico', 'Analytical Gaze', 'Regard analytique'),
+        description: pickLang(
+          lang,
+          '+1 em testes de Investigação/Arcanismo e fraquezas reveladas.',
+          '+1 on Investigation/Arcana checks and revealed weaknesses.',
+          '+1 aux tests d’Investigation/Arcanes et faiblesses révélées.',
+        ),
       };
     case 'cha':
       return {
-        name: 'Presença Inspiradora',
-        description: '+1 em persuasão/duelos sociais e −15% custos diplomáticos.',
+        name: pickLang(lang, 'Presença Inspiradora', 'Inspiring Presence', 'Présence inspirante'),
+        description: pickLang(
+          lang,
+          '+1 em persuasão/duelos sociais e −15% custos diplomáticos.',
+          '+1 in persuasion/social duels and −15% diplomatic costs.',
+          '+1 en persuasion/duels sociaux et −15 % sur les coûts diplomatiques.',
+        ),
       };
     case 'wis':
     default:
       return {
-        name: 'Sentinela Vigilante',
-        description: '+2 em Percepção Passiva contra emboscadas e eventos hostis.',
+        name: pickLang(lang, 'Sentinela Vigilante', 'Vigilant Sentinel', 'Sentinelle vigilante'),
+        description: pickLang(
+          lang,
+          '+2 em Percepção Passiva contra emboscadas e eventos hostis.',
+          '+2 Passive Perception against ambushes and hostile events.',
+          '+2 en Perception passive contre les embuscades et événements hostiles.',
+        ),
       };
   }
 }
@@ -251,40 +299,91 @@ export function resolveBondPassive(npc: NpcRecord): {
 export function resolveCompanionPersonalArc(
   npc: NpcRecord,
   theme: WorldThemeId = 'fantasy',
+  lang: LanguageId = 'pt-BR',
 ): CompanionPersonalArc {
   if (npc.personalArc) return npc.personalArc;
   const firstName = npc.name.split(/\s+/)[0] || npc.name;
-  const role = npc.role || 'Aliado';
-  const loc = npc.lastSeenLocation || 'fronteira';
+  const role = npc.role || pickLang(lang, 'Aliado', 'Ally', 'Allié');
+  const loc = npc.lastSeenLocation || pickLang(lang, 'fronteira', 'frontier', 'frontière');
 
   const arcByTheme: Record<
     WorldThemeId,
     { title: string; secretHint: string; rewardTrait: string }
   > = {
     fantasy: {
-      title: `O Juramento Inacabado de ${firstName}`,
-      secretHint: `${firstName} (${role}) guarda uma dívida antiga ligada aos acontecimentos próximos a ${loc}.`,
-      rewardTrait: `Juramento de ${firstName}`,
+      title: pickLang(
+        lang,
+        `O Juramento Inacabado de ${firstName}`,
+        `${firstName}'s Unfinished Oath`,
+        `Le serment inachevé de ${firstName}`,
+      ),
+      secretHint: pickLang(
+        lang,
+        `${firstName} (${role}) guarda uma dívida antiga ligada aos acontecimentos próximos a ${loc}.`,
+        `${firstName} (${role}) carries an old debt tied to events near ${loc}.`,
+        `${firstName} (${role}) garde une ancienne dette liée aux événements près de ${loc}.`,
+      ),
+      rewardTrait: pickLang(lang, `Juramento de ${firstName}`, `${firstName}'s Oath`, `Serment de ${firstName}`),
     },
     cyberpunk: {
-      title: `Contrato Fantasma: ${firstName}`,
-      secretHint: `Existe um arquivo criptografado sobre o passado de ${firstName} antes de ${loc}.`,
-      rewardTrait: `Protocolo Leal (${firstName})`,
+      title: pickLang(
+        lang,
+        `Contrato Fantasma: ${firstName}`,
+        `Ghost Contract: ${firstName}`,
+        `Contrat fantôme : ${firstName}`,
+      ),
+      secretHint: pickLang(
+        lang,
+        `Existe um arquivo criptografado sobre o passado de ${firstName} antes de ${loc}.`,
+        `An encrypted file holds details of ${firstName}'s past before ${loc}.`,
+        `Un fichier chiffré renferme le passé de ${firstName} avant ${loc}.`,
+      ),
+      rewardTrait: pickLang(lang, `Protocolo Leal (${firstName})`, `Loyal Protocol (${firstName})`, `Protocole loyal (${firstName})`),
     },
     mystery: {
-      title: `O Dossiê Oculto de ${firstName}`,
-      secretHint: `${firstName} esconde uma testemunha ou pista pessoal que explica sua cautela em ${loc}.`,
-      rewardTrait: `Confiança Plena (${firstName})`,
+      title: pickLang(
+        lang,
+        `O Dossiê Oculto de ${firstName}`,
+        `${firstName}'s Hidden Dossier`,
+        `Le dossier caché de ${firstName}`,
+      ),
+      secretHint: pickLang(
+        lang,
+        `${firstName} esconde uma testemunha ou pista pessoal que explica sua cautela em ${loc}.`,
+        `${firstName} is hiding a witness or personal lead explaining their caution in ${loc}.`,
+        `${firstName} cache un témoin ou une piste personnelle expliquant sa prudence à ${loc}.`,
+      ),
+      rewardTrait: pickLang(lang, `Confiança Plena (${firstName})`, `Full Trust (${firstName})`, `Confiance totale (${firstName})`),
     },
     zombies: {
-      title: `Sobreviventes de ${firstName}`,
-      secretHint: `${firstName} ainda procura notícias de quem ficou para trás antes de chegar a ${loc}.`,
-      rewardTrait: `Irmandade de Sobrevivência`,
+      title: pickLang(
+        lang,
+        `Sobreviventes de ${firstName}`,
+        `${firstName}'s Survivors`,
+        `Les survivants de ${firstName}`,
+      ),
+      secretHint: pickLang(
+        lang,
+        `${firstName} ainda procura notícias de quem ficou para trás antes de chegar a ${loc}.`,
+        `${firstName} is still searching for word of those left behind before reaching ${loc}.`,
+        `${firstName} cherche encore des nouvelles de ceux laissés derrière avant d’atteindre ${loc}.`,
+      ),
+      rewardTrait: pickLang(lang, `Irmandade de Sobrevivência`, `Siblinghood of Survival`, `Fraternité de survie`),
     },
     apocalyptic: {
-      title: `Cinzas do Passado: ${firstName}`,
-      secretHint: `${firstName} carrega uma relíquia ou promessa de antes do colapso perto de ${loc}.`,
-      rewardTrait: `Pacto das Cinzas`,
+      title: pickLang(
+        lang,
+        `Cinzas do Passado: ${firstName}`,
+        `Ashes of the Past: ${firstName}`,
+        `Cendres du passé : ${firstName}`,
+      ),
+      secretHint: pickLang(
+        lang,
+        `${firstName} carrega uma relíquia ou promessa de antes do colapso perto de ${loc}.`,
+        `${firstName} carries a relic or promise from before the collapse near ${loc}.`,
+        `${firstName} porte une relique ou promesse d’avant l’effondrement près de ${loc}.`,
+      ),
+      rewardTrait: pickLang(lang, `Pacto das Cinzas`, `Ashen Pact`, `Pacte des cendres`),
     },
   };
 
@@ -294,7 +393,12 @@ export function resolveCompanionPersonalArc(
     stage: rank >= 2 ? 'secret_known' : 'locked',
     title: preset.title,
     secretHint: preset.secretHint,
-    questTitle: `Lealdade (${firstName}): ${preset.title}`,
+    questTitle: pickLang(
+      lang,
+      `Lealdade (${firstName}): ${preset.title}`,
+      `Loyalty (${firstName}): ${preset.title}`,
+      `Loyauté (${firstName}) : ${preset.title}`,
+    ),
     rewardTrait: preset.rewardTrait,
   };
 }
@@ -311,7 +415,10 @@ export interface PartyBondBonuses {
   activePerkLabels: string[];
 }
 
-export function computePartyBondBonuses(npcs: NpcRecord[] = []): PartyBondBonuses {
+export function computePartyBondBonuses(
+  npcs: NpcRecord[] = [],
+  lang: LanguageId = 'pt-BR',
+): PartyBondBonuses {
   const active = npcs.filter((n) => n.inParty && n.status === 'alive');
   let rank2PlusCount = 0;
   let initiativeBonus = 0;
@@ -329,7 +436,7 @@ export function computePartyBondBonuses(npcs: NpcRecord[] = []): PartyBondBonuse
       if (attr === 'dex') initiativeBonus = Math.max(initiativeBonus, 2);
       if (attr === 'wis') passivePerceptionBonus = Math.max(passivePerceptionBonus, 2);
       if (attr === 'con') shortRestTempHp = Math.max(shortRestTempHp, 4);
-      activePerkLabels.push(`${npc.name.split(' ')[0]} R${rank}: ${resolveBondPassive(npc).name}`);
+      activePerkLabels.push(`${npc.name.split(' ')[0]} R${rank}: ${resolveBondPassive(npc, lang).name}`);
     }
     if (rank >= 4) hasRank4 = true;
     if (rank >= 5 && !npc.sacrificeShieldUsed && !sacrificeGuardian) {
@@ -339,13 +446,34 @@ export function computePartyBondBonuses(npcs: NpcRecord[] = []): PartyBondBonuse
 
   const saveBonus = Math.min(2, rank2PlusCount);
   if (saveBonus > 0) {
-    activePerkLabels.unshift(`Vínculo Grupo: +${saveBonus} Salvaguardas`);
+    activePerkLabels.unshift(
+      pickLang(
+        lang,
+        `Vínculo Grupo: +${saveBonus} Salvaguardas`,
+        `Party Bond: +${saveBonus} Saves`,
+        `Lien du groupe : +${saveBonus} JdS`,
+      ),
+    );
   }
   if (hasRank4) {
-    activePerkLabels.push('Elo R4+: Combo +1d8 & +1 Inspiração');
+    activePerkLabels.push(
+      pickLang(
+        lang,
+        'Elo R4+: Combo +1d8 & +1 Inspiração',
+        'Bond R4+: +1d8 Combo & +1 Inspiration',
+        'Lien R4+ : Combo +1d8 & +1 Inspiration',
+      ),
+    );
   }
   if (sacrificeGuardian) {
-    activePerkLabels.push(`R5 Escudo (${sacrificeGuardian.name.split(' ')[0]})`);
+    activePerkLabels.push(
+      pickLang(
+        lang,
+        `R5 Escudo (${sacrificeGuardian.name.split(' ')[0]})`,
+        `R5 Shield (${sacrificeGuardian.name.split(' ')[0]})`,
+        `R5 Bouclier (${sacrificeGuardian.name.split(' ')[0]})`,
+      ),
+    );
   }
 
   return {
@@ -369,7 +497,10 @@ export interface PeerWebEdge {
   color: string;
 }
 
-export function derivePeerRelations(npcs: NpcRecord[]): PeerWebEdge[] {
+export function derivePeerRelations(
+  npcs: NpcRecord[],
+  lang: LanguageId = 'pt-BR',
+): PeerWebEdge[] {
   const pool = npcs.slice(0, 12);
   const seenPairs = new Set<string>();
   const edges: PeerWebEdge[] = [];
@@ -419,13 +550,13 @@ export function derivePeerRelations(npcs: NpcRecord[]): PeerWebEdge[] {
           sourceId: a.id,
           targetId: b.id,
           tone: 'rival',
-          label: 'Hostilidade',
+          label: pickLang(lang, 'Hostilidade', 'Hostility', 'Hostilité'),
           color: toneColor.rival,
         });
       } else if (
-        (/(ca[oó]tic|impuls|implac[aá]vel|frio)/.test(textA) &&
+        (/(ca[oó]tic|impuls|implac[aÃ¡]vel|frio)/.test(textA) &&
           /(emp[aá]tic|honest|protetor|bondos)/.test(textB)) ||
-        (/(ca[oó]tic|impuls|implac[aá]vel|frio)/.test(textB) &&
+        (/(ca[oó]tic|impuls|implac[aÃ¡]vel|frio)/.test(textB) &&
           /(emp[aá]tic|honest|protetor|bondos)/.test(textA))
       ) {
         seenPairs.add(key);
@@ -433,7 +564,7 @@ export function derivePeerRelations(npcs: NpcRecord[]): PeerWebEdge[] {
           sourceId: a.id,
           targetId: b.id,
           tone: 'tension',
-          label: 'Atrito de Valores',
+          label: pickLang(lang, 'Atrito de Valores', 'Clash of Values', 'Conflit de valeurs'),
           color: toneColor.tension,
         });
       } else if (
@@ -445,7 +576,9 @@ export function derivePeerRelations(npcs: NpcRecord[]): PeerWebEdge[] {
           sourceId: a.id,
           targetId: b.id,
           tone: a.inParty && b.inParty ? 'protective' : 'ally',
-          label: a.inParty && b.inParty ? 'Ombro a Ombro' : 'Mesma Divisão',
+          label: a.inParty && b.inParty
+            ? pickLang(lang, 'Ombro a Ombro', 'Shoulder to Shoulder', 'Côte à côte')
+            : pickLang(lang, 'Mesma Divisão', 'Same Division', 'Même division'),
           color: a.inParty && b.inParty ? toneColor.protective : toneColor.ally,
         });
       }
@@ -458,6 +591,7 @@ export function derivePeerRelations(npcs: NpcRecord[]): PeerWebEdge[] {
 export function getCampfireTalkCandidates(
   npcs: NpcRecord[],
   _currentTurn: number,
+  lang: LanguageId = 'pt-BR',
 ): Array<{ npc: NpcRecord; reason: string; suggestedKind: CampInteractionKind }> {
   const out: Array<{ npc: NpcRecord; reason: string; suggestedKind: CampInteractionKind }> = [];
   for (const npc of npcs) {
@@ -469,19 +603,29 @@ export function getCampfireTalkCandidates(
     if (npc.wantsCampTalk) {
       out.push({
         npc,
-        reason: `Novo marco de vínculo (Rank ${rank}) — quer conversar`,
+        reason: pickLang(
+          lang,
+          `Novo marco de vínculo (Rank ${rank}) — quer conversar`,
+          `New bond milestone (Rank ${rank}) — wants to talk`,
+          `Nouveau palier de lien (Rang ${rank}) — souhaite parler`,
+        ),
         suggestedKind: rank >= 2 && npc.personalArc?.stage !== 'completed' ? 'loyalty_request' : 'campfire_talk',
       });
     } else if (hasRecentDisapproval || (npc.affinity ?? 0) < 0) {
       out.push({
         npc,
-        reason: 'Tensão pendente na equipe',
+        reason: pickLang(lang, 'Tensão pendente na equipe', 'Pending team tension', 'Tension en attente dans l’équipe'),
         suggestedKind: 'resolve_tension',
       });
     } else if (rank >= 2 && npc.inParty && npc.personalArc?.stage === 'locked') {
       out.push({
         npc,
-        reason: 'Tem algo pessoal para confiar a você',
+        reason: pickLang(
+          lang,
+          'Tem algo pessoal para confiar a você',
+          'Has something personal to confide in you',
+          'A quelque chose de personnel à vous confier',
+        ),
         suggestedKind: 'campfire_talk',
       });
     }

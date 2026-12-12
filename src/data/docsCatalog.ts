@@ -1,4 +1,11 @@
+import type { LanguageId } from '../types/game';
 import { SRD_52_ATTRIBUTION_NOTICE } from './dnd52Catalog';
+import {
+  DOC_ARTICLES_EN,
+  DOC_ARTICLES_FR,
+  DOC_CATEGORIES_EN,
+  DOC_CATEGORIES_FR,
+} from './docsCatalogLocalized';
 import type {
   DocArticle,
   DocBlock,
@@ -1044,17 +1051,34 @@ export function getArticleHeadings(
     .map((b) => ({ id: b.id, level: b.level, text: b.text }));
 }
 
-export function searchDocsCatalog(rawQuery: string): DocSearchHit[] {
+export function getDocCategories(lang: LanguageId = 'pt-BR'): DocCategory[] {
+  if (lang === 'en') return DOC_CATEGORIES_EN;
+  if (lang === 'fr') return DOC_CATEGORIES_FR;
+  return DOC_CATEGORIES;
+}
+
+export function getDocArticles(lang: LanguageId = 'pt-BR'): DocArticle[] {
+  if (lang === 'en') return DOC_ARTICLES_EN;
+  if (lang === 'fr') return DOC_ARTICLES_FR;
+  return DOC_ARTICLES;
+}
+
+export function searchDocsCatalog(
+  rawQuery: string,
+  lang: LanguageId = 'pt-BR',
+): DocSearchHit[] {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return [];
 
   const tokens = query.split(/\s+/).filter((t) => t.length >= 2);
   if (tokens.length === 0) return [];
 
-  const categoryById = new Map(DOC_CATEGORIES.map((c) => [c.id, c]));
+  const categories = getDocCategories(lang);
+  const articles = getDocArticles(lang);
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
   const hits: DocSearchHit[] = [];
 
-  for (const article of DOC_ARTICLES) {
+  for (const article of articles) {
     const category = categoryById.get(article.categoryId);
     if (!category) continue;
 

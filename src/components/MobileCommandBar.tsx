@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { ATTRIBUTE_META, formatModifier } from '../engine/rpgSystem';
+import { pickLang } from '../i18n';
 import type {
   AttributeId,
   CommandInputMode,
@@ -97,11 +98,11 @@ export function MobileCommandBar({
 
   const diceShortLabel =
     inputMode === 'direct'
-      ? 'Livre'
+      ? pickLang(language, 'Livre', 'Free', 'Libre')
       : dicePolicy === 'force'
-        ? 'd20 Forçar'
+        ? pickLang(language, 'd20 Forçar', 'd20 Force', 'd20 Forcer')
         : dicePolicy === 'off'
-          ? 'Sem dado'
+          ? pickLang(language, 'Sem dado', 'No Roll', 'Sans dé')
           : liveAssessment.requiresRoll
             ? `d20${
                 liveAssessment.attribute
@@ -113,20 +114,14 @@ export function MobileCommandBar({
                     }`
                   : ''
               }`
-            : 'd20 Auto';
+            : pickLang(language, 'd20 Auto', 'd20 Auto', 'd20 Auto');
 
   const placeholder =
     inputMode === 'direct'
-      ? language === 'en'
-        ? 'Direct the scene or world...'
-        : 'Guiar a cena ou o mundo...'
+      ? pickLang(language, 'Guiar a cena ou o mundo...', 'Direct the scene or world...', 'Diriger la scène ou le monde...')
       : inputMode === 'say'
-        ? language === 'en'
-          ? 'Say something aloud...'
-          : 'Falar na cena...'
-        : language === 'en'
-          ? 'Describe your action...'
-          : 'Escreva sua ação...';
+        ? pickLang(language, 'Falar na cena...', 'Say something aloud...', 'Parler dans la scène...')
+        : pickLang(language, 'Escreva sua ação...', 'Describe your action...', 'Décrivez votre action...');
 
   return (
     <div
@@ -146,7 +141,7 @@ export function MobileCommandBar({
             className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[#f87171]/60 bg-[#f87171]/15 px-2.5 text-[11px] font-semibold text-[#fca5a5] shadow-sm transition active:scale-95 disabled:opacity-45"
           >
             <Swords className="h-3 w-3 shrink-0" />
-            <span>Tática</span>
+            <span>{pickLang(language, 'Tática', 'Tactics', 'Tactique')}</span>
             <ChevronUp className="h-3 w-3 shrink-0" />
           </button>
         ) : null}
@@ -160,7 +155,7 @@ export function MobileCommandBar({
             className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-2.5 text-[11px] font-semibold text-[var(--accent)] shadow-sm transition active:scale-95 disabled:opacity-45"
           >
             <Sparkles className="h-3 w-3 shrink-0" />
-            <span>Escolhas ({actionsCount})</span>
+            <span>{pickLang(language, 'Escolhas', 'Choices', 'Choix')} ({actionsCount})</span>
             <ChevronUp className="h-3 w-3 shrink-0" />
           </button>
         ) : null}
@@ -200,7 +195,7 @@ export function MobileCommandBar({
             <button
               type="button"
               onClick={onClearSelectedItem}
-              aria-label="Remover item"
+              aria-label={pickLang(language, 'Remover item', 'Remove item', 'Retirer objet')}
               className="p-0.5"
             >
               <X className="h-3 w-3" />
@@ -239,7 +234,7 @@ export function MobileCommandBar({
           type="button"
           disabled={isBusy || (!inputText.trim() && !selectedItem)}
           onClick={onSubmit}
-          aria-label="Enviar ação"
+          aria-label={pickLang(language, 'Enviar ação', 'Send action', 'Envoyer action')}
           className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] shadow-md transition active:scale-95 disabled:opacity-40"
         >
           <Send className="h-4 w-4" />

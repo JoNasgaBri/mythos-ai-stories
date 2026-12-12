@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import type { Campaign, SaveSlot } from '../types/game';
 
 interface SaveSlotsDrawerProps {
@@ -26,19 +27,6 @@ interface SaveSlotsDrawerProps {
   onOpenQrSync?: () => void;
 }
 
-function formatSavedTime(ts: number): string {
-  try {
-    return new Intl.DateTimeFormat('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(ts));
-  } catch {
-    return '';
-  }
-}
-
 export function SaveSlotsDrawer({
   open,
   campaign,
@@ -51,6 +39,7 @@ export function SaveSlotsDrawer({
   onImportJson,
   onOpenQrSync,
 }: SaveSlotsDrawerProps) {
+  const { tr, fmtDate } = useI18n();
   const [slotName, setSlotName] = useState('');
   const [confirmLoadId, setConfirmLoadId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -59,12 +48,12 @@ export function SaveSlotsDrawer({
   useEffect(() => {
     if (open && campaign) {
       setSlotName(
-        `Cap. ${campaign.currentChapter} · ${campaign.currentLocation} (T${campaign.turnCount})`,
+        `${tr('Cap.', 'Ch.', 'Ch.')} ${campaign.currentChapter} · ${campaign.currentLocation} (T${campaign.turnCount})`,
       );
       setConfirmLoadId(null);
       setConfirmDeleteId(null);
     }
-  }, [open, campaign]);
+  }, [open, campaign, tr]);
 
   if (!open || !campaign) return null;
 
@@ -84,10 +73,14 @@ export function SaveSlotsDrawer({
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div>
             <h2 className="font-display text-lg font-semibold tracking-wide text-[var(--text-primary)]">
-              Salvamentos & Memória
+              {tr('Salvamentos & Memória', 'Saves & Memory', 'Sauvegardes & Mémoire')}
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Pontos salvos preservam toda a Bíblia do Mundo, NPCs, fatos e histórico.
+              {tr(
+                'Pontos salvos preservam toda a Bíblia do Mundo, NPCs, fatos e histórico.',
+                'Save points preserve your entire World Bible, NPCs, facts, and log.',
+                'Les sauvegardes préservent toute la Bible du Monde, PNJ, faits et historique.',
+              )}
             </p>
           </div>
           <button
@@ -102,7 +95,7 @@ export function SaveSlotsDrawer({
         {/* Create Checkpoint */}
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 p-5">
           <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-            Novo Ponto de Salvamento
+            {tr('Novo Ponto de Salvamento', 'New Save Point', 'Nouveau Point de Sauvegarde')}
           </label>
           <div className="flex gap-2">
             <input
@@ -114,7 +107,7 @@ export function SaveSlotsDrawer({
                   onCreateSave(slotName);
                 }
               }}
-              placeholder="Nome do ponto salvo..."
+              placeholder={tr('Nome do ponto salvo...', 'Save point name...', 'Nom de la sauvegarde...')}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             />
             <button
@@ -123,26 +116,36 @@ export function SaveSlotsDrawer({
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>Salvar</span>
+              <span>{tr('Salvar', 'Save', 'Sauver')}</span>
             </button>
           </div>
           <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-            Armazenado em IndexedDB para aguentar crônicas com centenas de turnos sem limite.
+            {tr(
+              'Armazenado em IndexedDB para aguentar crônicas com centenas de turnos sem limite.',
+              'Stored in IndexedDB to support chronicles with hundreds of turns effortlessly.',
+              'Stocké dans IndexedDB pour supporter des chroniques de centaines de tours.',
+            )}
           </p>
         </div>
 
         {/* Saved Slots List */}
         <div className="flex-1 space-y-3 overflow-y-auto p-5">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            <span>Pontos Salvos ({slots.length})</span>
+            <span>
+              {tr('Pontos Salvos', 'Saved Points', 'Sauvegardes')} ({slots.length})
+            </span>
             <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
-              Auto-save ativo
+              {tr('Auto-save ativo', 'Auto-save active', 'Auto-save actif')}
             </span>
           </div>
 
           {slots.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-xs leading-relaxed text-[var(--text-muted)]">
-              Nenhum ponto manual salvo ainda. Crie um salvamento antes de escolhas decisivas ou para guardar capítulos favoritos.
+              {tr(
+                'Nenhum ponto manual salvo ainda. Crie um salvamento antes de escolhas decisivas ou para guardar capítulos favoritos.',
+                'No manual saves yet. Create a checkpoint before key choices or to keep favorite chapters.',
+                'Aucune sauvegarde manuelle. Créez un point avant les choix décisifs.',
+              )}
             </div>
           ) : (
             slots.map((slot) => {
@@ -164,12 +167,12 @@ export function SaveSlotsDrawer({
                           {slot.location}
                         </span>
                         <span className="font-mono-tech">
-                          Cap. {slot.chapter} · T{slot.turnCount}
+                          {tr('Cap.', 'Ch.', 'Ch.')} {slot.chapter} · T{slot.turnCount}
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Heart className="h-3 w-3 text-[var(--danger)]" />
                           {slot.snapshot?.ruleset === 'dnd5e_2024'
-                            ? `${slot.vigor}/${slot.maxVigor ?? slot.snapshot.player.maxVigor} PV`
+                            ? `${slot.vigor}/${slot.maxVigor ?? slot.snapshot.player.maxVigor} ${tr('PV', 'HP', 'PV')}`
                             : `${Math.round((slot.vigor / Math.max(1, slot.maxVigor ?? slot.snapshot?.player?.maxVigor ?? 100)) * 100)}%`}
                         </span>
                       </div>
@@ -179,7 +182,12 @@ export function SaveSlotsDrawer({
                   <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5">
                     <span className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
                       <Clock className="h-3 w-3" />
-                      {formatSavedTime(slot.savedAt)}
+                      {fmtDate(slot.savedAt, {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </span>
 
                     <div className="flex items-center gap-1.5">
@@ -193,13 +201,13 @@ export function SaveSlotsDrawer({
                           onMouseLeave={() => setConfirmDeleteId(null)}
                           className="rounded-lg border border-[var(--danger)] bg-[var(--danger)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--danger)]"
                         >
-                          Confirmar?
+                          {tr('Confirmar?', 'Confirm?', 'Confirmer ?')}
                         </button>
                       ) : (
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(slot.id)}
-                          title="Excluir ponto salvo"
+                          title={tr('Excluir ponto salvo', 'Delete save point', 'Supprimer')}
                           className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-secondary)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -216,7 +224,7 @@ export function SaveSlotsDrawer({
                           onMouseLeave={() => setConfirmLoadId(null)}
                           className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold text-[var(--accent-contrast)]"
                         >
-                          Confirmar Carga
+                          {tr('Confirmar Carga', 'Confirm Load', 'Confirmer')}
                         </button>
                       ) : (
                         <button
@@ -225,7 +233,7 @@ export function SaveSlotsDrawer({
                           className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
                         >
                           <FolderOpen className="h-3 w-3" />
-                          <span>Carregar</span>
+                          <span>{tr('Carregar', 'Load', 'Charger')}</span>
                         </button>
                       )}
                     </div>
@@ -251,7 +259,13 @@ export function SaveSlotsDrawer({
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] py-2.5 text-xs font-semibold text-[var(--accent)] transition hover:brightness-110"
             >
               <QrCode className="h-4 w-4" />
-              <span>Enviar / Receber por QR Code (PC ↔ Celular)</span>
+              <span>
+                {tr(
+                  'Enviar / Receber por QR Code (PC ↔ Celular)',
+                  'Send / Receive via QR Code (PC ↔ Phone)',
+                  'Envoyer / Recevoir par QR Code (PC ↔ Mobile)',
+                )}
+              </span>
             </button>
           ) : null}
 
@@ -269,7 +283,7 @@ export function SaveSlotsDrawer({
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <Upload className="h-3.5 w-3.5" />
-              <span>Importar JSON</span>
+              <span>{tr('Importar JSON', 'Import JSON', 'Importer JSON')}</span>
             </button>
             <button
               type="button"
@@ -277,7 +291,7 @@ export function SaveSlotsDrawer({
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Exportar JSON</span>
+              <span>{tr('Exportar JSON', 'Export JSON', 'Exporter JSON')}</span>
             </button>
           </div>
         </div>

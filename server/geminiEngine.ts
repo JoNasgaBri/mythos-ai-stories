@@ -336,7 +336,7 @@ const TURN_RESPONSE_SCHEMA: Record<string, unknown> = {
         },
         upsertVehicle: {
           type: 'object',
-          description: 'Register or update a vehicle or mount (car, truck, boat, horse, ship) in the player’s Garage/Fleet instead of stuffing it into the backpack.',
+          description: 'Register or update a vehicle or mount (car, truck, armored vehicle, boat, horse, ship) in the player’s Garage/Fleet instead of stuffing it into the backpack. If updating an existing vehicle from state.stronghold.vehicles, reuse its exact existing name; if adding a NEW distinct vehicle, pass its distinct model name (never duplicate an existing vehicle name).',
           properties: {
             name: { type: 'string' },
             kind: { type: 'string' },

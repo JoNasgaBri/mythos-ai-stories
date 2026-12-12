@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { DocBlock } from '../../data/docsTypes';
+import { useI18n } from '../../i18n';
+import { pickLang } from '../../i18n/pure';
 
 interface DocBlockRendererProps {
   blocks: DocBlock[];
@@ -55,6 +57,8 @@ export function DocBlockRenderer({
   blocks,
   onAnchorClick,
 }: DocBlockRendererProps) {
+  const { language } = useI18n();
+  const tr = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   const handleCopy = async (text: string, idx: number) => {
@@ -96,7 +100,7 @@ export function DocBlockRenderer({
               <button
                 type="button"
                 onClick={() => onAnchorClick?.(block.id)}
-                aria-label={`Ir para seção ${block.text}`}
+                aria-label={`${tr('Ir para seção', 'Jump to section', 'Aller à la section')} ${block.text}`}
                 className="rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:text-[var(--accent)] group-hover:opacity-100"
               >
                 <Hash className="h-3.5 w-3.5" />
@@ -231,7 +235,13 @@ export function DocBlockRenderer({
                     }}
                   >
                     <ModeIcon className="h-3 w-3" />
-                    <span>{pm.label}</span>
+                    <span>
+                      {block.mode === 'act'
+                        ? tr('Modo Agir', 'Act Mode', 'Mode Agir')
+                        : block.mode === 'say'
+                          ? tr('Modo Falar', 'Say Mode', 'Mode Parler')
+                          : tr('Modo Dirigir', 'Direct Mode', 'Mode Diriger')}
+                    </span>
                   </span>
                   <span className="text-xs font-medium text-[var(--text-primary)]">
                     {block.label}
@@ -246,12 +256,12 @@ export function DocBlockRenderer({
                   {isCopied ? (
                     <>
                       <Check className="h-3 w-3 text-[var(--success)]" />
-                      <span className="text-[var(--success)]">Copiado!</span>
+                      <span className="text-[var(--success)]">{tr('Copiado!', 'Copied!', 'Copié !')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3 w-3" />
-                      <span>Copiar</span>
+                      <span>{tr('Copiar', 'Copy', 'Copier')}</span>
                     </>
                   )}
                 </button>

@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PwaState } from '../hooks/usePwaInstall';
+import { useI18n } from '../i18n';
 
 interface PwaInstallBannerProps {
   pwa: PwaState;
@@ -20,6 +21,7 @@ export function PwaInstallBanner({
   iosGuideOpen,
   onCloseIosGuide,
 }: PwaInstallBannerProps) {
+  const { tr } = useI18n();
   return (
     <>
       {/* Update Available Toast Banner */}
@@ -36,10 +38,10 @@ export function PwaInstallBanner({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-[var(--text-primary)]">
-                Nova versão do MYTHOS pronta
+                {tr('Nova versão do MYTHOS pronta', 'New MYTHOS update ready', 'Nouvelle version de MYTHOS prête')}
               </p>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Atualize para receber os novos recursos.
+                {tr('Atualize para receber os novos recursos.', 'Update now to get the latest features.', 'Mettez à jour pour profiter des nouveautés.')}
               </p>
             </div>
           </div>
@@ -49,7 +51,7 @@ export function PwaInstallBanner({
             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Atualizar</span>
+            <span>{tr('Atualizar', 'Update', 'Mettre à jour')}</span>
           </button>
         </div>
       ) : null}
@@ -72,10 +74,10 @@ export function PwaInstallBanner({
                 </div>
                 <div>
                   <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-                    Instalar MYTHOS no iPhone / iPad
+                    {tr('Instalar MYTHOS no iPhone / iPad', 'Install MYTHOS on iPhone / iPad', 'Installer MYTHOS sur iPhone / iPad')}
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Tela cheia sem barra do navegador + leitura offline
+                    {tr('Tela cheia sem barra do navegador + leitura offline', 'Full-screen app + offline reading', 'Plein écran + lecture hors ligne')}
                   </p>
                 </div>
               </div>
@@ -94,7 +96,11 @@ export function PwaInstallBanner({
                   1
                 </span>
                 <span>
-                  Toque no ícone <strong className="inline-flex items-center gap-0.5 text-[var(--text-primary)]"><Share className="inline h-3.5 w-3.5 text-[var(--accent)]" /> Compartilhar</strong> na barra inferior do Safari.
+                  {tr('Toque no ícone', 'Tap the', 'Touchez l’icône')}{' '}
+                  <strong className="inline-flex items-center gap-0.5 text-[var(--text-primary)]">
+                    <Share className="inline h-3.5 w-3.5 text-[var(--accent)]" /> {tr('Compartilhar', 'Share', 'Partager')}
+                  </strong>{' '}
+                  {tr('na barra inferior do Safari.', 'in Safari’s bottom bar.', 'dans la barre inférieure de Safari.')}
                 </span>
               </li>
               <li className="flex items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-3">
@@ -102,7 +108,12 @@ export function PwaInstallBanner({
                   2
                 </span>
                 <span>
-                  Role para baixo e toque em <strong className="text-[var(--text-primary)]">Adicionar à Tela de Início</strong> e depois em <strong className="text-[var(--text-primary)]">Adicionar</strong>.
+                  {tr('Role para baixo e toque em', 'Scroll down and tap', 'Faites défiler et touchez')}{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {tr('Adicionar à Tela de Início', 'Add to Home Screen', 'Sur l’écran d’accueil')}
+                  </strong>{' '}
+                  {tr('e depois em', 'then', 'puis')}{' '}
+                  <strong className="text-[var(--text-primary)]">{tr('Adicionar', 'Add', 'Ajouter')}</strong>.
                 </span>
               </li>
             </ol>
@@ -110,7 +121,11 @@ export function PwaInstallBanner({
             <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3 py-2 text-[11px] text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
                 <WifiOff className="h-3.5 w-3.5 text-[var(--accent)]" />
-                Suas crônicas salvas, Codex, Docs e Árvore abrem mesmo offline.
+                {tr(
+                  'Suas crônicas salvas, Codex, Docs e Árvore abrem mesmo offline.',
+                  'Your saved chronicles, Codex, Docs & Timeline open even offline.',
+                  'Vos chroniques, Codex, Docs et Arbre restent accessibles hors ligne.',
+                )}
               </span>
             </div>
 
@@ -119,7 +134,7 @@ export function PwaInstallBanner({
               onClick={onCloseIosGuide}
               className="mt-4 w-full rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
             >
-              Entendi!
+              {tr('Entendi!', 'Got it!', 'Compris !')}
             </button>
           </div>
         </div>
@@ -135,6 +150,7 @@ interface HomePwaCardProps {
 }
 
 export function HomePwaCard({ pwa, onOpenIosGuide, onInstalled }: HomePwaCardProps) {
+  const { tr } = useI18n();
   if (!pwa.showInstallBanner) return null;
 
   const handleClick = async () => {
@@ -151,10 +167,14 @@ export function HomePwaCard({ pwa, onOpenIosGuide, onInstalled }: HomePwaCardPro
         </div>
         <div className="min-w-0">
           <p className="text-xs font-semibold text-[var(--text-primary)]">
-            Instale o MYTHOS como aplicativo
+            {tr('Instale o MYTHOS como aplicativo', 'Install MYTHOS as an App', 'Installez MYTHOS en application')}
           </p>
           <p className="text-[11px] text-[var(--text-secondary)]">
-            Abre em tela cheia no celular/PC e permite ler suas crônicas, Codex e Docs offline.
+            {tr(
+              'Abre em tela cheia no celular/PC e permite ler suas crônicas, Codex e Docs offline.',
+              'Launches full-screen on mobile/PC and unlocks offline chronicles, Codex, and Docs.',
+              'S’ouvre en plein écran sur mobile/PC avec lecture hors ligne des chroniques et du Codex.',
+            )}
           </p>
         </div>
       </div>
@@ -166,12 +186,16 @@ export function HomePwaCard({ pwa, onOpenIosGuide, onInstalled }: HomePwaCardPro
           className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-contrast)] transition hover:brightness-110"
         >
           <Download className="h-3.5 w-3.5" />
-          <span>{pwa.isIosSafari ? 'Como instalar no iOS' : 'Instalar App'}</span>
+          <span>
+            {pwa.isIosSafari
+              ? tr('Como instalar no iOS', 'Install on iOS', 'Installer sur iOS')
+              : tr('Instalar App', 'Install App', 'Installer l’App')}
+          </span>
         </button>
         <button
           type="button"
           onClick={() => pwa.dismissInstallBanner(7)}
-          title="Agora não"
+          title={tr('Agora não', 'Not now', 'Plus tard')}
           className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
         >
           <X className="h-3.5 w-3.5" />

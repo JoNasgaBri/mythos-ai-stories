@@ -24,6 +24,8 @@ import {
   DND_CONDITIONS,
   DND_XP_DELTAS,
 } from '../data/dnd52Catalog';
+import { getConditionText, getRelationshipLabel } from '../i18n/catalogLocalizers';
+import { pickLang } from '../i18n/pure';
 import {
   applyDndDamageWithTempHp,
   applyDndTempHpGain,
@@ -217,7 +219,7 @@ export async function requestClashInit(
     }
   }
   await briefDemoDelay(320);
-  return createDemoClashInit(campaign, opts?.requestedArchetype);
+  return createDemoClashInit(campaign, opts?.requestedArchetype, settings.language ?? campaign.language);
 }
 
 export async function requestStoryStart(
@@ -243,7 +245,7 @@ export async function requestStoryStart(
     );
   }
   await briefDemoDelay(520);
-  return demoStartStory(campaign);
+  return demoStartStory({ ...campaign, language: settings.language ?? campaign.language });
 }
 
 export async function requestStoryTurn(
@@ -280,7 +282,7 @@ export async function requestStoryTurn(
   }
   await briefDemoDelay(560);
   return demoTurnStory(
-    campaign,
+    { ...campaign, language: settings.language ?? campaign.language },
     action,
     diceRoll,
     settings.responseLength,
@@ -304,7 +306,7 @@ export async function requestLivingWorldPulse(
     );
   }
   await briefDemoDelay(400);
-  return demoPulseStory(campaign);
+  return demoPulseStory({ ...campaign, language: settings.language ?? campaign.language });
 }
 
 export async function requestJournalSummary(
@@ -321,7 +323,10 @@ export async function requestJournalSummary(
     );
   }
   await briefDemoDelay(320);
-  return demoSummarizeChronicle(campaign, mode);
+  return demoSummarizeChronicle(
+    { ...campaign, language: settings.language ?? campaign.language },
+    mode,
+  );
 }
 
 export async function requestCampaignEpilogue(
@@ -342,7 +347,10 @@ export async function requestCampaignEpilogue(
     );
   }
   await briefDemoDelay(540);
-  return demoGenerateEpilogue(campaign, outcome);
+  return demoGenerateEpilogue(
+    { ...campaign, language: settings.language ?? campaign.language },
+    outcome,
+  );
 }
 
 export async function requestForgeWorld(
@@ -384,30 +392,50 @@ export async function requestWorldEvent(
     );
   }
   await briefDemoDelay(440);
+  const lang = settings.language ?? campaign.language;
   const companion = campaign.codex.npcs.find((n) => n.inParty && n.status === 'alive');
   const category = options?.suggestedCategory ?? 'dilemma';
-  const loc = campaign.currentLocation || 'sua região';
+  const loc = campaign.currentLocation || pickLang(lang, 'sua região', 'your area', 'votre secteur');
   return {
     title:
       category === 'opportunity'
-        ? 'Carga Abandonada na Rota Lateral'
+        ? pickLang(lang, 'Carga Abandonada na Rota Lateral', 'Abandoned Cargo on Side Route', 'Cargaison Abandonnée sur la Voie Annexe')
         : category === 'base'
-          ? 'Batida Inesperada no Portão'
-          : 'Sinal de Emergência Próximo',
+          ? pickLang(lang, 'Batida Inesperada no Portão', 'Unexpected Knock at the Gate', 'Coups Inattendus au Portail')
+          : pickLang(lang, 'Sinal de Emergência Próximo', 'Nearby Distress Signal', 'Signal de Détresse Proche'),
     category,
     urgency: category === 'crisis' ? 'urgent' : 'medium',
-    description: `Enquanto a rotina avança em ${loc}, um imprevisto quebra o silêncio: um veículo civil parado na estrada secundária pisca os faróis intermitentemente enquanto alguém pede ajuda por suprimentos médicos e informações sobre bloqueios na região.`,
+    description: pickLang(
+      lang,
+      `Enquanto a rotina avança em ${loc}, um imprevisto quebra o silêncio: um veículo civil parado na estrada secundária pisca os faróis intermitentemente enquanto alguém pede ajuda por suprimentos médicos e informações sobre bloqueios na região.`,
+      `As routine holds in ${loc}, an unexpected flash breaks the stillness: a civilian vehicle stopped on the side road flickers its headlights while someone calls out for medical supplies and roadblock intel.`,
+      `Tandis que la routine suit son cours à ${loc}, un imprévu brise le silence : un véhicule civil arrêté sur la route secondaire fait clignoter ses phares tandis qu’on réclame des soins médicaux et des infos sur les barrages.`,
+    ),
     companionReaction: companion
       ? {
           speaker: companion.name,
-          quote:
+          quote: pickLang(
+            lang,
             'Pode ser uma oportunidade de ganhar um aliado confiável... ou uma armadilha para descobrir onde ficamos. Como você quer jogar essa?',
+            'Could be a chance to gain a reliable ally… or a trap to locate our base. How do you want to play this?',
+            'C’est peut-être l’occasion de gagner un allié fiable… ou un piège pour repérer notre refuge. Comment voulez-vous jouer ça ?',
+          ),
         }
       : undefined,
     choices: [
       {
-        label: 'Ajudar oferecendo suprimentos e ouvir o que sabem',
-        consequenceHint: '-1 Remédio · +10 Afinidade · Nova informação',
+        label: pickLang(
+          lang,
+          'Ajudar oferecendo suprimentos e ouvir o que sabem',
+          'Help with supplies and hear what they saw',
+          'Aider avec des vivres et écouter leurs informations',
+        ),
+        consequenceHint: pickLang(
+          lang,
+          '-1 Remédio · +10 Afinidade · Nova informação',
+          '-1 Meds · +10 Affinity · New intel',
+          '-1 Médicament · +10 Affinité · Nouvelle info',
+        ),
         intent: 'diplomatic',
         risk: 'low',
         requiresRoll: false,
@@ -416,31 +444,63 @@ export async function requestWorldEvent(
         affinityDelta: companion ? 10 : undefined,
         targetNpcName: companion?.name,
         tensionDelta: -5,
-        narrativeHook:
+        narrativeHook: pickLang(
+          lang,
           'Decido ajudar os viajantes oferecendo um kit médico da base e conversando para descobrir o que viram nas estradas.',
+          'I step forward with a spare medkit from base and talk carefully to learn what they spotted on the roads.',
+          'Je décide d’aider les voyageurs avec une trousse médicale de la base et d’écouter ce qu’ils ont vu sur les routes.',
+        ),
       },
       {
-        label: 'Negociar à distância trocando informação por abrigo breve',
-        consequenceHint: 'Teste d20 (CAR) · Preserva segredo da base',
+        label: pickLang(
+          lang,
+          'Negociar à distância trocando informação por abrigo breve',
+          'Negotiate from cover trading info for brief shelter',
+          'Négocier à distance contre informations et bref abri',
+        ),
+        consequenceHint: pickLang(
+          lang,
+          'Teste d20 (CAR) · Preserva segredo da base',
+          'd20 Check (CHA) · Protects base secrecy',
+          'Test d20 (CHA) · Préserve le secret de la base',
+        ),
         intent: 'diplomatic',
         risk: 'medium',
         requiresRoll: true,
         attribute: 'cha',
         supplyDeltas: { materials: 2 },
-        narrativeHook:
+        narrativeHook: pickLang(
+          lang,
           'Mantenho distância segura e negocio com firmeza, oferecendo ajuda limitada apenas em troca de peças e informações verificáveis.',
+          'I keep safe cover and negotiate firmly, trading limited aid only for spare parts and verifiable intel.',
+          'Je garde une distance sûre et négocie fermement, n’offrant une aide limitée qu’en échange de pièces et d’infos vérifiables.',
+        ),
       },
       {
-        label: 'Manter silêncio total e reforçar a vigilância do perímetro',
-        consequenceHint: '+5 Defesa · +6 Tensão · Segurança máxima',
+        label: pickLang(
+          lang,
+          'Manter silêncio total e reforçar a vigilância do perímetro',
+          'Keep radio silence and tighten perimeter watch',
+          'Garder le silence total et renforcer la veille',
+        ),
+        consequenceHint: pickLang(
+          lang,
+          '+5 Defesa · +6 Tensão · Segurança máxima',
+          '+5 Defense · +6 Tension · Maximum security',
+          '+5 Défense · +6 Tension · Sécurité maximale',
+        ),
         intent: 'stealth',
         risk: 'safe',
         requiresRoll: false,
         attribute: 'wis',
         defenseDelta: 5,
         tensionDelta: 6,
-        narrativeHook:
+        narrativeHook: pickLang(
+          lang,
           'Apago qualquer sinal visível, mantenho silêncio absoluto e reforço a vigilância até o veículo seguir caminho.',
+          'I kill every visible light, hold strict silence, and tighten watch until the vehicle moves on.',
+          'J’éteins tout signal visible, garde un silence absolu et renforce la garde jusqu’au départ du véhicule.',
+        ),
       },
     ],
     engineUsed: 'demo',
@@ -460,66 +520,99 @@ export async function requestWorldRumors(
     );
   }
   await briefDemoDelay(420);
+  const lang = settings.language ?? campaign.language;
   const theme = campaign.world.primaryTheme;
   const channelByTheme: Record<WorldThemeId, { name: string; sub: string; src: string }> = {
     zombies: {
-      name: 'Frequência 104.7 FM & Rede Local',
-      sub: 'Sinal intermitente · Monitorando boletins civis',
-      src: 'Boletim de Emergência',
+      name: pickLang(lang, 'Frequência 104.7 FM & Rede Local', 'Frequency 104.7 FM & Local Mesh', 'Fréquence 104.7 FM & Réseau Local'),
+      sub: pickLang(lang, 'Sinal intermitente · Monitorando boletins civis', 'Intermittent signal · Monitoring civil bulletins', 'Signal intermittent · Veille des bulletins civils'),
+      src: pickLang(lang, 'Boletim de Emergência', 'Emergency Bulletin', 'Bulletin d’Urgence'),
     },
     apocalyptic: {
-      name: 'Onda Curta & Rádio dos Comboios',
-      sub: 'Estática moderada · Transmissões da região',
-      src: 'Operador da Estrada',
+      name: pickLang(lang, 'Onda Curta & Rádio dos Comboios', 'Shortwave & Convoy Radio', 'Ondes Courtes & Radio des Convois'),
+      sub: pickLang(lang, 'Estática moderada · Transmissões da região', 'Moderate static · Regional broadcasts', 'Friture modérée · Émissions régionales'),
+      src: pickLang(lang, 'Operador da Estrada', 'Highway Operator', 'Opérateur Routier'),
     },
     cyberpunk: {
-      name: 'Feed da Darknet & Rede Urbana',
-      sub: 'Canal criptografado · Sinais da cidade',
-      src: 'Broker Anônimo',
+      name: pickLang(lang, 'Feed da Darknet & Rede Urbana', 'Darknet Feed & City Grid', 'Flux Darknet & Réseau Urbain'),
+      sub: pickLang(lang, 'Canal criptografado · Sinais da cidade', 'Encrypted channel · City chatter', 'Canal chiffré · Signaux de la ville'),
+      src: pickLang(lang, 'Broker Anônimo', 'Anonymous Broker', 'Courtier Anonyme'),
     },
     mystery: {
-      name: 'Edição Extra & Boletim Policial',
-      sub: 'Recortes do dia · Rumores da cidade',
-      src: 'Gazeta Local',
+      name: pickLang(lang, 'Edição Extra & Boletim Policial', 'Late Edition & Police Wire', 'Édition Spéciale & Fil Police'),
+      sub: pickLang(lang, 'Recortes do dia · Rumores da cidade', 'Today’s clippings · City rumors', 'Brèves du jour · Rumeurs de la ville'),
+      src: pickLang(lang, 'Gazeta Local', 'Local Gazette', 'Gazette Locale'),
     },
     fantasy: {
-      name: 'Quadro da Taverna & Pergaminhos',
-      sub: 'Contratos recentes e boatos de viajantes',
-      src: 'Estalajadeiro',
+      name: pickLang(lang, 'Quadro da Taverna & Pergaminhos', 'Tavern Board & Scrolls', 'Tableau de Taverne & Parchemins'),
+      sub: pickLang(lang, 'Contratos recentes e boatos de viajantes', 'Recent contracts and traveler rumors', 'Contrats récents et rumeurs de voyageurs'),
+      src: pickLang(lang, 'Estalajadeiro', 'Innkeeper', 'Aubergiste'),
     },
   };
   const ch = channelByTheme[theme] ?? channelByTheme.fantasy;
-  const loc = campaign.currentLocation || 'Setor Central';
+  const loc = campaign.currentLocation || pickLang(lang, 'Setor Central', 'Central Sector', 'Secteur Central');
+  const commercialLoc = pickLang(lang, 'Distrito Comercial', 'Market District', 'Quartier Commerçant');
+  const northHillsLoc = pickLang(lang, 'Colinas do Norte', 'Northern Hills', 'Collines du Nord');
   return {
     channelName: ch.name,
     channelSubtitle: ch.sub,
     items: [
       {
-        headline: `Movimentação incomum perto de ${loc}`,
+        headline: pickLang(lang, `Movimentação incomum perto de ${loc}`, `Unusual activity near ${loc}`, `Mouvements inhabituels près de ${loc}`),
         source: ch.src,
-        body: `Testemunhas relatam comboios fechados e racionamento discreto de suprimentos nas últimas horas. Nenhuma autoridade confirmou o motivo oficial.`,
+        body: pickLang(
+          lang,
+          `Testemunhas relatam comboios fechados e racionamento discreto de suprimentos nas últimas horas. Nenhuma autoridade confirmou o motivo oficial.`,
+          `Witnesses report closed convoys and quiet supply rationing over the past few hours. Authorities haven’t given any official reason.`,
+          `Des témoins signalent des convois fermés et un rationnement discret ces dernières heures sans explication officielle.`,
+        ),
         locationHint: loc,
         urgency: 'urgent',
-        hookAction: `Investigar os relatos de movimentação incomum perto de ${loc} e descobrir o que está sendo escondido.`,
-        questTitle: `Sinal em ${loc}`,
+        hookAction: pickLang(
+          lang,
+          `Investigar os relatos de movimentação incomum perto de ${loc} e descobrir o que está sendo escondido.`,
+          `Investigate reports of unusual activity near ${loc} and uncover what is being hidden.`,
+          `Enquêter sur les mouvements inhabituels près de ${loc} et découvrir ce qu’on y dissimule.`,
+        ),
+        questTitle: pickLang(lang, `Sinal em ${loc}`, `Signal in ${loc}`, `Signal à ${loc}`),
       },
       {
-        headline: 'Estoque privado disponível para troca rápida',
-        source: 'Canal Comunitário',
-        body: 'Um comerciante local está liquidando ferramentas, peças reforçadas e mantimentos antes de deixar a região.',
-        locationHint: 'Distrito Comercial',
+        headline: pickLang(lang, 'Estoque privado disponível para troca rápida', 'Private stockpile open for quick barter', 'Stock privé disponible pour échange rapide'),
+        source: pickLang(lang, 'Canal Comunitário', 'Community Wire', 'Canal Communautaire'),
+        body: pickLang(
+          lang,
+          'Um comerciante local está liquidando ferramentas, peças reforçadas e mantimentos antes de deixar a região.',
+          'A local trader is clearing out tools, reinforced parts, and rations before leaving the sector.',
+          'Un marchand local liquide outils, pièces renforcées et vivres avant de quitter la région.',
+        ),
+        locationHint: commercialLoc,
         urgency: 'medium',
-        hookAction: 'Ir até o comerciante no Distrito Comercial para negociar peças, suprimentos e informações.',
-        questTitle: 'Liquidação de Suprimentos',
+        hookAction: pickLang(
+          lang,
+          'Ir até o comerciante no Distrito Comercial para negociar peças, suprimentos e informações.',
+          'Visit the trader in the Market District to barter for parts, supplies, and intel.',
+          'Rejoindre le marchand au Quartier Commerçant pour négocier pièces, vivres et infos.',
+        ),
+        questTitle: pickLang(lang, 'Liquidação de Suprimentos', 'Supply Clearance', 'Liquidation de Vivres'),
       },
       {
-        headline: 'Rumor sobre abrigo reforçado fora da rota principal',
-        source: 'Viajante de Passagem',
-        body: 'Comentários discretos falam de um ponto elevado com gerador próprio e boa visibilidade das estradas.',
-        locationHint: 'Colinas do Norte',
+        headline: pickLang(lang, 'Rumor sobre abrigo reforçado fora da rota principal', 'Rumor of a reinforced shelter off the main road', 'Rumeur d’un abri renforcé hors axe principal'),
+        source: pickLang(lang, 'Viajante de Passagem', 'Passing Traveler', 'Voyageur de Passage'),
+        body: pickLang(
+          lang,
+          'Comentários discretos falam de um ponto elevado com gerador próprio e boa visibilidade das estradas.',
+          'Quiet whispers mention high ground with an intact generator and clean sightlines over nearby roads.',
+          'Des murmures évoquent un point haut doté d’un générateur intact et d’une vue dégagée sur les routes.',
+        ),
+        locationHint: northHillsLoc,
         urgency: 'low',
-        hookAction: 'Buscar informações sobre o abrigo reforçado nas Colinas do Norte e verificar sua localização no mapa.',
-        questTitle: 'Rota das Colinas',
+        hookAction: pickLang(
+          lang,
+          'Buscar informações sobre o abrigo reforçado nas Colinas do Norte e verificar sua localização no mapa.',
+          'Follow leads on the reinforced shelter in the Northern Hills and check its spot on the map.',
+          'Chercher des pistes sur l’abri des Collines du Nord et le localiser sur la carte.',
+        ),
+        questTitle: pickLang(lang, 'Rota das Colinas', 'Northern Hills Route', 'Route des Collines'),
       },
     ],
     engineUsed: 'demo',
@@ -548,23 +641,40 @@ export async function requestCraftUpgrade(
     );
   }
   await briefDemoDelay(480);
+  const lang = settings.language ?? campaign.language;
   if (request.targetKind === 'vehicle') {
     const veh = (campaign.stronghold?.vehicles ?? []).find((v) => v.id === request.targetId);
-    const baseName = veh?.name ?? 'Veículo';
+    const baseName = veh?.name ?? pickLang(lang, 'Veículo', 'Vehicle', 'Véhicule');
     const idea = request.blueprintIdea?.trim();
+    const tagged = /reforçad|blindad|reinforced|armored|renforcé|blindé/i.test(baseName);
     return {
       success: true,
-      narrativeLog: `Na oficina da base, você aplicou ${request.materialsSpent} materiais para reforçar ${baseName}${idea ? ` (${idea})` : ''}, elevando sua resistência estrutural e confiabilidade em estrada.`,
+      narrativeLog: pickLang(
+        lang,
+        `Na oficina da base, você aplicou ${request.materialsSpent} materiais para reforçar ${baseName}${idea ? ` (${idea})` : ''}, elevando sua resistência estrutural e confiabilidade em estrada.`,
+        `In the base garage, you spent ${request.materialsSpent} materials reinforcing ${baseName}${idea ? ` (${idea})` : ''}, boosting structural durability and road reliability.`,
+        `À l’atelier de la base, vous avez utilisé ${request.materialsSpent} matériaux pour renforcer ${baseName}${idea ? ` (${idea})` : ''}, augmentant sa solidité.`,
+      ),
       upgradedVehicle: {
-        name: baseName.includes('Reforçad') || baseName.includes('Blindad')
+        name: tagged
           ? baseName
-          : `${baseName} (Reforçado)`,
-        kind: veh?.kind ?? 'Veículo',
+          : `${baseName} (${pickLang(lang, 'Reforçado', 'Reinforced', 'Renforcé')})`,
+        kind: veh?.kind ?? pickLang(lang, 'Veículo', 'Vehicle', 'Véhicule'),
         conditionGain: 25,
         fuelGain: 10,
         note: idea
-          ? `Modificação da oficina: ${idea}. Chassi e proteção reforçados.`
-          : 'Blindagem leve, suspensão revisada e compartimento otimizado na oficina.',
+          ? pickLang(
+              lang,
+              `Modificação da oficina: ${idea}. Chassi e proteção reforçados.`,
+              `Garage mod: ${idea}. Reinforced chassis and plating.`,
+              `Modif d’atelier : ${idea}. Châssis et protection renforcés.`,
+            )
+          : pickLang(
+              lang,
+              'Blindagem leve, suspensão revisada e compartimento otimizado na oficina.',
+              'Light armor plating, tuned suspension, and optimized storage at the garage.',
+              'Blindage léger, suspension révisée et soute optimisée à l’atelier.',
+            ),
       },
       xpGain: 40,
       engineUsed: 'demo',
@@ -574,18 +684,25 @@ export async function requestCraftUpgrade(
   const item = campaign.player.inventory.find((i) => i.id === request.targetId);
   const nextRarity = RARITY_UPGRADE_STEP[item?.rarity ?? 'common'];
   const idea = request.blueprintIdea?.trim();
+  const baseItemName = item?.name ?? pickLang(lang, 'Equipamento', 'Gear', 'Équipement');
+  const upgradedAlready = /aprimorad|upgraded|amélioré/i.test(baseItemName);
   return {
     success: true,
-    narrativeLog: `Você trabalhou com precisão na bancada combinando ${item?.name ?? 'o equipamento'} com ${request.materialsSpent} materiais${idea ? ` para ${idea}` : ''}, criando uma versão aprimorada.`,
+    narrativeLog: pickLang(
+      lang,
+      `Você trabalhou com precisão na bancada combinando ${baseItemName} com ${request.materialsSpent} materiais${idea ? ` para ${idea}` : ''}, criando uma versão aprimorada.`,
+      `At the workbench, you combined ${baseItemName} with ${request.materialsSpent} materials${idea ? ` to ${idea}` : ''}, forging an upgraded version.`,
+      `À l’établi, vous avez combiné ${baseItemName} avec ${request.materialsSpent} matériaux${idea ? ` pour ${idea}` : ''}, créant une version améliorée.`,
+    ),
     upgradedItem: {
-      name: item?.name.includes('Aprimorad')
-        ? item.name
-        : `${item?.name ?? 'Equipamento'} (Aprimorado)`,
+      name: upgradedAlready
+        ? baseItemName
+        : `${baseItemName} (${pickLang(lang, 'Aprimorado', 'Upgraded', 'Amélioré')})`,
       category: item?.category ?? 'tool',
       rarity: nextRarity,
       note: idea
-        ? `Customizado na bancada: ${idea}.`
-        : 'Reforçado e calibrado na bancada da base.',
+        ? pickLang(lang, `Customizado na bancada: ${idea}.`, `Workbench mod: ${idea}.`, `Modifié à l’établi : ${idea}.`)
+        : pickLang(lang, 'Reforçado e calibrado na bancada da base.', 'Reinforced and calibrated at the base workbench.', 'Renforcé et calibré à l’établi de la base.'),
       equipSlot: item?.equipSlot ?? 'utility',
       bonuses: {
         ...(item?.bonuses ?? {}),
@@ -755,6 +872,7 @@ export async function requestMapGeocode(
   }
 
   await briefDemoDelay(450);
+  const lang = settings.language ?? campaign.language;
   const haystack = [
     campaign.world.title,
     campaign.world.era,
@@ -778,7 +896,7 @@ export async function requestMapGeocode(
         const commaPart = loc.name.split(',')[1]?.trim();
         return {
           id: loc.id,
-          region: loc.region || commaPart || 'Região Central',
+          region: loc.region || commaPart || pickLang(lang, 'Região Central', 'Central Region', 'Région Centrale'),
         };
       }),
       engineUsed: 'demo',
@@ -870,14 +988,15 @@ export async function requestFictionalMapArt(
   }
 
   await briefDemoDelay(450);
+  const lang = settings.language ?? campaign.language;
   return {
     dataUrl: generateDemoSceneArt(
       campaign.world.primaryTheme,
-      `Atlas de ${campaign.world.title}`,
+      `${pickLang(lang, 'Atlas de', 'Atlas of', 'Atlas de')} ${campaign.world.title}`,
       campaign.currentLocation,
       campaign.currentMood,
     ),
-    caption: `Atlas Ilustrado · ${campaign.world.title}`,
+    caption: `${pickLang(lang, 'Atlas Ilustrado', 'Illustrated Atlas', 'Atlas Illustré')} · ${campaign.world.title}`,
     engineUsed: 'demo',
   };
 }
@@ -896,7 +1015,7 @@ export async function requestOrgRecruits(
   }
   await briefDemoDelay(420);
   return {
-    candidates: createStarterRecruitsForCampaign(campaign).map(
+    candidates: createStarterRecruitsForCampaign(campaign, settings.language ?? campaign.language).map(
       ({ id: _id, ...rest }) => rest,
     ),
     engineUsed: 'demo',
@@ -917,7 +1036,7 @@ export async function requestOrgOperations(
   }
   await briefDemoDelay(420);
   return {
-    operations: createStarterOperationsForCampaign(campaign).map(
+    operations: createStarterOperationsForCampaign(campaign, settings.language ?? campaign.language).map(
       ({
         id: _id,
         status: _status,
@@ -961,36 +1080,72 @@ export async function requestOrgOperationReport(
     );
   }
   await briefDemoDelay(420);
-  const squadStr = params.squadNames.join(', ') || 'A equipe';
+  const lang = settings.language ?? campaign.language;
+  const squadStr = params.squadNames.join(', ') || pickLang(lang, 'A equipe', 'The squad', 'L’escouade');
   const vehiclePart = params.vehicleName
-    ? ` utilizando ${params.vehicleName}`
+    ? ` ${pickLang(lang, 'utilizando', 'using', 'à bord de')} ${params.vehicleName}`
     : '';
   const outcomeDesc =
     params.outcomeGrade === 'critical'
-      ? `executou a operação com precisão cirúrgica, superando as expectativas e trazendo bônus extras`
+      ? pickLang(
+          lang,
+          'executou a operação com precisão cirúrgica, superando as expectativas e trazendo bônus extras',
+          'executed the operation with surgical precision, exceeding expectations and securing extra gains',
+          'a exécuté l’opération avec une précision chirurgicale, dépassant les attentes avec des gains bonus',
+        )
       : params.outcomeGrade === 'success'
-        ? `cumpriu todos os objetivos em ${params.operation.targetLocationName} sem comprometer a base`
+        ? pickLang(
+            lang,
+            `cumpriu todos os objetivos em ${params.operation.targetLocationName} sem comprometer a base`,
+            `completed all objectives in ${params.operation.targetLocationName} without exposing the base`,
+            `a rempli tous les objectifs à ${params.operation.targetLocationName} sans exposer la base`,
+          )
         : params.outcomeGrade === 'partial'
-          ? `concluiu parte da missão sob pressão, precisando recuar antes de limpar todo o perímetro`
-          : `encontrou forte resistência inesperada em ${params.operation.targetLocationName} e precisou abortar a extração`;
+          ? pickLang(
+              lang,
+              'concluiu parte da missão sob pressão, precisando recuar antes de limpar todo o perímetro',
+              'completed part of the mission under pressure before pulling back from the perimeter',
+              'a accompli une partie de la mission sous pression avant de se replier du périmètre',
+            )
+          : pickLang(
+              lang,
+              `encontrou forte resistência inesperada em ${params.operation.targetLocationName} e precisou abortar a extração`,
+              `ran into heavy unexpected resistance in ${params.operation.targetLocationName} and had to abort extraction`,
+              `a rencontré une forte résistance imprévue à ${params.operation.targetLocationName} et dû interrompre l’extraction`,
+            );
   const casualtyLine = params.capturedName
-    ? ` No caos da retirada, ${params.capturedName} foi separado(a) do grupo e capturado(a) — uma operação de resgate imediata já foi aberta no Quadro de Operações.`
+    ? pickLang(
+        lang,
+        ` No caos da retirada, ${params.capturedName} foi separado(a) do grupo e capturado(a) — uma operação de resgate imediata já foi aberta no Quadro de Operações.`,
+        ` In the chaos of the retreat, ${params.capturedName} was cut off and captured — an immediate Rescue operation is now open on the Operations Board.`,
+        ` Dans le chaos du repli, ${params.capturedName} a été isolé(e) et capturé(e) — une mission de Sauvetage est désormais ouverte au Tableau des Opérations.`,
+      )
     : params.injuredName
-      ? ` ${params.injuredName} retornou com ferimentos e foi encaminhado(a) à Enfermaria.`
+      ? pickLang(
+          lang,
+          ` ${params.injuredName} retornou com ferimentos e foi encaminhado(a) à Enfermaria.`,
+          ` ${params.injuredName} returned wounded and was admitted to the Infirmary.`,
+          ` ${params.injuredName} est revenu(e) blessé(e) et a été admis(e) à l’Infirmerie.`,
+        )
       : '';
 
   return {
-    narrativeReport: `${squadStr} seguiu para ${params.operation.targetLocationName}${vehiclePart} para cumprir "${params.operation.title}". O esquadrão ${outcomeDesc}.${casualtyLine}`,
+    narrativeReport: pickLang(
+      lang,
+      `${squadStr} seguiu para ${params.operation.targetLocationName}${vehiclePart} para cumprir "${params.operation.title}". O esquadrão ${outcomeDesc}.${casualtyLine}`,
+      `${squadStr} deployed to ${params.operation.targetLocationName}${vehiclePart} for "${params.operation.title}". The squad ${outcomeDesc}.${casualtyLine}`,
+      `${squadStr} s’est déployé vers ${params.operation.targetLocationName}${vehiclePart} pour « ${params.operation.title} ». L’escouade ${outcomeDesc}.${casualtyLine}`,
+    ),
     squadQuote: params.squadNames[0]
       ? {
           speaker: params.squadNames[0],
           text:
             params.outcomeGrade === 'disaster'
-              ? 'Deu tudo errado lá dentro. Precisamos reagrupar agora.'
-              : 'Missão cumprida. O material já está sendo descarregado na base.',
+              ? pickLang(lang, 'Deu tudo errado lá dentro. Precisamos reagrupar agora.', 'Everything went sideways in there. We need to regroup now.', 'Tout a dérapé là-bas. Il faut se regrouper vite.')
+              : pickLang(lang, 'Missão cumprida. O material já está sendo descarregado na base.', 'Mission complete. Gear is already being unloaded back at base.', 'Mission accomplie. Le matériel est déjà déchargé à la base.'),
         }
       : undefined,
-    canonFact: `Operação "${params.operation.title}" (${params.operation.targetLocationName}): ${params.outcomeGrade} com ${squadStr}.`,
+    canonFact: `${pickLang(lang, 'Operação', 'Operation', 'Opération')} "${params.operation.title}" (${params.operation.targetLocationName}): ${params.outcomeGrade} (${squadStr}).`,
     engineUsed: 'demo',
   };
 }
@@ -1114,6 +1269,7 @@ export function applyStateChanges(
     hasTrainingStation?: boolean;
     ruleset?: Campaign['ruleset'];
     difficulty?: Campaign['difficulty'];
+    lang?: LanguageId;
   },
 ): {
   nextPlayer: PlayerState;
@@ -1124,11 +1280,12 @@ export function applyStateChanges(
     return { nextPlayer: player, deltas: [] };
   }
 
+  const lang: LanguageId = options?.lang ?? 'pt-BR';
   const ruleset = options?.ruleset ?? (player.dnd ? 'dnd5e_2024' : 'mythos_legacy');
   const difficulty = options?.difficulty ?? 'normal';
   const isDnd = ruleset === 'dnd5e_2024';
   const maxInsp = getMaxInspirationForRuleset(ruleset);
-  const hpWord = isDnd ? 'PV' : 'Vigor';
+  const hpWord = isDnd ? pickLang(lang, 'PV', 'HP', 'PV') : pickLang(lang, 'Vigor', 'Vigor', 'Vigueur');
 
   const deltas: StateDelta[] = [];
   let name = player.name;
@@ -1286,8 +1443,8 @@ export function applyStateChanges(
       const hpBump = Math.max(1, maxVigor - prevMax);
       vigor = Math.min(maxVigor, vigor + (isDnd ? hpBump : 12));
 
-      const perks: string[] = [`+${hpBump} ${hpWord} Máx`];
-      if (nextProf > prevProf) perks.push(`BP +${nextProf}`);
+      const perks: string[] = [`+${hpBump} ${pickLang(lang, `${hpWord} Máx`, `Max ${hpWord}`, `${hpWord} Max`)}`];
+      if (nextProf > prevProf) perks.push(`${pickLang(lang, 'BP', 'PB', 'BM')} +${nextProf}`);
 
       if (isDnd && nextDnd) {
         const cls = DND_CLASSES[nextDnd.classId];
@@ -1307,15 +1464,15 @@ export function applyStateChanges(
         );
         if (level === 3 && !nextDnd.subclassId) {
           nextDnd.pendingSubclassChoice = true;
-          perks.push('Subclasse!');
+          perks.push(pickLang(lang, 'Subclasse!', 'Subclass!', 'Sous-classe !'));
         }
         if (cls?.asiLevels.includes(level) && level < 19) {
           nextDnd.pendingAsiOrFeat = (nextDnd.pendingAsiOrFeat ?? 0) + 1;
-          perks.push('ASI ou Talento!');
+          perks.push(pickLang(lang, 'ASI ou Talento!', 'ASI or Feat!', 'ASI ou Don !'));
         }
         if (level === 19) {
           nextDnd.pendingEpicBoon = true;
-          perks.push('Dádiva Épica!');
+          perks.push(pickLang(lang, 'Dádiva Épica!', 'Epic Boon!', 'Don Épique !'));
         }
       } else {
         const asiGain = getAsiPointsForLevel(level);
@@ -1325,7 +1482,7 @@ export function applyStateChanges(
 
       deltas.push({
         kind: 'level',
-        label: `Nível ${level}! (${perks.join(' · ')})`,
+        label: `${pickLang(lang, 'Nível', 'Level', 'Niveau')} ${level}! (${perks.join(' · ')})`,
         positive: true,
       });
     }
@@ -1362,10 +1519,12 @@ export function applyStateChanges(
             vigor = Math.min(maxVigor, vigor + hpDiff);
           }
         }
-        const sourceNote = changes.permanentAttributeBonus.source?.trim() || 'Marco de História';
+        const sourceNote =
+          changes.permanentAttributeBonus.source?.trim() ||
+          pickLang(lang, 'Marco de História', 'Story Milestone', 'Jalon d’Histoire');
         deltas.push({
           kind: 'level',
-          label: `✨ Bônus Permanente: +${applied} ${attr.toUpperCase()} (${sourceNote})`,
+          label: `✨ ${pickLang(lang, 'Bônus Permanente', 'Permanent Bonus', 'Bonus Permanent')}: +${applied} ${attr.toUpperCase()} (${sourceNote})`,
           positive: true,
         });
       }
@@ -1379,7 +1538,7 @@ export function applyStateChanges(
       nextDnd.tempHp = nextTemp;
       deltas.push({
         kind: 'vigor',
-        label: `+${nextTemp} PV Temporários`,
+        label: `+${nextTemp} ${pickLang(lang, 'PV Temporários', 'Temp HP', 'PV Temporaires')}`,
         positive: true,
       });
     }
@@ -1430,7 +1589,7 @@ export function applyStateChanges(
           nextDnd.conditions.push(c);
           deltas.push({
             kind: 'crisis',
-            label: `${DND_CONDITIONS[c].icon} ${DND_CONDITIONS[c].label}`,
+            label: `${DND_CONDITIONS[c].icon} ${getConditionText(c, lang).label}`,
             positive: false,
           });
         }
@@ -1443,7 +1602,7 @@ export function applyStateChanges(
           if (DND_CONDITIONS[c]) {
             deltas.push({
               kind: 'vigor',
-              label: `Curado: ${DND_CONDITIONS[c].label}`,
+              label: `${pickLang(lang, 'Curado:', 'Cured:', 'Soigné :')} ${getConditionText(c, lang).label}`,
               positive: true,
             });
           }
@@ -1456,7 +1615,7 @@ export function applyStateChanges(
       if (nextDnd.exhaustion !== prevEx) {
         deltas.push({
           kind: 'crisis',
-          label: `Exaustão Nv.${nextDnd.exhaustion}/6`,
+          label: `${pickLang(lang, 'Exaustão Nv.', 'Exhaustion Lv.', 'Épuisement Niv.')}${nextDnd.exhaustion}/6`,
           positive: nextDnd.exhaustion < prevEx,
         });
       }
@@ -1488,7 +1647,7 @@ export function applyStateChanges(
     if (diff !== 0) {
       deltas.push({
         kind: 'tension',
-        label: `${diff > 0 ? '+' : ''}${diff}% Tensão`,
+        label: `${diff > 0 ? '+' : ''}${diff}% ${pickLang(lang, 'Tensão', 'Tension', 'Tension')}`,
         positive: diff < 0,
       });
     }
@@ -1500,7 +1659,9 @@ export function applyStateChanges(
     if (inspiration > prev) {
       deltas.push({
         kind: 'inspiration',
-        label: isDnd ? '★ Inspiração Heroica!' : `+${inspiration - prev} Inspiração ✦`,
+        label: isDnd
+          ? pickLang(lang, '★ Inspiração Heroica!', '★ Heroic Inspiration!', '★ Inspiration Héroïque !')
+          : `+${inspiration - prev} ${pickLang(lang, 'Inspiração ✦', 'Inspiration ✦', 'Inspiration ✦')}`,
         positive: true,
       });
     }
@@ -1509,7 +1670,7 @@ export function applyStateChanges(
   // Currency / resources
   const currency = {
     amount: player.currency?.amount ?? 0,
-    label: changes.currencyLabel?.trim() || player.currency?.label || 'Ouro',
+    label: changes.currencyLabel?.trim() || player.currency?.label || pickLang(lang, 'Ouro', 'Gold', 'Or'),
   };
   if (typeof changes.currencyDelta === 'number' && changes.currencyDelta !== 0) {
     const deltaAmt = Math.round(changes.currencyDelta);
@@ -1526,7 +1687,7 @@ export function applyStateChanges(
     for (const t of changes.addTraits) {
       if (t && !traits.some((existing) => existing.toLowerCase() === t.toLowerCase())) {
         traits.push(t);
-        deltas.push({ kind: 'trait', label: `Traço: ${t}`, positive: true });
+        deltas.push({ kind: 'trait', label: `${pickLang(lang, 'Traço', 'Trait', 'Trait')}: ${t}`, positive: true });
       }
     }
   }
@@ -1550,7 +1711,7 @@ export function applyStateChanges(
           attribute: inferSkillAttribute(clean),
           xp: 0,
         });
-        deltas.push({ kind: 'skill', label: `+ Habilidade: ${clean} Nv.1`, positive: true });
+        deltas.push({ kind: 'skill', label: `+ ${pickLang(lang, 'Habilidade:', 'Skill:', 'Compétence :')} ${clean} ${pickLang(lang, 'Nv.', 'Lv.', 'Niv.')}1`, positive: true });
       }
     }
   }
@@ -1572,7 +1733,7 @@ export function applyStateChanges(
         skillLevels.push(target);
         deltas.push({
           kind: 'skill',
-          label: `Nova Habilidade: ${cleanName} Nv.1`,
+          label: `${pickLang(lang, 'Nova Habilidade:', 'New Skill:', 'Nouvelle Compétence :')} ${cleanName} ${pickLang(lang, 'Nv.', 'Lv.', 'Niv.')}1`,
           positive: true,
         });
       }
@@ -1581,7 +1742,7 @@ export function applyStateChanges(
         target.xp = 0;
         deltas.push({
           kind: 'skill',
-          label: `${target.name} evoluiu para Nv.${target.level}!`,
+          label: `${target.name} → ${pickLang(lang, 'Nv.', 'Lv.', 'Niv.')}${target.level}!`,
           positive: true,
         });
       } else {
@@ -1595,13 +1756,13 @@ export function applyStateChanges(
           target.xp = target.xp - 100;
           deltas.push({
             kind: 'skill',
-            label: `${target.name} evoluiu para Nv.${target.level}!`,
+            label: `${target.name} → ${pickLang(lang, 'Nv.', 'Lv.', 'Niv.')}${target.level}!`,
             positive: true,
           });
         } else {
           deltas.push({
             kind: 'skill',
-            label: `Treino: ${target.name} (+${gain}% prog.)`,
+            label: `${pickLang(lang, 'Treino', 'Training', 'Entraînement')}: ${target.name} (+${gain}%)`,
             positive: true,
           });
         }
@@ -1622,12 +1783,14 @@ export function applyStateChanges(
         talents.push({
           id: `tal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           name: tal.name.trim(),
-          description: tal.description?.trim() || 'Talento despertado na sua jornada.',
+          description:
+            tal.description?.trim() ||
+            pickLang(lang, 'Talento despertado na sua jornada.', 'Talent awakened along your journey.', 'Talent éveillé durant votre périple.'),
           unlockedTurn: turn,
         });
         deltas.push({
           kind: 'talent',
-          label: `Talento: ${tal.name.trim()}`,
+          label: `${pickLang(lang, 'Talento', 'Talent', 'Talent')}: ${tal.name.trim()}`,
           positive: true,
         });
       }
@@ -1646,7 +1809,7 @@ export function applyStateChanges(
           status: 'active',
           primary: q.primary,
         });
-        deltas.push({ kind: 'quest', label: `Objetivo: ${q.title}`, positive: true });
+        deltas.push({ kind: 'quest', label: `${pickLang(lang, 'Objetivo', 'Objective', 'Objectif')}: ${q.title}`, positive: true });
       }
     }
   }
@@ -1658,12 +1821,14 @@ export function applyStateChanges(
       );
       if (target) {
         target.status = 'completed';
-        deltas.push({ kind: 'quest', label: `Concluído: ${target.title}`, positive: true });
+        deltas.push({ kind: 'quest', label: `${pickLang(lang, 'Concluído', 'Completed', 'Terminé')}: ${target.title}`, positive: true });
         if (inspiration < maxInsp) {
           inspiration += 1;
           deltas.push({
             kind: 'inspiration',
-            label: isDnd ? '★ Inspiração Heroica (Objetivo)' : '+1 Inspiração ✦ (Objetivo)',
+            label: isDnd
+              ? pickLang(lang, '★ Inspiração Heroica (Objetivo)', '★ Heroic Inspiration (Objective)', '★ Inspiration Héroïque (Objectif)')
+              : pickLang(lang, '+1 Inspiração ✦ (Objetivo)', '+1 Inspiration ✦ (Objective)', '+1 Inspiration ✦ (Objectif)'),
             positive: true,
           });
         }
@@ -1678,7 +1843,7 @@ export function applyStateChanges(
       );
       if (target) {
         target.status = 'failed';
-        deltas.push({ kind: 'quest', label: `Falhou: ${target.title}`, positive: false });
+        deltas.push({ kind: 'quest', label: `${pickLang(lang, 'Falhou', 'Failed', 'Échoué')}: ${target.title}`, positive: false });
       }
     }
   }
@@ -1718,6 +1883,7 @@ export function applyCodexChanges(
   turn: number,
   changes: AiStateChanges | undefined,
   ruleset?: Campaign['ruleset'],
+  lang: LanguageId = 'pt-BR',
 ): { nextCodex: WorldCodex; deltas: StateDelta[] } {
   const npcs: NpcRecord[] = codex.npcs.map((n) => ({ ...n }));
   const locations: LocationRecord[] = codex.locations.map((l) => ({ ...l }));
@@ -1829,30 +1995,30 @@ export function applyCodexChanges(
           existing.wantsCampTalk = true;
           deltas.push({
             kind: 'bond',
-            label: `✨ Vínculo com ${existing.name}: Rank ${nextRank}!`,
+            label: `✨ ${pickLang(lang, 'Vínculo com', 'Bond with', 'Lien avec')} ${existing.name}: Rank ${nextRank}!`,
             positive: true,
           });
         }
         existing.lastSeenLocation = currentLocation;
 
         if (rawNpc.relationship && rawNpc.relationship !== prevRel) {
-          const relMeta = RELATIONSHIP_META[rawNpc.relationship];
+          const relLabel = getRelationshipLabel(rawNpc.relationship, lang) || RELATIONSHIP_META[rawNpc.relationship].label;
           deltas.push({
             kind: 'bond',
-            label: `${existing.name}: ${relMeta.label}`,
+            label: `${existing.name}: ${relLabel}`,
             positive:
               rawNpc.relationship !== 'enemy' && rawNpc.relationship !== 'rival',
           });
         } else if (deltaAff !== 0) {
           deltas.push({
             kind: 'bond',
-            label: `Vínculo ${existing.name}: ${deltaAff > 0 ? '+' : ''}${deltaAff}`,
+            label: `${pickLang(lang, 'Vínculo', 'Bond', 'Lien')} ${existing.name}: ${deltaAff > 0 ? '+' : ''}${deltaAff}`,
             positive: deltaAff > 0,
           });
         } else if (stanceChanged || rawNpc.status === 'dead' || rawNpc.status === 'missing') {
           deltas.push({
             kind: 'npc',
-            label: `${existing.name}: ${rawNpc.status === 'dead' ? 'Morto' : existing.stance}`,
+            label: `${existing.name}: ${rawNpc.status === 'dead' ? pickLang(lang, 'Morto', 'Dead', 'Mort') : existing.stance}`,
             positive: existing.stance === 'ally',
           });
         }
@@ -1880,20 +2046,21 @@ export function applyCodexChanges(
             }
           : baseAttrs;
         const npcLevel = 1;
+        const defaultNpcRole = pickLang(lang, 'Habitante', 'Local', 'Habitant');
         const maxHp = computeNpcMaxHpForRuleset(ruleset, {
           level: npcLevel,
           attributes: attrs,
-          role: rawNpc.role || 'Habitante',
+          role: rawNpc.role || defaultNpcRole,
         });
         const npcAc = computeNpcArmorClass({
           attributes: attrs,
-          role: rawNpc.role || 'Habitante',
+          role: rawNpc.role || defaultNpcRole,
         });
 
         const created: NpcRecord = {
           id: `npc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           name: rawNpc.name,
-          role: rawNpc.role || 'Habitante',
+          role: rawNpc.role || defaultNpcRole,
           stance,
           status: rawNpc.status || 'alive',
           affinity,
@@ -1940,7 +2107,7 @@ export function applyCodexChanges(
         npcs.unshift(created);
         deltas.push({
           kind: 'npc',
-          label: `Novo NPC: ${created.name}`,
+          label: `${pickLang(lang, 'Novo NPC:', 'New NPC:', 'Nouveau PNJ :')} ${created.name}`,
           positive: created.stance !== 'hostile',
         });
       }
@@ -1969,7 +2136,7 @@ export function applyCodexChanges(
           target.wantsCampTalk = true;
           deltas.push({
             kind: 'bond',
-            label: `✨ Vínculo com ${target.name}: Rank ${nextRank}!`,
+            label: `✨ ${pickLang(lang, 'Vínculo com', 'Bond with', 'Lien avec')} ${target.name}: Rank ${nextRank}!`,
             positive: true,
           });
         } else if (!reaction.approved) {
@@ -1981,8 +2148,8 @@ export function applyCodexChanges(
           text:
             reaction.reason?.trim() ||
             (reaction.approved
-              ? 'Aprovou sua atitude na cena.'
-              : 'Desaprovou sua escolha na cena.'),
+              ? pickLang(lang, 'Aprovou sua atitude na cena.', 'Approved your action in the scene.', 'A approuvé votre attitude dans la scène.')
+              : pickLang(lang, 'Desaprovou sua escolha na cena.', 'Disapproved your choice in the scene.', 'A désapprouvé votre choix dans la scène.')),
           approved: reaction.approved,
         });
         target.bondMemories = memories.slice(0, 15);
@@ -1990,8 +2157,8 @@ export function applyCodexChanges(
       deltas.push({
         kind: 'bond',
         label: reaction.approved
-          ? `${reaction.name} aprovou ♥`
-          : `${reaction.name} desaprovou`,
+          ? `${reaction.name} ${pickLang(lang, 'aprovou ♥', 'approves ♥', 'approuve ♥')}`
+          : `${reaction.name} ${pickLang(lang, 'desaprovou', 'disapproves', 'désapprouve')}`,
         positive: reaction.approved,
       });
     }
@@ -2019,7 +2186,7 @@ export function applyCodexChanges(
         if (prevStatus !== 'cleared' && existingLoc.status === 'cleared') {
           deltas.push({
             kind: 'location',
-            label: `Local Limpo: ${existingLoc.name}`,
+            label: `${pickLang(lang, 'Local Limpo:', 'Cleared:', 'Zone Nettoyée :')} ${existingLoc.name}`,
             positive: true,
           });
         }
@@ -2072,10 +2239,10 @@ export function applyCodexChanges(
         kind: 'location',
         label:
           kind === 'dungeon'
-            ? `Dungeon Descoberta: ${locName}`
+            ? `${pickLang(lang, 'Dungeon Descoberta:', 'Dungeon Discovered:', 'Donjon Découvert :')} ${locName}`
             : kind === 'secret'
-              ? `Local Secreto: ${locName}`
-              : `Local: ${locName}`,
+              ? `${pickLang(lang, 'Local Secreto:', 'Secret Location:', 'Lieu Secret :')} ${locName}`
+              : `${pickLang(lang, 'Local:', 'Location:', 'Lieu :')} ${locName}`,
         positive: true,
       });
     }
@@ -2110,7 +2277,7 @@ export function applyCodexChanges(
         factions.push(created);
         deltas.push({
           kind: 'faction',
-          label: `Facção: ${created.name}`,
+          label: `${pickLang(lang, 'Facção:', 'Faction:', 'Faction :')} ${created.name}`,
           positive: created.standing !== 'hostile',
         });
       }
@@ -2129,7 +2296,7 @@ export function applyCodexChanges(
         });
         deltas.push({
           kind: 'memory',
-          label: 'Fato registrado na memória da IA',
+          label: pickLang(lang, 'Fato registrado na memória da IA', 'Canon fact pinned to AI memory', 'Fait gravé dans la mémoire de l’IA'),
           positive: true,
         });
       }

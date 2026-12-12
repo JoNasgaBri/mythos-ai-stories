@@ -1,12 +1,14 @@
 import type {
   Campaign,
   CampaignTimelineMeta,
+  LanguageId,
   StateDelta,
   StoryEntry,
   TimelineBranchPoint,
   TimelineNodeKind,
   TimelineSnapshotRecord,
 } from '../types/game';
+import { pickLang } from '../i18n/pure.js';
 
 export const TIMELINE_BRANCH_COLORS = [
   { id: 'gold', hex: '#d4af37', label: 'Dourado (Original)' },
@@ -16,6 +18,23 @@ export const TIMELINE_BRANCH_COLORS = [
   { id: 'violet', hex: '#a78bfa', label: 'Violeta Arcano' },
   { id: 'amber', hex: '#fb923c', label: 'Âmbar' },
 ] as const;
+
+export function getTimelineBranchColorLabel(
+  id: string,
+  lang: LanguageId = 'pt-BR',
+): string {
+  const map: Record<string, { en: string; fr: string }> = {
+    gold: { en: 'Gold (Original)', fr: 'Or (Originale)' },
+    cyan: { en: 'Temporal Cyan', fr: 'Cyan Temporel' },
+    rose: { en: 'Crimson Rose', fr: 'Rose Cramoisi' },
+    emerald: { en: 'Emerald', fr: 'Émeraude' },
+    violet: { en: 'Arcane Violet', fr: 'Violet Arcanique' },
+    amber: { en: 'Amber', fr: 'Ambre' },
+  };
+  const found = TIMELINE_BRANCH_COLORS.find((c) => c.id === id);
+  if (lang === 'pt-BR') return found?.label ?? id;
+  return map[id]?.[lang] ?? found?.label ?? id;
+}
 
 export function pickNextBranchColor(existingColors: string[]): string {
   const used = new Set(existingColors.map((c) => c.toLowerCase()));
@@ -65,7 +84,10 @@ function extractHighlights(deltas?: StateDelta[]): string[] {
  * Reconstructs a full navigable timeline from campaign.entries for legacy saves
  * that existed before MYTHOS 10.0.
  */
-export function reconstructLegacyTimeline(campaign: Campaign): CampaignTimelineMeta {
+export function reconstructLegacyTimeline(
+  campaign: Campaign,
+  lang: LanguageId = 'pt-BR',
+): CampaignTimelineMeta {
   const sagaId = `saga_${campaign.id}`;
   const nodes: TimelineBranchPoint[] = [];
 
@@ -106,7 +128,9 @@ export function reconstructLegacyTimeline(campaign: Campaign): CampaignTimelineM
       kind,
       title:
         entry.sceneTitle?.trim() ||
-        (isOrigin ? campaign.world.title : `Turno ${entry.turn}`),
+        (isOrigin
+          ? campaign.world.title
+          : `${pickLang(lang, 'Turno', 'Turn', 'Tour')} ${entry.turn}`),
       choiceSummary: isOrigin
         ? summarizeText(campaign.world.premise, 96)
         : summarizeText(lastPlayerText, 96),
@@ -149,19 +173,22 @@ export function reconstructLegacyTimeline(campaign: Campaign): CampaignTimelineM
 
   return {
     sagaId,
-    branchName: 'Linha Original',
+    branchName: pickLang(lang, 'Linha Original', 'Original Timeline', 'Ligne Originale'),
     branchColor: TIMELINE_BRANCH_COLORS[0].hex,
     nodes,
   };
 }
 
-export function ensureCampaignTimeline(campaign: Campaign): Campaign {
+export function ensureCampaignTimeline(
+  campaign: Campaign,
+  lang: LanguageId = 'pt-BR',
+): Campaign {
   if (campaign.timeline && Array.isArray(campaign.timeline.nodes) && campaign.timeline.nodes.length > 0) {
     return campaign;
   }
   return {
     ...campaign,
-    timeline: reconstructLegacyTimeline(campaign),
+    timeline: reconstructLegacyTimeline(campaign, lang),
   };
 }
 
@@ -228,13 +255,15 @@ export function appendTimelineNode(
     choiceSummary?: string;
     deltas?: StateDelta[];
     hasSnapshot?: boolean;
+    lang?: LanguageId;
   },
 ): {
   nextCampaign: Campaign;
   node: TimelineBranchPoint;
   keepSnapshotIds: Set<string>;
 } {
-  const ensured = ensureCampaignTimeline(campaign);
+  const lang = opts.lang ?? 'pt-BR';
+  const ensured = ensureCampaignTimeline(campaign, lang);
   const meta = ensured.timeline!;
   const lastNode = meta.nodes[meta.nodes.length - 1] ?? null;
 
@@ -266,7 +295,8 @@ export function appendTimelineNode(
     chapter: ensured.currentChapter,
     arcNumber: ensured.arcNumber,
     kind: resolvedKind,
-    title: opts.title.trim() || `Turno ${ensured.turnCount}`,
+    title:
+      opts.title.trim() || `${pickLang(lang, 'Turno', 'Turn', 'Tour')} ${ensured.turnCount}`,
     choiceSummary: summarizeText(opts.choiceSummary, 110),
     location: ensured.currentLocation,
     vigor: ensured.player.vigor,
@@ -308,16 +338,23 @@ export function createBranchedCampaign(params: {
   exactSnapshot: Campaign | null;
   branchName: string;
   branchColor: string;
+  lang?: LanguageId;
 }): {
   branchedCampaign: Campaign;
   rootNode: TimelineBranchPoint;
   usedExactSnapshot: boolean;
 } {
-  const { sourceCampaign, targetNode, exactSnapshot, branchName, branchColor } =
-    params;
+  const {
+    sourceCampaign,
+    targetNode,
+    exactSnapshot,
+    branchName,
+    branchColor,
+    lang = 'pt-BR',
+  } = params;
   const now = Date.now();
   const newCampaignId = `camp_br_${now}_${Math.random().toString(36).slice(2, 6)}`;
-  const sourceEnsured = ensureCampaignTimeline(sourceCampaign);
+  const sourceEnsured = ensureCampaignTimeline(sourceCampaign, lang);
   const sagaId = sourceEnsured.timeline!.sagaId;
 
   const usedExactSnapshot = Boolean(exactSnapshot);
@@ -350,7 +387,8 @@ export function createBranchedCampaign(params: {
   base.updatedAt = now;
 
   const cleanBranchName =
-    branchName.trim() || `E se: Turno ${targetNode.turn}`;
+    branchName.trim() ||
+    `${pickLang(lang, 'E se: Turno', 'What if: Turn', 'Et si : Tour')} ${targetNode.turn}`;
   const rootNodeId = makeNodeId(base.turnCount);
 
   const rootNode: TimelineBranchPoint = {
@@ -364,14 +402,26 @@ export function createBranchedCampaign(params: {
     kind: 'branch_root',
     title: cleanBranchName,
     choiceSummary: usedExactSnapshot
-      ? `Ramificação exata a partir de "${targetNode.title}" (Turno ${targetNode.turn})`
-      : `Ramificação retroativa a partir de "${targetNode.title}" (Turno ${targetNode.turn})`,
+      ? pickLang(
+          lang,
+          `Ramificação exata a partir de "${targetNode.title}" (Turno ${targetNode.turn})`,
+          `Exact branch from "${targetNode.title}" (Turn ${targetNode.turn})`,
+          `Bifurcation exacte depuis « ${targetNode.title} » (Tour ${targetNode.turn})`,
+        )
+      : pickLang(
+          lang,
+          `Ramificação retroativa a partir de "${targetNode.title}" (Turno ${targetNode.turn})`,
+          `Retroactive branch from "${targetNode.title}" (Turn ${targetNode.turn})`,
+          `Bifurcation rétroactive depuis « ${targetNode.title} » (Tour ${targetNode.turn})`,
+        ),
     location: base.currentLocation,
     vigor: base.player.vigor,
     maxVigor: base.player.maxVigor,
     tension: base.player.tension,
     mood: base.currentMood,
-    highlights: [`Nova Linha: ${cleanBranchName}`],
+    highlights: [
+      `${pickLang(lang, 'Nova Linha:', 'New Timeline:', 'Nouvelle Ligne :')} ${cleanBranchName}`,
+    ],
     hasSnapshot: true,
     createdAt: now,
   };

@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LOCATION_KIND_META } from '../engine/rpgSystem';
-import type { LocationRecord, WorldThemeId } from '../types/game';
+import { useI18n } from '../i18n';
+import { pickLang } from '../i18n/pure';
+import type { LanguageId, LocationRecord, WorldThemeId } from '../types/game';
 
 interface ProceduralTerrainMapProps {
   seedKey: string;
@@ -145,13 +147,13 @@ function lerpColor(
   ];
 }
 
-function inferRegionName(loc: LocationRecord): string {
+function inferRegionName(loc: LocationRecord, lang: LanguageId): string {
   if (loc.region?.trim()) return loc.region.trim();
   const commaParts = loc.name.split(',');
   if (commaParts.length >= 2) {
     return commaParts[commaParts.length - 1].trim();
   }
-  return 'Terras Centrais';
+  return pickLang(lang, 'Terras Centrais', 'Heartlands', 'Terres Centrales');
 }
 
 const WORLD_W = 1000;
@@ -170,6 +172,8 @@ export function ProceduralTerrainMap({
   onSelectLocation,
   onGenerateArt,
 }: ProceduralTerrainMapProps) {
+  const { language } = useI18n();
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [useAiArt, setUseAiArt] = useState(Boolean(customArtMapUrl));
   const [zoom, setZoom] = useState(1);
@@ -254,7 +258,7 @@ export function ProceduralTerrainMap({
   const positioned = useMemo(() => {
     const regions = new Map<string, LocationRecord[]>();
     for (const loc of locations) {
-      const reg = inferRegionName(loc);
+      const reg = inferRegionName(loc, language);
       const list = regions.get(reg) ?? [];
       list.push(loc);
       regions.set(reg, list);
@@ -305,7 +309,7 @@ export function ProceduralTerrainMap({
     }
 
     return { nodes: out, regionCenters };
-  }, [locations, currentLocation, seedKey]);
+  }, [locations, currentLocation, seedKey, language]);
 
   const strongholdLower = strongholdLocation?.toLowerCase();
 
@@ -393,7 +397,7 @@ export function ProceduralTerrainMap({
           {useAiArt && customArtMapUrl ? (
             <img
               src={customArtMapUrl}
-              alt={`Mapa de ${worldTitle}`}
+              alt={`${t('Mapa de', 'Map of', 'Carte de')} ${worldTitle}`}
               draggable={false}
               className="absolute inset-0 h-full w-full rounded-xl object-cover opacity-90"
             />
@@ -559,7 +563,7 @@ export function ProceduralTerrainMap({
                       fontSize="9"
                       fontWeight="700"
                     >
-                      ★ REFÚGIO
+                      ★ {t('REFÚGIO', 'HAVEN', 'REFUGE')}
                     </text>
                   ) : null}
 
@@ -603,7 +607,7 @@ export function ProceduralTerrainMap({
       <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2">
         <div className="hidden sm:inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md">
           <MapIcon className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>{worldTitle} · Terreno Procedural</span>
+          <span>{worldTitle} · {t('Terreno Procedural', 'Procedural Terrain', 'Terrain Procédural')}</span>
         </div>
 
         {customArtMapUrl ? (
@@ -617,7 +621,7 @@ export function ProceduralTerrainMap({
                   : 'text-[var(--text-secondary)]'
               }`}
             >
-              Arte IA
+              {t('Arte IA', 'AI Art', 'Art IA')}
             </button>
             <button
               type="button"
@@ -628,7 +632,7 @@ export function ProceduralTerrainMap({
                   : 'text-[var(--text-secondary)]'
               }`}
             >
-              Topografia
+              {t('Topografia', 'Topography', 'Topographie')}
             </button>
           </div>
         ) : null}
@@ -645,7 +649,7 @@ export function ProceduralTerrainMap({
           {isGeneratingArt ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Ilustrando Mapa...</span>
+              <span>{t('Ilustrando Mapa...', 'Illustrating Map...', 'Illustration de la Carte...')}</span>
             </>
           ) : (
             <>
@@ -654,7 +658,11 @@ export function ProceduralTerrainMap({
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              <span>{customArtMapUrl ? 'Regerar Arte (IA)' : 'Gerar Arte do Mapa (IA)'}</span>
+              <span>
+                {customArtMapUrl
+                  ? t('Regerar Arte (IA)', 'Regenerate Art (AI)', 'Régénérer l’Art (IA)')
+                  : t('Gerar Arte do Mapa (IA)', 'Generate Map Art (AI)', 'Générer la Carte (IA)')}
+              </span>
             </>
           )}
         </button>
@@ -665,7 +673,7 @@ export function ProceduralTerrainMap({
         <button
           type="button"
           onClick={handleFocusCurrent}
-          title="Centralizar no local atual"
+          title={t('Centralizar no local atual', 'Center on current location', 'Centrer sur le lieu actuel')}
           className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 text-[var(--accent)] shadow-lg backdrop-blur-md transition hover:bg-[var(--bg-elevated)]"
         >
           <Crosshair className="h-4 w-4" />
@@ -673,7 +681,7 @@ export function ProceduralTerrainMap({
         <button
           type="button"
           onClick={handleReset}
-          title="Enquadrar mapa inteiro"
+          title={t('Enquadrar mapa inteiro', 'Fit whole map', 'Ajuster la carte entière')}
           className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 text-[var(--text-secondary)] shadow-lg backdrop-blur-md transition hover:text-[var(--text-primary)]"
         >
           <Maximize2 className="h-4 w-4" />
@@ -682,7 +690,7 @@ export function ProceduralTerrainMap({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(3.2, Number((z * 1.2).toFixed(2))))}
-            title="Aproximar"
+            title={t('Aproximar', 'Zoom in', 'Zoomer')}
             className="flex h-8 w-9 items-center justify-center border-b border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <Plus className="h-4 w-4" />
@@ -690,7 +698,7 @@ export function ProceduralTerrainMap({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.65, Number((z / 1.2).toFixed(2))))}
-            title="Afastar"
+            title={t('Afastar', 'Zoom out', 'Dézoomer')}
             className="flex h-8 w-9 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <Minus className="h-4 w-4" />
@@ -700,7 +708,7 @@ export function ProceduralTerrainMap({
 
       {/* Zoom hint */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-2.5 py-1 text-[10px] text-[var(--text-muted)] backdrop-blur-sm">
-        Arraste para mover · Scroll para zoom ({Math.round(zoom * 100)}%)
+        {t('Arraste para mover · Scroll para zoom', 'Drag to pan · Scroll to zoom', 'Glisser pour déplacer · Molette pour zoomer')} ({Math.round(zoom * 100)}%)
       </div>
     </div>
   );

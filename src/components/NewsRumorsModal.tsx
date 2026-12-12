@@ -17,6 +17,7 @@ import {
   formatClockTime,
   WEATHER_META,
 } from '../engine/rpgSystem';
+import { pickLang } from '../i18n/pure';
 import type {
   Campaign,
   LanguageId,
@@ -40,45 +41,105 @@ interface NewsRumorsModalProps {
 const CHANNEL_THEME_META: Record<
   WorldThemeId,
   {
-    title: string;
-    subtitle: string;
-    buttonLabel: string;
+    title: { pt: string; en: string; fr: string };
+    subtitle: { pt: string; en: string; fr: string };
+    buttonLabel: { pt: string; en: string; fr: string };
     accent: string;
     Icon: typeof Radio;
   }
 > = {
   zombies: {
-    title: 'Frequência de Rádio & Boletins',
-    subtitle: 'Monitoramento de emergência, notícias civis e transmissões locais',
-    buttonLabel: 'Sintonizar Frequências',
+    title: {
+      pt: 'Frequência de Rádio & Boletins',
+      en: 'Radio Frequency & Bulletins',
+      fr: 'Fréquence Radio & Bulletins',
+    },
+    subtitle: {
+      pt: 'Monitoramento de emergência, notícias civis e transmissões locais',
+      en: 'Emergency monitoring, civil broadcasts, and local transmissions',
+      fr: 'Veille d’urgence, informations civiles et transmissions locales',
+    },
+    buttonLabel: {
+      pt: 'Sintonizar Frequências',
+      en: 'Scan Frequencies',
+      fr: 'Scanner les Fréquences',
+    },
     accent: '#86efac',
     Icon: Radio,
   },
   apocalyptic: {
-    title: 'Onda Curta & Rádio dos Comboios',
-    subtitle: 'Sinais interceptados nas estradas, alertas e trocas entre refúgios',
-    buttonLabel: 'Varrer Onda Curta',
+    title: {
+      pt: 'Onda Curta & Rádio dos Comboios',
+      en: 'Shortwave & Convoy Radio',
+      fr: 'Ondes Courtes & Radio des Convois',
+    },
+    subtitle: {
+      pt: 'Sinais interceptados nas estradas, alertas e trocas entre refúgios',
+      en: 'Intercepted road signals, alerts, and shelter dispatches',
+      fr: 'Signaux interceptés sur les routes, alertes et échanges entre refuges',
+    },
+    buttonLabel: {
+      pt: 'Varrer Onda Curta',
+      en: 'Sweep Shortwave',
+      fr: 'Balayer les Ondes Courtes',
+    },
     accent: '#fb923c',
     Icon: Radio,
   },
   cyberpunk: {
-    title: 'Feed Darknet & Rede Urbana',
-    subtitle: 'Vazamentos corporativos, contratos de sombra e alertas de setor',
-    buttonLabel: 'Atualizar Feed Darknet',
+    title: {
+      pt: 'Feed Darknet & Rede Urbana',
+      en: 'Darknet Feed & Urban Net',
+      fr: 'Flux Darknet & Réseau Urbain',
+    },
+    subtitle: {
+      pt: 'Vazamentos corporativos, contratos de sombra e alertas de setor',
+      en: 'Corporate leaks, shadow contracts, and sector alerts',
+      fr: 'Fuites corporatives, contrats de l’ombre et alertes de secteur',
+    },
+    buttonLabel: {
+      pt: 'Atualizar Feed Darknet',
+      en: 'Refresh Darknet Feed',
+      fr: 'Actualiser le Flux Darknet',
+    },
     accent: '#38bdf8',
     Icon: Terminal,
   },
   mystery: {
-    title: 'Edição Extra & Boletim Policial',
-    subtitle: 'Recortes do dia, ocorrências discretas e sussurros na cidade',
-    buttonLabel: 'Buscar Novas Pistas',
+    title: {
+      pt: 'Edição Extra & Boletim Policial',
+      en: 'Extra Edition & Police Blotter',
+      fr: 'Édition Spéciale & Main Courante',
+    },
+    subtitle: {
+      pt: 'Recortes do dia, ocorrências discretas e sussurros na cidade',
+      en: 'Daily clippings, discreet incidents, and city whispers',
+      fr: 'Coupures du jour, incidents discrets et rumeurs en ville',
+    },
+    buttonLabel: {
+      pt: 'Buscar Novas Pistas',
+      en: 'Search New Leads',
+      fr: 'Chercher de Nouvelles Pistes',
+    },
     accent: '#fbbf24',
     Icon: Newspaper,
   },
   fantasy: {
-    title: 'Quadro da Taverna & Pergaminhos',
-    subtitle: 'Contratos afixados, rumores de estradas e notícias dos reinos',
-    buttonLabel: 'Ouvir Novos Boatos',
+    title: {
+      pt: 'Quadro da Taverna & Pergaminhos',
+      en: 'Tavern Board & Scrolls',
+      fr: 'Tableau de Taverne & Parchemins',
+    },
+    subtitle: {
+      pt: 'Contratos afixados, rumores de estradas e notícias dos reinos',
+      en: 'Posted contracts, road rumors, and news from the realms',
+      fr: 'Contrats affichés, rumeurs des routes et nouvelles des royaumes',
+    },
+    buttonLabel: {
+      pt: 'Ouvir Novos Boatos',
+      en: 'Hear New Rumors',
+      fr: 'Écouter les Rumeurs',
+    },
     accent: '#d4af37',
     Icon: ScrollText,
   },
@@ -86,20 +147,26 @@ const CHANNEL_THEME_META: Record<
 
 const URGENCY_META: Record<
   RumorUrgency,
-  { label: string; color: string; bg: string }
+  { pt: string; en: string; fr: string; color: string; bg: string }
 > = {
   urgent: {
-    label: 'URGENTE',
+    pt: 'URGENTE',
+    en: 'URGENT',
+    fr: 'URGENT',
     color: '#f87171',
     bg: 'rgba(248, 113, 113, 0.14)',
   },
   medium: {
-    label: 'EM DESTAQUE',
+    pt: 'EM DESTAQUE',
+    en: 'HIGHLIGHTED',
+    fr: 'À LA UNE',
     color: '#fbbf24',
     bg: 'rgba(251, 191, 36, 0.14)',
   },
   low: {
-    label: 'RUMOR',
+    pt: 'RUMOR',
+    en: 'RUMOR',
+    fr: 'RUMEUR',
     color: '#93c5fd',
     bg: 'rgba(147, 197, 253, 0.14)',
   },
@@ -118,8 +185,12 @@ export function NewsRumorsModal({
 }: NewsRumorsModalProps) {
   if (!open) return null;
 
+  const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const theme = campaign.world.primaryTheme;
   const meta = CHANNEL_THEME_META[theme] ?? CHANNEL_THEME_META.fantasy;
+  const titleText = pickLang(language, meta.title.pt, meta.title.en, meta.title.fr);
+  const subtitleText = pickLang(language, meta.subtitle.pt, meta.subtitle.en, meta.subtitle.fr);
+  const btnText = pickLang(language, meta.buttonLabel.pt, meta.buttonLabel.en, meta.buttonLabel.fr);
   const ThemeIcon = meta.Icon;
   const clock = campaign.worldClock;
   const rumors = campaign.rumors ?? [];
@@ -151,15 +222,15 @@ export function NewsRumorsModal({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display truncate text-sm font-semibold text-[var(--text-primary)] sm:text-base">
-                  {meta.title}
+                  {titleText}
                 </h2>
                 <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">
                   <Signal className="h-2.5 w-2.5" />
-                  AO VIVO
+                  {t('AO VIVO', 'LIVE', 'EN DIRECT')}
                 </span>
               </div>
               <p className="truncate text-[11px] text-[var(--text-muted)]">
-                {meta.subtitle}
+                {subtitleText}
               </p>
             </div>
           </div>
@@ -175,7 +246,7 @@ export function NewsRumorsModal({
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`}
                 />
-                <span>{isFetching ? 'Sintonizando...' : meta.buttonLabel}</span>
+                <span>{isFetching ? t('Sintonizando...', 'Tuning in...', 'Réglage...') : btnText}</span>
               </button>
             ) : null}
             <button
@@ -197,7 +268,7 @@ export function NewsRumorsModal({
             </span>
             {clock ? (
               <span className="font-mono-tech text-[var(--text-primary)]">
-                Dia {clock.day} · {formatClockTime(clock.hour ?? 8, clock.minute ?? 30)}
+                {t('Dia', 'Day', 'Jour')} {clock.day} · {formatClockTime(clock.hour ?? 8, clock.minute ?? 30)}
               </span>
             ) : null}
             {weatherMeta ? (
@@ -223,10 +294,20 @@ export function NewsRumorsModal({
                 style={{ color: meta.accent }}
               />
               <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                Nenhum boletim captado ainda
+                {t('Nenhum boletim captado ainda', 'No bulletins picked up yet', 'Aucun bulletin capté pour le moment')}
               </h3>
               <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-muted)]">
-                Clique em <strong>{meta.buttonLabel}</strong> para ouvir o que está acontecendo no mundo agora (no dia e hora exatos da sua campanha) e descobrir ganchos, suprimentos e missões extras.
+                {t(
+                  'Clique em',
+                  'Click',
+                  'Cliquez sur',
+                )}{' '}
+                <strong>{btnText}</strong>{' '}
+                {t(
+                  'para ouvir o que está acontecendo no mundo agora (no dia e hora exatos da sua campanha) e descobrir ganchos, suprimentos e missões extras.',
+                  'to hear what is happening in the world right now (at the exact day and hour of your campaign) and uncover leads, supplies, and side quests.',
+                  'pour entendre ce qui se passe dans le monde maintenant (au jour et à l’heure exacts de votre campagne) et découvrir pistes, vivres et quêtes.',
+                )}
               </p>
               {!isEnded ? (
                 <button
@@ -236,7 +317,7 @@ export function NewsRumorsModal({
                   className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[var(--accent-ink)] transition hover:brightness-110 disabled:opacity-50"
                 >
                   <Sparkles className="h-4 w-4" />
-                  {isFetching ? 'Captando sinais do mundo...' : meta.buttonLabel}
+                  {isFetching ? t('Captando sinais do mundo...', 'Picking up world signals...', 'Réception des signaux...') : btnText}
                 </button>
               ) : null}
             </div>
@@ -265,14 +346,14 @@ export function NewsRumorsModal({
                             className="rounded-full px-2 py-0.5 font-bold tracking-wider"
                             style={{ color: urg.color, backgroundColor: urg.bg }}
                           >
-                            {urg.label}
+                            {pickLang(language, urg.pt, urg.en, urg.fr)}
                           </span>
                           <span className="font-semibold text-[var(--text-secondary)]">
                             {rumor.source}
                           </span>
                           <span className="text-[var(--text-muted)]">·</span>
                           <span className="font-mono-tech text-[var(--text-muted)]">
-                            Dia {rumor.dayGenerated}, {rumor.timeGenerated}
+                            {t('Dia', 'Day', 'Jour')} {rumor.dayGenerated}, {rumor.timeGenerated}
                           </span>
                           {rumor.locationHint ? (
                             <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--accent)]">
@@ -290,7 +371,7 @@ export function NewsRumorsModal({
                       {rumor.investigated ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success)]/40 bg-[var(--success)]/12 px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">
                           <CheckCircle2 className="h-3 w-3" />
-                          Investigado
+                          {t('Investigado', 'Investigated', 'Enquêté')}
                         </span>
                       ) : null}
                     </div>
@@ -311,7 +392,7 @@ export function NewsRumorsModal({
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] transition hover:brightness-110 disabled:opacity-45"
                         >
                           <Compass className="h-3.5 w-3.5" />
-                          Investigar Agora
+                          {t('Investigar Agora', 'Investigate Now', 'Enquêter Maintenant')}
                         </button>
 
                         <button
@@ -321,7 +402,9 @@ export function NewsRumorsModal({
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
                         >
                           <BookmarkPlus className="h-3.5 w-3.5" />
-                          {alreadyTracked ? 'Já está em Missões' : 'Salvar como Missão'}
+                          {alreadyTracked
+                            ? t('Já está em Missões', 'Already in Quests', 'Déjà dans les Quêtes')
+                            : t('Salvar como Missão', 'Save as Quest', 'Enregistrer en Quête')}
                         </button>
                       </div>
                     ) : null}

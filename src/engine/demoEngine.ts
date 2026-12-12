@@ -745,7 +745,11 @@ export function demoTurnStory(
     const roundEventsMatch = clashRoundContext?.match(/Round Events:\s*(.+)/);
     const roundSummary = roundEventsMatch
       ? roundEventsMatch[1].trim()
-      : `${campaign.player.name} executa "${playerAction}" no calor do confronto.`;
+      : lang === 'en'
+        ? `${campaign.player.name} executes "${playerAction}" in the heat of the clash.`
+        : lang === 'fr'
+          ? `${campaign.player.name} exécute « ${playerAction} » au cœur de l’affrontement.`
+          : `${campaign.player.name} executa "${playerAction}" no calor do confronto.`;
     const endedMatch = clashRoundContext?.match(/Status after round:\s*(\w+)/);
     const statusAfter = endedMatch?.[1] ?? 'ACTIVE';
     const isEnded = statusAfter !== 'ACTIVE';
@@ -755,41 +759,78 @@ export function demoTurnStory(
       arch === 'social'
         ? lang === 'en'
           ? `The room goes razor-quiet in ${nextLocation}. Every phrase lands like a blade on the table.`
-          : `O ambiente em ${nextLocation} fica tenso como vidro prestes a trincar. Cada palavra pesa na sala.`
+          : lang === 'fr'
+            ? `Un silence tranchant tombe sur ${nextLocation}. Chaque mot pèse autant qu’une lame.`
+            : `O ambiente em ${nextLocation} fica tenso como vidro prestes a trincar. Cada palavra pesa na sala.`
         : arch === 'chase'
           ? lang === 'en'
             ? `Footsteps echo through ${nextLocation} as every turn and bottleneck tests your reflexes.`
-            : `O ritmo acelera por ${nextLocation} enquanto cada esquina e obstáculo testa seus reflexos ao limite.`
+            : lang === 'fr'
+              ? `Le rythme s’accélère dans ${nextLocation} tandis que chaque recoin met vos réflexes à l’épreuve.`
+              : `O ritmo acelera por ${nextLocation} enquanto cada esquina e obstáculo testa seus reflexos ao limite.`
           : arch === 'siege'
             ? lang === 'en'
               ? `The perimeter in ${nextLocation} shudders under relentless pressure as the line holds.`
-              : `O perímetro em ${nextLocation} treme sob a pressão da onda enquanto vocês seguram a posição.`
+              : lang === 'fr'
+                ? `Le périmètre à ${nextLocation} tremble sous l’assaut tandis que vous tenez la ligne.`
+                : `O perímetro em ${nextLocation} treme sob a pressão da onda enquanto vocês seguram a posição.`
             : lang === 'en'
               ? `Steel, grit, and split-second timing collide across ${nextLocation}.`
-              : `Impacto, reflexos e leitura tática colidem em ${nextLocation}.`;
+              : lang === 'fr'
+                ? `Chocs, réflexes et tactique se percutent au cœur de ${nextLocation}.`
+                : `Impacto, reflexos e leitura tática colidem em ${nextLocation}.`;
 
     const closing = isEnded
       ? statusAfter === 'VICTORY' || statusAfter === 'ESCAPED'
         ? lang === 'en'
           ? `The tide breaks decisively in your favor — the immediate threat collapses and you catch your breath.`
-          : `A maré vira de vez a seu favor! A ameaça cede terreno e o silêncio volta a tomar conta do local enquanto você recupera o fôlego.`
+          : lang === 'fr'
+            ? `Le vent tourne définitivement en votre faveur : la menace immédiate s’effondre et vous reprenez votre souffle.`
+            : `A maré vira de vez a seu favor! A ameaça cede terreno e o silêncio volta a tomar conta do local enquanto você recupera o fôlego.`
         : lang === 'en'
           ? `The pressure overwhelms your position, forcing a costly turning point.`
-          : `A pressão rompe sua linha defensiva, forçando uma virada custosa na cena.`
+          : lang === 'fr'
+            ? `La pression submerge votre défense, forçant un tournant coûteux.`
+            : `A pressão rompe sua linha defensiva, forçando uma virada custosa na cena.`
       : lang === 'en'
         ? `Your opponents brace for their next telegraphed move — the initiative is back in your hands.`
-        : `Os adversários ajustam a postura para a próxima intenção telegrafada — a iniciativa volta para suas mãos.`;
+        : lang === 'fr'
+          ? `Vos adversaires préparent leur prochaine manœuvre — l’initiative revient entre vos mains.`
+          : `Os adversários ajustam a postura para a próxima intenção telegrafada — a iniciativa volta para suas mãos.`;
 
     return {
       sceneTitle: isEnded
         ? statusAfter === 'ESCAPED'
-          ? 'Fuga Concluída'
+          ? lang === 'en'
+            ? 'Clean Escape'
+            : lang === 'fr'
+              ? 'Fuite Réussie'
+              : 'Fuga Concluída'
           : statusAfter === 'VICTORY'
-            ? 'Confronto Vencido'
-            : 'Revés no Confronto'
-        : clash?.title || `Confronto em ${nextLocation}`,
+            ? lang === 'en'
+              ? 'Clash Won'
+              : lang === 'fr'
+                ? 'Affrontement Remporté'
+                : 'Confronto Vencido'
+            : lang === 'en'
+              ? 'Clash Setback'
+              : lang === 'fr'
+                ? 'Revers au Combat'
+                : 'Revés no Confronto'
+        : clash?.title ||
+          `${lang === 'en' ? 'Clash at' : lang === 'fr' ? 'Affrontement à' : 'Confronto em'} ${nextLocation}`,
       location: nextLocation,
-      mood: isEnded ? 'Pós-Confronto' : 'Adrenalina Tática',
+      mood: isEnded
+        ? lang === 'en'
+          ? 'Aftermath'
+          : lang === 'fr'
+            ? 'Après-Coup'
+            : 'Pós-Confronto'
+        : lang === 'en'
+          ? 'Tactical Adrenaline'
+          : lang === 'fr'
+            ? 'Tension Tactique'
+            : 'Adrenalina Tática',
       narration: [
         `${flavor} ${campaign.player.name}: *${playerAction}*.`,
         roundSummary,
@@ -801,34 +842,59 @@ export function demoTurnStory(
             {
               label:
                 arch === 'social'
-                  ? 'Pressionar a brecha no argumento do oponente'
+                  ? lang === 'en'
+                    ? 'Press the crack in your opponent’s argument'
+                    : lang === 'fr'
+                      ? 'Exploiter la faille dans son argument'
+                      : 'Pressionar a brecha no argumento do oponente'
                   : arch === 'chase'
-                    ? 'Forçar uma arrancada pelo próximo atalho'
-                    : 'Avançar para explorar a abertura na guarda',
+                    ? lang === 'en'
+                      ? 'Sprint through the nearest shortcut'
+                      : lang === 'fr'
+                        ? 'Foncez par le prochain raccourci'
+                        : 'Forçar uma arrancada pelo próximo atalho'
+                    : lang === 'en'
+                      ? 'Step in to exploit the opening in their guard'
+                      : lang === 'fr'
+                        ? 'Avancer pour percer leur garde'
+                        : 'Avançar para explorar a abertura na guarda',
               intent: arch === 'social' ? 'diplomatic' : 'bold',
               risk: 'medium',
               requiresRoll: true,
               attribute: arch === 'social' ? 'cha' : 'dex',
-              effectTag: 'Confronto',
+              effectTag: lang === 'en' ? 'Clash' : lang === 'fr' ? 'Duel' : 'Confronto',
             },
             {
               label:
                 arch === 'social'
-                  ? 'Ler as microexpressões e expor uma contradição'
-                  : 'Usar o cenário ao redor para quebrar o ritmo inimigo',
+                  ? lang === 'en'
+                    ? 'Read micro-expressions and expose a contradiction'
+                    : lang === 'fr'
+                      ? 'Lire son attitude et révéler une contradiction'
+                      : 'Ler as microexpressões e expor uma contradição'
+                  : lang === 'en'
+                    ? 'Use the surrounding terrain to break their rhythm'
+                    : lang === 'fr'
+                      ? 'Utiliser le terrain pour casser son élan'
+                      : 'Usar o cenário ao redor para quebrar o ritmo inimigo',
               intent: 'investigate',
               risk: 'medium',
               requiresRoll: true,
               attribute: arch === 'social' ? 'int' : 'wis',
-              effectTag: 'Postura',
+              effectTag: lang === 'en' ? 'Posture' : lang === 'fr' ? 'Posture' : 'Postura',
             },
             {
-              label: 'Recuar para cobertura e reorganizar a equipe',
+              label:
+                lang === 'en'
+                  ? 'Fall back to cover and steady the squad'
+                  : lang === 'fr'
+                    ? 'Se replier à couvert et réorganiser l’équipe'
+                    : 'Recuar para cobertura e reorganizar a equipe',
               intent: 'survival',
               risk: 'safe',
               requiresRoll: false,
               attribute: 'con',
-              effectTag: 'Defesa',
+              effectTag: lang === 'en' ? 'Defense' : lang === 'fr' ? 'Défense' : 'Defesa',
             },
           ],
       stateChanges: {
@@ -865,16 +931,18 @@ export function demoTurnStory(
       : (isDnd ? 35 : 20),
   };
 
-  if (/\b(trein|pratic|estud|exercit|train|practice|study)\b/i.test(normalized)) {
-    const primarySkill = campaign.player.skills[0] || 'Sobrevivência Tática';
+  if (/\b(trein|pratic|estud|exercit|train|practice|study|entraî|étudi)\b/i.test(normalized)) {
+    const primarySkill =
+      campaign.player.skills[0] ||
+      (lang === 'en' ? 'Tactical Survival' : lang === 'fr' ? 'Survie Tactique' : 'Sobrevivência Tática');
     stateChanges.skillTraining = [
       { name: primarySkill, xpGain: 50 },
     ];
     stateChanges.xpGain = (stateChanges.xpGain ?? 0) + 25;
   }
 
-  if (/\b(banco|dinheiro|saque|emprest|emprést|compr|vend|ouro|crédito|loan|gold|money)\b/i.test(normalized)) {
-    stateChanges.currencyDelta = /\b(compr|pagar|gastar|buy|spend)\b/i.test(normalized)
+  if (/\b(banco|dinheiro|saque|emprest|emprést|compr|vend|ouro|crédito|loan|gold|money|banque|argent|acheter|vendre)\b/i.test(normalized)) {
+    stateChanges.currencyDelta = /\b(compr|pagar|gastar|buy|spend|acheter|payer)\b/i.test(normalized)
       ? -40
       : 150;
   }
@@ -970,12 +1038,25 @@ export function demoTurnStory(
       stateChanges.tensionDelta = 22;
     }
   } else if (lang === 'fr') {
-    outcomeLine =
-      outcome === 'failure' || outcome === 'critical_failure'
-        ? `Votre manœuvre se heurte à une riposte brutale, mettant ${campaign.player.name} sous pression immédiate.`
-        : `Votre geste porte ses fruits avec précision, révélant une nouvelle faille dans la situation.`;
-    stateChanges.vigorDelta = outcome === 'failure' ? dmgFailure : outcome === 'critical_failure' ? dmgCritFail : 0;
-    stateChanges.tensionDelta = outcome === 'critical_success' ? -8 : 10;
+    if (outcome === 'critical_success') {
+      outcomeLine = `Votre action frappe juste avec une précision chirurgicale, offrant à ${campaign.player.name} un avantage décisif.`;
+      stateChanges.tensionDelta = -10;
+    } else if (outcome === 'success') {
+      outcomeLine = `Votre manœuvre réussit nettement et révèle un détail précieux que d’autres auraient manqué.`;
+      stateChanges.tensionDelta = 4;
+    } else if (outcome === 'partial') {
+      outcomeLine = `Vous réussissez à moitié, mais le prix est immédiat : un bruit trahit votre position.`;
+      stateChanges.vigorDelta = dmgPartial;
+      stateChanges.tensionDelta = 12;
+    } else if (outcome === 'failure') {
+      outcomeLine = `Votre tentative se heurte à une vive résistance, forçant ${campaign.player.name} à encaisser le choc et reculer.`;
+      stateChanges.vigorDelta = dmgFailure;
+      stateChanges.tensionDelta = 16;
+    } else {
+      outcomeLine = `Tout bascule au pire moment : l’audace se retourne violemment contre vous.`;
+      stateChanges.vigorDelta = dmgCritFail;
+      stateChanges.tensionDelta = 22;
+    }
   } else {
     if (outcome === 'critical_success') {
       outcomeLine = `Your move lands with razor precision—circumstances bend in your favor and hand ${campaign.player.name} decisive leverage.`;
@@ -1051,11 +1132,15 @@ export function demoTurnStory(
           nextStance === 'ally'
             ? lang === 'en'
               ? 'Earned trust after your decisive move.'
-              : 'Passou a confiar após sua abordagem firme.'
+              : lang === 'fr'
+                ? 'A gagné confiance après votre geste décisif.'
+                : 'Passou a confiar após sua abordagem firme.'
             : nextStance === 'hostile'
               ? lang === 'en'
                 ? 'Turned hostile after recent friction.'
-                : 'Ficou hostil após o atrito recente.'
+                : lang === 'fr'
+                  ? 'Est devenu hostile suite aux tensions récentes.'
+                  : 'Ficou hostil após o atrito recente.'
               : mentionedNpc.notes,
       },
     ];
@@ -1115,7 +1200,9 @@ export function demoTurnStory(
     stateChanges.addCanonFacts = [
       lang === 'en'
         ? `At ${nextLocation} (T${campaign.turnCount + 1}), ${campaign.player.name} forced a breakthrough via "${playerAction}".`
-        : `Em ${nextLocation} (Turno ${campaign.turnCount + 1}), ${campaign.player.name} abriu uma virada decisiva ao agir: "${playerAction}".`,
+        : lang === 'fr'
+          ? `À ${nextLocation} (Tour ${campaign.turnCount + 1}), ${campaign.player.name} a provoqué un tournant décisif : « ${playerAction} ».`
+          : `Em ${nextLocation} (Turno ${campaign.turnCount + 1}), ${campaign.player.name} abriu uma virada decisiva ao agir: "${playerAction}".`,
     ];
     if (campaign.codex.factions.length > 0 && campaign.turnCount % 4 === 0) {
       const targetFac = campaign.codex.factions[0];
@@ -1183,30 +1270,42 @@ export function demoTurnStory(
       crisisMode === 'breaking_point'
         ? lang === 'en'
           ? 'Breaking Point'
-          : 'Ponto de Ruptura'
+          : lang === 'fr'
+            ? 'Point de Rupture'
+            : 'Ponto de Ruptura'
         : crisisMode === 'survival_test'
           ? lang === 'en'
             ? 'Back From the Brink'
-            : 'Sobrevivente do Limite'
+            : lang === 'fr'
+              ? 'Rescapé du Gouffre'
+              : 'Sobrevivente do Limite'
           : outcome === 'critical_success'
             ? lang === 'en'
               ? 'Decisive Opening'
-              : 'Brecha Decisiva'
+              : lang === 'fr'
+                ? 'Ouverture Décisive'
+                : 'Brecha Decisiva'
             : outcome === 'critical_failure'
               ? lang === 'en'
                 ? 'Sudden Backlash'
-                : 'Revés Brutal'
+                : lang === 'fr'
+                  ? 'Revers Brutal'
+                  : 'Revés Brutal'
               : nextLocation,
     location: nextLocation,
     mood:
       crisisMode === 'breaking_point'
         ? lang === 'en'
           ? 'Climax Unleashed'
-          : 'Clímax Desencadeado'
+          : lang === 'fr'
+            ? 'Climax Déchaîné'
+            : 'Clímax Desencadeado'
         : outcome === 'failure' || outcome === 'critical_failure'
           ? lang === 'en'
             ? 'Cornered Tension'
-            : 'Tensão Crítica'
+            : lang === 'fr'
+              ? 'Tension Critique'
+              : 'Tensão Crítica'
           : campaign.currentMood,
     narration: paragraphs.join('\n\n'),
     actions: buildFollowupActions(campaign.world.primaryTheme, lang),
@@ -1214,9 +1313,18 @@ export function demoTurnStory(
     suggestedClash: shouldSuggestClash
       ? {
           archetype: suggestedClashArchetype,
-          title: `Confronto em ${nextLocation}`,
+          title:
+            lang === 'en'
+              ? `Clash at ${nextLocation}`
+              : lang === 'fr'
+                ? `Affrontement à ${nextLocation}`
+                : `Confronto em ${nextLocation}`,
           reason:
-            'A cena escalou! Ative o Modo Confronto Tático para controlar postura, zonas, terreno e sua equipe.',
+            lang === 'en'
+              ? 'The scene just escalated! Enter Tactical Clash Mode to control zones, posture, terrain, and your squad.'
+              : lang === 'fr'
+                ? 'La scène vient d’escalader ! Activez l’Affrontement Tactique pour contrôler zones, posture, terrain et alliés.'
+                : 'A cena escalou! Ative o Modo Confronto Tático para controlar postura, zonas, terreno e sua equipe.',
         }
       : null,
     waitingForResponse: true,
@@ -1263,7 +1371,9 @@ export function demoSummarizeChronicle(
       summary:
         lang === 'en'
           ? `${campaign.player.name} navigated ${campaign.currentLocation} across ${campaign.turnCount} turns, carrying ${campaign.player.inventory.length} key items while pursuing ${campaign.player.quests[0]?.title || campaign.world.title}.`
-          : `${campaign.player.name} atravessou ${campaign.currentLocation} ao longo de ${campaign.turnCount} turnos, acumulando ${campaign.player.inventory.length} itens e mantendo firme o foco em ${campaign.player.quests[0]?.title || campaign.world.title}.`,
+          : lang === 'fr'
+            ? `${campaign.player.name} a traversé ${campaign.currentLocation} durant ${campaign.turnCount} tours avec ${campaign.player.inventory.length} objets clés sur la piste de ${campaign.player.quests[0]?.title || campaign.world.title}.`
+            : `${campaign.player.name} atravessou ${campaign.currentLocation} ao longo de ${campaign.turnCount} turnos, acumulando ${campaign.player.inventory.length} itens e mantendo firme o foco em ${campaign.player.quests[0]?.title || campaign.world.title}.`,
       engineUsed: 'demo',
     };
   }

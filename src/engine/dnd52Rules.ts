@@ -28,6 +28,7 @@ import type {
   DndSpeciesId,
   DndSpellSlotsState,
   InventoryItem,
+  LanguageId,
   NpcRecord,
   PlayerState,
   RulesetId,
@@ -35,6 +36,14 @@ import type {
   WeaponMasteryId,
   WorldThemeId,
 } from '../types/game';
+import {
+  getClassText,
+  getLocalizedThemeVocab,
+  getSkillText,
+  getSpeciesText,
+  getSpellText,
+} from '../i18n/catalogLocalizers.js';
+import { pickLang } from '../i18n/pure.js';
 import {
   ATTRIBUTE_KEYS,
   computeMaxVigor,
@@ -419,6 +428,7 @@ export interface ArmorClassBreakdown {
 export function computeArmorClass(
   player: PlayerState,
   tempBonusAc = 0,
+  lang: LanguageId = 'pt-BR',
 ): ArmorClassBreakdown {
   const attrs = getEffectiveAttributes(player);
   const dexMod = getAttributeModifier(attrs.dex);
@@ -455,8 +465,13 @@ export function computeArmorClass(
       ? 1
       : 0;
 
+  const dexLabel = pickLang(lang, 'DES', 'DEX', 'DEX');
+  const conLabel = 'CON';
+  const wisLabel = pickLang(lang, 'SAB', 'WIS', 'SAG');
+  const chaLabel = pickLang(lang, 'CAR', 'CHA', 'CHA');
+
   let baseAc = 10 + dexMod;
-  let formula = `10 + DES (${dexMod >= 0 ? `+${dexMod}` : dexMod})`;
+  let formula = `10 + ${dexLabel} (${dexMod >= 0 ? `+${dexMod}` : dexMod})`;
   let armorCategory: ArmorCategory = 'none';
   let stealthDisadvantage = false;
   let nonProficientArmor = false;
@@ -484,11 +499,11 @@ export function computeArmorClass(
     } else if (inferredCat === 'medium') {
       const cappedDex = Math.min(2, dexMod);
       baseAc = rawBase + cappedDex;
-      formula = `${armorItem.name} (${rawBase}) + DES (${cappedDex >= 0 ? `+${cappedDex}` : cappedDex})`;
+      formula = `${armorItem.name} (${rawBase}) + ${dexLabel} (${cappedDex >= 0 ? `+${cappedDex}` : cappedDex})`;
       stealthDisadvantage = Boolean(armorItem.dndStats?.stealthDisadvantage);
     } else {
       baseAc = rawBase + dexMod;
-      formula = `${armorItem.name} (${rawBase}) + DES (${dexMod >= 0 ? `+${dexMod}` : dexMod})`;
+      formula = `${armorItem.name} (${rawBase}) + ${dexLabel} (${dexMod >= 0 ? `+${dexMod}` : dexMod})`;
       stealthDisadvantage = Boolean(armorItem.dndStats?.stealthDisadvantage);
     }
 
@@ -498,14 +513,14 @@ export function computeArmorClass(
   } else if (dnd?.classId === 'barbarian') {
     // Barbarian Unarmored Defense: 10 + DEX + CON (allows Shield!)
     baseAc = 10 + dexMod + conMod;
-    formula = `Defesa Bárbara (10 + DES + CON)`;
+    formula = `${pickLang(lang, 'Defesa Bárbara', 'Unarmored Defense (Barbarian)', 'Défense sans armure (Barbare)')} (10 + ${dexLabel} + ${conLabel})`;
   } else if (dnd?.classId === 'monk' && !hasShield) {
     // Monk Unarmored Defense: 10 + DEX + WIS (forbids Shield & Armor!)
     baseAc = 10 + dexMod + wisMod;
-    formula = `Defesa Monástica (10 + DES + SAB)`;
+    formula = `${pickLang(lang, 'Defesa Monástica', 'Unarmored Defense (Monk)', 'Défense sans armure (Moine)')} (10 + ${dexLabel} + ${wisLabel})`;
   } else if (dnd?.classId === 'sorcerer' && dnd.subclassId === 'draconic') {
     baseAc = 10 + dexMod + chaMod;
-    formula = `Escamas Dracônicas (10 + DES + CAR)`;
+    formula = `${pickLang(lang, 'Escamas Dracônicas', 'Draconic Resilience', 'Écailles draconiques')} (10 + ${dexLabel} + ${chaLabel})`;
   }
 
   if (hasShield && cls && !cls.armorProficiencies.includes('shield')) {
@@ -516,10 +531,10 @@ export function computeArmorClass(
     8,
     baseAc + shieldBonus + defenseStyleBonus + extraAcBonus + tempBonusAc,
   );
-  if (hasShield) formula += ` + Escudo (+${shieldBonus})`;
-  if (defenseStyleBonus) formula += ` + Defesa (+1)`;
-  if (extraAcBonus) formula += ` + Itens (+${extraAcBonus})`;
-  if (tempBonusAc) formula += ` + Magia (+${tempBonusAc})`;
+  if (hasShield) formula += ` + ${pickLang(lang, 'Escudo', 'Shield', 'Bouclier')} (+${shieldBonus})`;
+  if (defenseStyleBonus) formula += ` + ${pickLang(lang, 'Defesa', 'Defense', 'Défense')} (+1)`;
+  if (extraAcBonus) formula += ` + ${pickLang(lang, 'Itens', 'Items', 'Objets')} (+${extraAcBonus})`;
+  if (tempBonusAc) formula += ` + ${pickLang(lang, 'Magia', 'Magic', 'Magie')} (+${tempBonusAc})`;
 
   return {
     ac: totalAc,
@@ -607,7 +622,7 @@ export function getCompanionEffectiveAttributes(
  */
 export function computeNpcMaxHpForRuleset(
   ruleset: RulesetId | undefined,
-  npc: Pick<NpcRecord, 'level' | 'attributes' | 'role' | 'assistAttribute' | 'equippedItems'>,
+  npc: Pick<NpcRecord, 'level' | 'attributes' | 'role' | 'assistAttribute' | 'equippedItems' | 'dnd'>,
 ): number {
   const safeLevel = Math.max(1, Math.min(20, Math.round(npc.level || 1)));
   const attrs = getCompanionEffectiveAttributes(npc);
@@ -618,14 +633,16 @@ export function computeNpcMaxHpForRuleset(
   }
   const conMod = getAttributeModifier(con);
   const isTank = /(guard|guerreir|soldad|cavaleir|tanque|bárbar|paladin|escud|vanguard)/i.test(npc.role || '');
-  const hd = isTank ? 10 : 8;
+  const hd = npc.dnd?.hitDie ?? (isTank ? 10 : 8);
   const lv1 = Math.max(4, hd + conMod);
   const perLv = Math.max(1, Math.floor(hd / 2) + 1 + conMod);
-  return Math.max(6, lv1 + (safeLevel - 1) * perLv + (gear.maxVigor ?? 0));
+  const toughBonus = npc.dnd?.featIds.includes('tough') ? safeLevel * 2 : 0;
+  const dwarfBonus = npc.dnd?.speciesId === 'dwarf' ? safeLevel : 0;
+  return Math.max(6, lv1 + (safeLevel - 1) * perLv + toughBonus + dwarfBonus + (gear.maxVigor ?? 0));
 }
 
 export function computeNpcArmorClass(
-  npc: Pick<NpcRecord, 'attributes' | 'role' | 'armorClass' | 'assistAttribute' | 'equippedItems'>,
+  npc: Pick<NpcRecord, 'attributes' | 'role' | 'armorClass' | 'assistAttribute' | 'equippedItems' | 'dnd'>,
 ): number {
   const attrs = getCompanionEffectiveAttributes(npc);
   const dexMod = getAttributeModifier(attrs.dex ?? 12);
@@ -643,8 +660,9 @@ export function computeNpcArmorClass(
   const extraAc = items
     .filter((i) => i !== armorItem && i !== shieldItem && typeof i.dndStats?.acBonus === 'number')
     .reduce((sum, i) => sum + (i.dndStats?.acBonus ?? 0), 0);
+  const defenseStyle = armorItem && npc.dnd?.featIds.includes('style_defense') ? 1 : 0;
 
-  if (armorItem || shieldItem || extraAc > 0) {
+  if (armorItem || shieldItem || extraAc > 0 || npc.dnd) {
     let baseAc = 10 + dexMod;
     if (armorItem) {
       const cat = armorItem.dndStats?.armorCategory ?? 'light';
@@ -652,6 +670,10 @@ export function computeNpcArmorClass(
       if (cat === 'heavy') baseAc = rawBase;
       else if (cat === 'medium') baseAc = rawBase + Math.min(2, dexMod);
       else baseAc = rawBase + dexMod;
+    } else if (npc.dnd?.classId === 'barbarian') {
+      baseAc = Math.max(baseAc, 10 + dexMod + getAttributeModifier(attrs.con ?? 10));
+    } else if (npc.dnd?.classId === 'monk' && !shieldItem) {
+      baseAc = Math.max(baseAc, 10 + dexMod + getAttributeModifier(attrs.wis ?? 10));
     } else {
       const r = (npc.role || '').toLowerCase();
       if (/(cavaleir|paladin|soldad|guard|tanque|blindad)/.test(r)) {
@@ -661,7 +683,7 @@ export function computeNpcArmorClass(
       }
     }
     const shieldAc = shieldItem ? (shieldItem.dndStats?.acBonus ?? 2) : 0;
-    return Math.max(10, Math.min(24, baseAc + shieldAc + extraAc));
+    return Math.max(10, Math.min(24, baseAc + shieldAc + extraAc + defenseStyle));
   }
 
   if (typeof npc.armorClass === 'number' && npc.armorClass >= 8 && npc.armorClass <= 24) {
@@ -711,8 +733,17 @@ export function computeNpcCombatProfile(
 
   const magicAtk = weapon?.dndStats?.attackBonus ?? 0;
   const magicDmg = weapon?.dndStats?.damageBonus ?? magicAtk;
+  const archeryAtk =
+    props.includes('ranged') && npc.dnd?.featIds.includes('style_archery') ? 2 : 0;
+  const duelingDmg =
+    weapon &&
+    !props.includes('ranged') &&
+    !props.includes('two_handed') &&
+    npc.dnd?.featIds.includes('style_dueling')
+      ? 2
+      : 0;
   const baseDice = weapon?.dndStats?.weaponDice ?? (level >= 11 ? '2d6' : level >= 5 ? '1d10' : '1d8');
-  const flatDmg = primaryCombatMod + magicDmg;
+  const flatDmg = primaryCombatMod + magicDmg + duelingDmg;
   const damageDice = `${baseDice}${flatDmg === 0 ? '' : flatDmg > 0 ? `+${flatDmg}` : `${flatDmg}`}`;
 
   return {
@@ -720,7 +751,7 @@ export function computeNpcCombatProfile(
     pb,
     maxHp,
     ac,
-    attackBonus: pb + primaryCombatMod + magicAtk,
+    attackBonus: pb + primaryCombatMod + magicAtk + archeryAtk,
     damageDice,
     weaponName: weapon?.name ?? 'Ataque Tático',
     effectiveAttrs,
@@ -814,6 +845,7 @@ export function awardCompanionsXp(
     let attributePoints = npc.attributePoints ?? 0;
     let asiGained = 0;
 
+    let nextNpcDnd = npc.dnd ? { ...npc.dnd } : undefined;
     while (level < MAX_LEVEL && xp >= xpToNextLevel) {
       xp -= xpToNextLevel;
       level += 1;
@@ -823,18 +855,47 @@ export function awardCompanionsXp(
         attributePoints += pts;
         asiGained += pts;
       }
+      if (nextNpcDnd) {
+        const cls = DND_CLASSES[nextNpcDnd.classId] ?? DND_CLASSES.fighter;
+        if (level === 3 && !nextNpcDnd.subclassId) {
+          nextNpcDnd.pendingSubclassChoice = true;
+        }
+        if (cls.asiLevels.includes(level) && level < 19) {
+          nextNpcDnd.pendingAsiOrFeat = (nextNpcDnd.pendingAsiOrFeat ?? 0) + 1;
+        }
+        if (level === 19) {
+          nextNpcDnd.pendingEpicBoon = true;
+        }
+      }
     }
     if (level >= MAX_LEVEL) {
       xp = 0;
     }
 
     const oldMax = npc.maxVigor ?? computeNpcMaxHpForRuleset(ruleset, { ...npc, level: oldLevel });
+    if (nextNpcDnd && level > oldLevel) {
+      const cls = DND_CLASSES[nextNpcDnd.classId] ?? DND_CLASSES.fighter;
+      nextNpcDnd.hitDiceRemaining = Math.min(
+        level,
+        (nextNpcDnd.hitDiceRemaining ?? oldLevel) + (level - oldLevel),
+      );
+      nextNpcDnd.spellSlots = computeSpellSlotsForClass(cls.id, level);
+      nextNpcDnd.classResources = computeClassResourcesForLevel(
+        cls.id,
+        level,
+        npc.attributes ?? defaultNpcAttributes(npc.assistAttribute ?? 'wis'),
+        nextNpcDnd.classResources,
+        nextNpcDnd.featIds,
+      );
+    }
+
     const updatedDraft: NpcRecord = {
       ...npc,
       level,
       xp,
       xpToNextLevel,
       attributePoints,
+      ...(nextNpcDnd ? { dnd: nextNpcDnd } : {}),
     };
     const prof = computeNpcCombatProfile(updatedDraft, ruleset, options.difficulty);
     const hpGain = Math.max(0, prof.maxHp - oldMax);
@@ -1031,7 +1092,11 @@ export function getThemedClassLabel(
   theme: WorldThemeId,
   useClassic = false,
   short = false,
+  lang: LanguageId = 'pt-BR',
 ): string {
+  if (lang !== 'pt-BR') {
+    return getClassText(classId, theme, useClassic, short, lang).label;
+  }
   const cls = DND_CLASSES[classId] ?? DND_CLASSES.fighter;
   if (useClassic || theme === 'fantasy') {
     return short ? cls.shortLabel : cls.label;
@@ -1045,7 +1110,11 @@ export function getThemedSpeciesLabel(
   theme: WorldThemeId,
   useClassic = false,
   short = false,
+  lang: LanguageId = 'pt-BR',
 ): string {
+  if (lang !== 'pt-BR') {
+    return getSpeciesText(speciesId, theme, useClassic, short, lang).label;
+  }
   const sp = DND_SPECIES[speciesId] ?? DND_SPECIES.human;
   if (useClassic || theme === 'fantasy' || !sp.themed?.[theme]) {
     return short ? sp.shortLabel : sp.label;
@@ -1059,7 +1128,11 @@ export function getThemedSkillLabel(
   theme: WorldThemeId,
   useClassic = false,
   short = false,
+  lang: LanguageId = 'pt-BR',
 ): string {
+  if (lang !== 'pt-BR') {
+    return getSkillText(skillId, theme, useClassic, short, lang);
+  }
   const sk = DND_SKILLS[skillId];
   if (useClassic || theme === 'fantasy' || !sk.themed?.[theme]) {
     return short ? sk.shortLabel : sk.label;
@@ -1073,9 +1146,16 @@ export function getThemedSpellLabel(
   theme: WorldThemeId,
   useClassic = false,
   short = false,
+  lang: LanguageId = 'pt-BR',
 ): string {
   const sp = DND_SPELLS[spellId];
   if (!sp) return spellId;
+  if (lang !== 'pt-BR') {
+    if (useClassic || theme === 'fantasy' || !sp.themed?.[theme]) {
+      const loc = getSpellText(spellId, lang);
+      return short ? loc.shortLabel : loc.label;
+    }
+  }
   if (useClassic || theme === 'fantasy' || !sp.themed?.[theme]) {
     return short ? sp.shortLabel : sp.label;
   }
@@ -1083,7 +1163,10 @@ export function getThemedSpellLabel(
   return short ? t.shortLabel : t.label;
 }
 
-export function getThemeVocab(theme: WorldThemeId, useClassic = false) {
+export function getThemeVocab(theme: WorldThemeId, useClassic = false, lang: LanguageId = 'pt-BR') {
+  if (lang !== 'pt-BR') {
+    return getLocalizedThemeVocab(theme, useClassic, lang);
+  }
   return THEME_VOCABULARY[useClassic ? 'fantasy' : theme] ?? THEME_VOCABULARY.fantasy;
 }
 
@@ -1215,6 +1298,57 @@ export function buildDnd5eSheetFromConfig(params: {
     pendingAsiOrFeat: 0,
     pendingEpicBoon: false,
   };
+}
+
+export function inferCompanionDndClass(
+  npc: Pick<NpcRecord, 'role' | 'assistAttribute' | 'attributes'>,
+): DndClassId {
+  const txt = (npc.role || '').toLowerCase();
+  if (/(paladin|templ[aá]ri|cruzad|jurament)/.test(txt)) return 'paladin';
+  if (/(b[aá]rbar|berserk|f[uú]ria)/.test(txt)) return 'barbarian';
+  if (/(monge|artista marcial|punho)/.test(txt)) return 'monk';
+  if (/(bard|menestrel|trovador|cantor)/.test(txt)) return 'bard';
+  if (/(druida|xam[aã]|selva|natureza)/.test(txt)) return 'druid';
+  if (/(brux|ocultist|pacto|warlock)/.test(txt)) return 'warlock';
+  if (/(feiticeir|sorcer|linhagem)/.test(txt)) return 'sorcerer';
+  if (/(mago|arcan|scholar|erudit|netrunner|wizard|cientist)/.test(txt)) return 'wizard';
+  if (/(cl[eé]rig|m[eé]dic|curandeir|sacerd|medic|hospital|socorrist)/.test(txt)) return 'cleric';
+  if (/(arqueir|patrulh|batedor|ca[cç]ad|ranger|scout|rastread)/.test(txt)) return 'ranger';
+  if (/(ladin|espi|assin|infiltr|sombra|ladr|rogue|mercen|hack)/.test(txt)) return 'rogue';
+  if (/(guerreir|guard|vanguard|soldad|cavaleir|fighter|escud|tanque|seguran)/.test(txt)) {
+    return 'fighter';
+  }
+  const attr = npc.assistAttribute;
+  if (attr === 'int') return 'wizard';
+  if (attr === 'wis') return 'cleric';
+  if (attr === 'cha') return 'bard';
+  if (attr === 'dex') return 'rogue';
+  if (attr === 'con') return 'barbarian';
+  return 'fighter';
+}
+
+export function ensureCompanionDndSheet(
+  npc: Pick<NpcRecord, 'dnd' | 'role' | 'assistAttribute' | 'attributes' | 'level'>,
+): Dnd5ePlayerSheet {
+  if (npc.dnd) return npc.dnd;
+  const classId = inferCompanionDndClass(npc);
+  const bgId: DndBackgroundId =
+    classId === 'wizard' || classId === 'sorcerer'
+      ? 'sage'
+      : classId === 'rogue' || classId === 'bard'
+        ? 'criminal'
+        : classId === 'cleric' || classId === 'druid'
+          ? 'acolyte'
+          : classId === 'ranger'
+            ? 'wayfarer'
+            : 'soldier';
+  return buildDnd5eSheetFromConfig({
+    classId,
+    speciesId: 'human',
+    backgroundId: bgId,
+    level: Math.max(1, Math.min(20, Math.round(npc.level ?? 1))),
+    attributes: npc.attributes ?? defaultNpcAttributes(npc.assistAttribute ?? 'wis'),
+  });
 }
 
 export function inferDndClassFromLegacy(
@@ -1469,6 +1603,7 @@ export function applyDnd2024ShortRest(
   hitDiceToSpend: number,
   difficulty?: DifficultyId,
   partyNpcs?: NpcRecord[],
+  lang: LanguageId = 'pt-BR',
 ): { nextPlayer: PlayerState; healedHp: number; rollSummary: string; rechargedNotes: string[] } {
   const dnd = player.dnd;
   if (!dnd) {
@@ -1494,7 +1629,9 @@ export function applyDnd2024ShortRest(
   const rechargedNotes: string[] = [];
   const nextResources = dnd.classResources.map((res) => {
     if (res.recharge === 'short_rest' && res.current < res.max) {
-      rechargedNotes.push(`${res.shortName} recarregado`);
+      rechargedNotes.push(
+        `${res.shortName} ${pickLang(lang, 'recarregado', 'recharged', 'rechargé')}`,
+      );
       return { ...res, current: res.max };
     }
     if (res.recharge === 'short_rest_one' && res.current < res.max) {
@@ -1512,7 +1649,14 @@ export function applyDnd2024ShortRest(
     pactSlotLevel: dnd.spellSlots.pactSlotLevel,
   };
   if (dnd.spellSlots.pactMax && (dnd.spellSlots.pactCurrent ?? 0) < dnd.spellSlots.pactMax) {
-    rechargedNotes.push('Espaços de Pacto recarregados');
+    rechargedNotes.push(
+      pickLang(
+        lang,
+        'Espaços de Pacto recarregados',
+        'Pact Slots recharged',
+        'Emplacements de Pacte rechargés',
+      ),
+    );
   }
 
   // Wizard Arcane Recovery / Land Druid Natural Recovery (1/Long Rest): recover 1 spent lowest-level slot
@@ -1534,11 +1678,19 @@ export function applyDnd2024ShortRest(
       }
     }
     if (nextArcaneRecUsed) {
-      rechargedNotes.push('Recuperação Arcana aplicada');
+      rechargedNotes.push(
+        pickLang(
+          lang,
+          'Recuperação Arcana aplicada',
+          'Arcane Recovery applied',
+          'Récupération Arcanique appliquée',
+        ),
+      );
     }
   }
 
   let nextTempHp = dnd.tempHp;
+  const hpUnit = pickLang(lang, 'PV Temp', 'Temp HP', 'PV Temp.');
   if (dnd.featIds.includes('inspiring_leader')) {
     const leaderMod = Math.max(
       getAttributeModifier(attrs.cha),
@@ -1547,18 +1699,23 @@ export function applyDnd2024ShortRest(
     const leaderTempHp = Math.max(2, player.level + leaderMod);
     if (leaderTempHp > nextTempHp) {
       nextTempHp = leaderTempHp;
-      rechargedNotes.push(`+${leaderTempHp} PV Temp (Líder Inspirador)`);
+      rechargedNotes.push(
+        `+${leaderTempHp} ${hpUnit} (${pickLang(lang, 'Líder Inspirador', 'Inspiring Leader', 'Chef Inspirant')})`,
+      );
     }
   }
-  const bondShortTemp = computePartyBondBonuses(partyNpcs).shortRestTempHp;
+  const bondShortTemp = computePartyBondBonuses(partyNpcs, lang).shortRestTempHp;
   if (bondShortTemp > 0) {
     nextTempHp = Math.max(nextTempHp, bondShortTemp);
-    rechargedNotes.push(`+${bondShortTemp} PV Temp (Muralha Leal R3)`);
+    rechargedNotes.push(
+      `+${bondShortTemp} ${hpUnit} (${pickLang(lang, 'Muralha Leal R3', 'Loyal Bulwark R3', 'Rempart Loyal R3')})`,
+    );
   }
 
+  const hpLabel = pickLang(lang, 'PV', 'HP', 'PV');
   const rollSummary =
     spend > 0
-      ? `${spend}d${dnd.hitDie} [${rolls.join('+')}] ${conMod >= 0 ? `+${conMod * spend}` : `${conMod * spend}`} = +${healedHp} PV`
+      ? `${spend}d${dnd.hitDie} [${rolls.join('+')}] ${conMod >= 0 ? `+${conMod * spend}` : `${conMod * spend}`} = +${healedHp} ${hpLabel}`
       : '';
 
   return {
@@ -1596,6 +1753,7 @@ export function applyDnd2024LongRest(
   hasMedbayUpgrade: boolean,
   difficulty?: DifficultyId,
   partyNpcs?: NpcRecord[],
+  lang: LanguageId = 'pt-BR',
 ): { nextPlayer: PlayerState; notes: string[] } {
   const dnd = player.dnd;
   if (!dnd) return { nextPlayer: player, notes: [] };
@@ -1603,7 +1761,14 @@ export function applyDnd2024LongRest(
   const attrs = getEffectiveAttributes(player);
   const pb = getEffectiveProficiencyBonus(player.level, difficulty);
   const sp = DND_SPECIES[dnd.speciesId];
-  const notes: string[] = ['100% PV e todos os Dados de Vida restaurados'];
+  const notes: string[] = [
+    pickLang(
+      lang,
+      '100% PV e todos os Dados de Vida restaurados',
+      '100% HP and all Hit Dice restored',
+      '100 % PV et tous les Dés de Vie restaurés',
+    ),
+  ];
 
   const freshSlots = computeSpellSlotsForClass(dnd.classId, player.level);
   const freshResources = computeClassResourcesForLevel(
@@ -1614,23 +1779,44 @@ export function applyDnd2024LongRest(
     dnd.featIds,
   );
   const nextExhaustion = Math.max(0, dnd.exhaustion - 1);
-  if (dnd.exhaustion > 0) notes.push(`Exaustão ${dnd.exhaustion} → ${nextExhaustion}`);
+  if (dnd.exhaustion > 0) {
+    notes.push(
+      `${pickLang(lang, 'Exaustão', 'Exhaustion', 'Épuisement')} ${dnd.exhaustion} → ${nextExhaustion}`,
+    );
+  }
 
   let nextInspiration = player.inspiration ?? 0;
   if (sp?.longRestInspiration && nextInspiration < 1) {
     nextInspiration = 1;
-    notes.push('Inspiração Heroica (Humano)');
+    notes.push(
+      pickLang(
+        lang,
+        'Inspiração Heroica (Humano)',
+        'Heroic Inspiration (Human)',
+        'Inspiration Héroïque (Humain)',
+      ),
+    );
   }
-  const bondBonuses = computePartyBondBonuses(partyNpcs);
+  const bondBonuses = computePartyBondBonuses(partyNpcs, lang);
   if (bondBonuses.longRestInspiration && nextInspiration < 1) {
     nextInspiration = 1;
-    notes.push('Inspiração Heroica (Elo Inquebrável R4)');
+    notes.push(
+      pickLang(
+        lang,
+        'Inspiração Heroica (Elo Inquebrável R4)',
+        'Heroic Inspiration (Unbreakable Bond R4)',
+        'Inspiration Héroïque (Lien Indéfectible R4)',
+      ),
+    );
   }
 
+  const hpUnit = pickLang(lang, 'PV Temp', 'Temp HP', 'PV Temp.');
   let nextTempHp = 0;
   if (hasMedbayUpgrade) {
     nextTempHp = player.level + pb;
-    notes.push(`+${nextTempHp} PV Temp (Enfermaria)`);
+    notes.push(
+      `+${nextTempHp} ${hpUnit} (${pickLang(lang, 'Enfermaria', 'Infirmary', 'Infirmerie')})`,
+    );
   }
   if (dnd.featIds.includes('inspiring_leader')) {
     const leaderMod = Math.max(
@@ -1640,7 +1826,9 @@ export function applyDnd2024LongRest(
     const leaderTempHp = Math.max(2, player.level + leaderMod);
     if (leaderTempHp > nextTempHp) {
       nextTempHp = leaderTempHp;
-      notes.push(`+${leaderTempHp} PV Temp (Líder Inspirador)`);
+      notes.push(
+        `+${leaderTempHp} ${hpUnit} (${pickLang(lang, 'Líder Inspirador', 'Inspiring Leader', 'Chef Inspirant')})`,
+      );
     }
   }
 
