@@ -266,6 +266,13 @@ export type WeatherType =
 
 export type TimeAdvanceMode = 'ai_auto' | 'fixed_step' | 'manual';
 
+export interface CalendarReminder {
+  id: string;
+  day: number;
+  label: string;
+  completed?: boolean;
+}
+
 export interface WorldClock {
   day: number;
   hour?: number; // 0 to 23
@@ -281,6 +288,7 @@ export interface WorldClock {
     label: string;
     daysLeft: number;
   };
+  reminders?: CalendarReminder[];
 }
 
 export interface StrongholdUpgrade {
@@ -306,10 +314,16 @@ export interface VehicleRecord {
   note?: string;
 }
 
+export type BaseStationRole = 'watch' | 'medic' | 'engineer' | 'scavenger';
+
 export interface StrongholdState {
   name: string;
   location: string;
   defense: number;
+  threat?: number;
+  lastDailyTickDay?: number;
+  stationAssignments?: Partial<Record<BaseStationRole, string>>;
+  dailyReport?: string;
   upgrades: StrongholdUpgrade[];
   supplies?: BaseSupplies;
   vehicles?: VehicleRecord[];
@@ -563,6 +577,8 @@ export interface LocationRecord {
   lat?: number;
   lng?: number;
   region?: string;
+  subLocations?: string[];
+  archived?: boolean;
 }
 
 export interface WorldMapMeta {
@@ -661,6 +677,8 @@ export interface DiceRollResult {
   roll: number;
   rolls?: [number, number];
   rollMode?: RollMode;
+  actorId?: string;
+  actorName?: string;
   advantageSource?: string;
   disadvantageSource?: string;
   opposedLabel?: string;
@@ -721,6 +739,25 @@ export interface StoryBeat {
   isProtagonist?: boolean;
 }
 
+export type MediaAssetRole = 'emotion' | 'situation' | 'background';
+
+export interface MediaAsset {
+  id: string;
+  role: MediaAssetRole;
+  subject: string;
+  tags: string[];
+  caption?: string;
+  url: string;
+  source: 'upload' | 'url' | 'ai_cached';
+  createdAt: number;
+}
+
+export interface SceneImageCue {
+  subject?: string;
+  tags: string[];
+  role?: 'situation' | 'background';
+}
+
 export interface StoryEntry {
   id: string;
   role: 'prologue' | 'narrator' | 'player' | 'pulse' | 'system';
@@ -735,9 +772,12 @@ export interface StoryEntry {
   deltas?: StateDelta[];
   imageUrl?: string;
   imageCaption?: string;
-  imageEngine?: 'gemini' | 'demo';
+  imageEngine?: 'gemini' | 'demo' | 'media_pack';
+  imageCue?: SceneImageCue;
+  matchedAssetId?: string;
   isDirection?: boolean;
   isCrisisResolution?: boolean;
+  day?: number;
   timestamp: number;
 }
 
@@ -871,6 +911,7 @@ export interface Campaign {
     id: string;
     title: string;
     turn: number;
+    day?: number;
     chosenSummary: string;
   }>;
   timeline?: CampaignTimelineMeta;
@@ -878,6 +919,8 @@ export interface Campaign {
   ruleset?: RulesetId;
   progressionMode?: ProgressionMode;
   pendingSavingThrow?: PendingSavingThrow | null;
+  mediaAssets?: MediaAsset[];
+  mediaPackAutoCacheAi?: boolean;
   engineUsed: 'gemini' | 'demo';
 }
 
@@ -921,6 +964,7 @@ export interface AppSettings {
 }
 
 export interface AiStateChanges {
+  restCompleted?: 'short' | 'long';
   vigorDelta?: number;
   tempHpGain?: number;
   tensionDelta?: number;
@@ -1086,6 +1130,7 @@ export interface StoryTurnResponse {
     unlockHint?: string;
   }>;
   stateChanges: AiStateChanges;
+  imageCue?: SceneImageCue | null;
   suggestedClash?: SuggestedClashCue | null;
   waitingForResponse?: boolean;
   interactionId?: string;

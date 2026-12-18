@@ -1751,16 +1751,31 @@ export function RelationshipsModal({
                               <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                                 {t('Equipamento do Companheiro', 'Companion Gear', 'Équipement du compagnon')} ({npcGear.length})
                               </span>
-                              {!isEnded && onEquipItemToNpc && playerEquipable.length > 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setEquipPickerOpen((v) => !v)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--accent)] hover:border-[var(--accent)]"
-                                >
-                                  <Sword className="h-3 w-3" />
-                                  <span>{equipPickerOpen ? t('Fechar Mochila', 'Close Pack', 'Fermer le sac') : t('Equipar da Mochila', 'Equip from Pack', 'Équiper du sac')}</span>
-                                </button>
-                              ) : null}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {onOpenPartyBuild ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onClose();
+                                      onOpenPartyBuild(selectedNpc.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-semibold text-[var(--accent)] transition hover:brightness-110"
+                                  >
+                                    <Shield className="h-3 w-3" />
+                                    <span>{t('Abrir Paper Doll & Inventário', 'Open Paper Doll & Pack', 'Ouvrir Paper Doll & Sac')}</span>
+                                  </button>
+                                ) : null}
+                                {!isEnded && onEquipItemToNpc && playerEquipable.length > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEquipPickerOpen((v) => !v)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                                  >
+                                    <Sword className="h-3 w-3" />
+                                    <span>{equipPickerOpen ? t('Fechar Mochila', 'Close Pack', 'Fermer le sac') : t('Equipar Rápido', 'Quick Equip', 'Équiper vite')}</span>
+                                  </button>
+                                ) : null}
+                              </div>
                             </div>
 
                             {npcGear.length > 0 ? (

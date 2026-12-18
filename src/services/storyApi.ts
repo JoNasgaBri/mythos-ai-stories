@@ -18,6 +18,12 @@ import {
   createStarterRecruitsForCampaign,
 } from '../engine/orgSystem';
 import { enrichItemDefaults } from '../engine/itemSystem';
+import {
+  findMatchingMacroLocation,
+  isSubLocationName,
+  mergeSubLocationIntoParent,
+  normalizeAtlasName,
+} from '../engine/atlasFilter';
 import { computeBondRank } from '../engine/bondSystem';
 import {
   DND_CLASSES,
@@ -2164,53 +2170,65 @@ export function applyCodexChanges(
     }
   }
 
-  const locName = changes?.discoverLocation?.name?.trim() || currentLocation.trim();
+  const explicitLoc = changes?.discoverLocation?.name?.trim() || '';
+  const locName = explicitLoc || currentLocation.trim();
   if (locName) {
-    const existingLoc = locations.find(
-      (l) => l.name.toLowerCase() === locName.toLowerCase(),
-    );
-    if (existingLoc) {
-      existingLoc.visitCount += 1;
-      if (changes?.discoverLocation?.description) {
-        existingLoc.description = changes.discoverLocation.description;
-      }
-      if (changes?.discoverLocation?.danger) {
-        existingLoc.danger = changes.discoverLocation.danger;
-      }
-      if (changes?.discoverLocation?.kind) {
-        existingLoc.kind = changes.discoverLocation.kind;
-      }
-      if (changes?.discoverLocation?.status) {
-        const prevStatus = existingLoc.status;
-        existingLoc.status = changes.discoverLocation.status;
-        if (prevStatus !== 'cleared' && existingLoc.status === 'cleared') {
-          deltas.push({
-            kind: 'location',
-            label: `${pickLang(lang, 'Local Limpo:', 'Cleared:', 'Zone Nettoyée :')} ${existingLoc.name}`,
-            positive: true,
-          });
+    const activeLocations = locations.filter((l) => !l.archived);
+    const parentLoc = findMatchingMacroLocation(locations, locName, currentLocation);
+
+    if (parentLoc) {
+      const parentIdx = locations.findIndex((l) => l.id === parentLoc.id);
+      const isExactParent =
+        normalizeAtlasName(parentLoc.name) === normalizeAtlasName(locName);
+
+      if (isExactParent) {
+        parentLoc.visitCount += 1;
+        if (changes?.discoverLocation?.description) {
+          parentLoc.description = changes.discoverLocation.description;
         }
+        if (changes?.discoverLocation?.danger) {
+          parentLoc.danger = changes.discoverLocation.danger;
+        }
+        if (changes?.discoverLocation?.kind) {
+          parentLoc.kind = changes.discoverLocation.kind;
+        }
+        if (changes?.discoverLocation?.status) {
+          const prevStatus = parentLoc.status;
+          parentLoc.status = changes.discoverLocation.status;
+          if (prevStatus !== 'cleared' && parentLoc.status === 'cleared') {
+            deltas.push({
+              kind: 'location',
+              label: `${pickLang(lang, 'Local Limpo:', 'Cleared:', 'Zone Nettoyée :')} ${parentLoc.name}`,
+              positive: true,
+            });
+          }
+        }
+        if (typeof changes?.discoverLocation?.recommendedLevel === 'number') {
+          parentLoc.recommendedLevel = changes.discoverLocation.recommendedLevel;
+        }
+        if (changes?.discoverLocation?.region?.trim()) {
+          parentLoc.region = changes.discoverLocation.region.trim();
+        }
+        if (
+          typeof changes?.discoverLocation?.lat === 'number' &&
+          Number.isFinite(changes.discoverLocation.lat) &&
+          changes.discoverLocation.lat >= -90 &&
+          changes.discoverLocation.lat <= 90 &&
+          typeof changes?.discoverLocation?.lng === 'number' &&
+          Number.isFinite(changes.discoverLocation.lng) &&
+          changes.discoverLocation.lng >= -180 &&
+          changes.discoverLocation.lng <= 180
+        ) {
+          parentLoc.lat = changes.discoverLocation.lat;
+          parentLoc.lng = changes.discoverLocation.lng;
+        }
+      } else if (parentIdx >= 0) {
+        locations[parentIdx] = mergeSubLocationIntoParent(parentLoc, locName, 1);
       }
-      if (typeof changes?.discoverLocation?.recommendedLevel === 'number') {
-        existingLoc.recommendedLevel = changes.discoverLocation.recommendedLevel;
-      }
-      if (changes?.discoverLocation?.region?.trim()) {
-        existingLoc.region = changes.discoverLocation.region.trim();
-      }
-      if (
-        typeof changes?.discoverLocation?.lat === 'number' &&
-        Number.isFinite(changes.discoverLocation.lat) &&
-        changes.discoverLocation.lat >= -90 &&
-        changes.discoverLocation.lat <= 90 &&
-        typeof changes?.discoverLocation?.lng === 'number' &&
-        Number.isFinite(changes.discoverLocation.lng) &&
-        changes.discoverLocation.lng >= -180 &&
-        changes.discoverLocation.lng <= 180
-      ) {
-        existingLoc.lat = changes.discoverLocation.lat;
-        existingLoc.lng = changes.discoverLocation.lng;
-      }
-    } else {
+    } else if (
+      (Boolean(explicitLoc) && !isSubLocationName(locName)) ||
+      activeLocations.length === 0
+    ) {
       const kind = changes?.discoverLocation?.kind || 'city';
       const hasValidCoords =
         typeof changes?.discoverLocation?.lat === 'number' &&
@@ -2245,6 +2263,15 @@ export function applyCodexChanges(
               : `${pickLang(lang, 'Local:', 'Location:', 'Lieu :')} ${locName}`,
         positive: true,
       });
+    } else if (isSubLocationName(locName) && activeLocations.length > 0) {
+      const fallbackIdx = locations.findIndex((l) => l.id === activeLocations[0].id);
+      if (fallbackIdx >= 0) {
+        locations[fallbackIdx] = mergeSubLocationIntoParent(
+          locations[fallbackIdx],
+          locName,
+          1,
+        );
+      }
     }
   }
 

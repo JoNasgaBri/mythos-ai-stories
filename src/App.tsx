@@ -24,6 +24,7 @@ import { DiceRollOverlay } from './components/DiceRollOverlay';
 import { DocsPortal } from './components/docs/DocsPortal';
 import { InteractiveTourOverlay } from './components/InteractiveTourOverlay';
 import { LevelUpModal, type LevelUpChoicePayload } from './components/LevelUpModal';
+import { MediaPackModal } from './components/MediaPackModal';
 import { NewsRumorsModal } from './components/NewsRumorsModal';
 import { OrganizationModal } from './components/OrganizationModal';
 import { ProtagonistEditModal } from './components/ProtagonistEditModal';
@@ -84,6 +85,14 @@ import {
   promoteOrgRank,
   resolveOperationDeterministically,
 } from './engine/orgSystem';
+import { matchSceneAsset, parseTagList } from './engine/mediaPackEngine';
+import { consolidateAtlasLocations } from './engine/atlasFilter';
+import {
+  getBaseStationMeta,
+  normalizeDefensePct,
+  processStrongholdDailyTick,
+  reinforceBasePerimeter,
+} from './engine/strongholdEngine';
 import {
   computeSellPrice,
   enrichItemDefaults,
@@ -119,6 +128,7 @@ import {
   buildDnd5eSheetFromConfig,
   computeClassResourcesForLevel,
   computeMaxHpForRuleset,
+  computeNpcCombatProfile,
   computeNpcArmorClass,
   computeNpcMaxHpForRuleset,
   ensureCompanionDndSheet,
@@ -203,6 +213,7 @@ import type {
   AppSettings,
   AppView,
   AttributeId,
+  BaseStationRole,
   Campaign,
   CampaignEpilogue,
   CampaignStatus,
@@ -223,6 +234,7 @@ import type {
   ItemStorageLocation,
   JournalEntry,
   LocationRecord,
+  MediaAsset,
   NpcRecord,
   OrganizationArchetype,
   OrganizationState,
@@ -382,6 +394,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savesOpen, setSavesOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const [mediaPackOpen, setMediaPackOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [iosInstallGuideOpen, setIosInstallGuideOpen] = useState(false);
   const pwa = usePwaInstall();
@@ -404,6 +417,7 @@ export function App() {
     settings.livingWorldSeconds,
   );
 
+  const [awaitingInspirationDecision, setAwaitingInspirationDecision] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [restoredDraft, setRestoredDraft] = useState<{
     id: number;
@@ -414,6 +428,7 @@ export function App() {
   activeCampaignRef.current = activeCampaign;
   const bannerTimerRef = useRef<number | null>(null);
   const speechAudioRef = useRef<HTMLAudioElement | null>(null);
+  const diceDecisionRef = useRef<((decision: 'continue' | 'reroll') => void) | null>(null);
   const turnSeqRef = useRef(0);
   const isTurnInFlightRef = useRef(false);
   const turnAbortRef = useRef<AbortController | null>(null);
@@ -427,6 +442,11 @@ export function App() {
 
   const cancelActiveTurnRequest = useCallback(() => {
     turnSeqRef.current += 1;
+    if (diceDecisionRef.current) {
+      diceDecisionRef.current('continue');
+      diceDecisionRef.current = null;
+      setAwaitingInspirationDecision(false);
+    }
     if (turnAbortRef.current) {
       turnAbortRef.current.abort();
       turnAbortRef.current = null;
@@ -820,9 +840,36 @@ export function App() {
             : e,
         );
 
+        let nextMediaAssets = base.mediaAssets;
+        if (
+          base.mediaPackAutoCacheAi !== false &&
+          res.engineUsed === 'gemini' &&
+          res.dataUrl &&
+          !(base.mediaAssets ?? []).some((a) => a.url === res.dataUrl)
+        ) {
+          const subject = targetEntry.location || base.currentLocation;
+          const tags = parseTagList([
+            subject,
+            targetEntry.mood || base.currentMood || '',
+            targetEntry.sceneTitle || '',
+          ]);
+          const cachedAsset: MediaAsset = {
+            id: `media_ai_${Date.now().toString(36)}`,
+            role: 'situation',
+            subject,
+            tags: tags.length > 0 ? tags : ['cena'],
+            caption: res.caption,
+            url: res.dataUrl,
+            source: 'ai_cached',
+            createdAt: Date.now(),
+          };
+          nextMediaAssets = [cachedAsset, ...(base.mediaAssets ?? [])].slice(0, 120);
+        }
+
         persistActiveCampaign({
           ...base,
           coverImageUrl: res.dataUrl,
+          mediaAssets: nextMediaAssets,
           entries: updatedEntries,
         });
         pushToast('info', `${tr('Ilustração gerada:', 'Illustration generated:', 'Illustration générée :')} ${res.caption}`);
@@ -1534,6 +1581,21 @@ export function App() {
     }
   };
 
+  const buildCompanionRollPlayer = (camp: Campaign, npc: NpcRecord): PlayerState => {
+    const prof = computeNpcCombatProfile(npc, camp.ruleset, camp.difficulty);
+    const dndSheet = ensureCompanionDndSheet(npc);
+    return {
+      ...camp.player,
+      name: npc.name,
+      level: prof.level,
+      attributes: prof.effectiveAttrs,
+      skills: npc.skills ?? [],
+      skillLevels: [],
+      inventory: npc.equippedItems ?? [],
+      dnd: dndSheet,
+    };
+  };
+
   const executeStoryTurn = async (
     baseCamp: Campaign,
     actionText: string,
@@ -1550,6 +1612,7 @@ export function App() {
       forceReplace?: boolean;
       clashAction?: ClashActionPayload;
       precomputedClashResolution?: ClashRoundResolution;
+      actorNpcId?: string;
     },
   ) => {
     // Synchronous mutex prevents double-fire / duplicate AI responses overwriting each other
@@ -1565,12 +1628,13 @@ export function App() {
     turnAbortRef.current = abortController;
     isTurnInFlightRef.current = true;
 
-    const activeClashBefore = baseCamp.activeClash;
+    let workingCamp = baseCamp;
+    const activeClashBefore = workingCamp.activeClash;
     const isRoundClash =
       activeClashBefore?.status === 'active' && !isDirection;
 
     const crisisMode =
-      !isRoundClash && baseCamp.status === 'crisis_tension'
+      !isRoundClash && workingCamp.status === 'crisis_tension'
         ? 'breaking_point'
         : undefined;
 
@@ -1578,8 +1642,14 @@ export function App() {
       .replace(/^\[DIREÇÃO DO AUTOR\]:\s*/i, '')
       .trim();
 
-    let diceRoll = options?.precomputedDiceRoll;
-    if (!diceRoll && !isDirection) {
+    const actorNpc =
+      options?.actorNpcId && !isDirection
+        ? workingCamp.codex.npcs.find(
+            (n) => n.id === options.actorNpcId && n.inParty && n.status === 'alive',
+          )
+        : undefined;
+
+    const runTurnDiceCheck = (campForRoll: Campaign, isInspReroll: boolean): DiceRollResult | undefined => {
       const baseAttr =
         forcedAttribute ??
         options?.clashAction?.attribute ??
@@ -1587,7 +1657,7 @@ export function App() {
 
       if (isRoundClash && activeClashBefore) {
         const clashHints = buildClashRollModifiers(
-          baseCamp,
+          campForRoll,
           activeClashBefore,
           options?.clashAction,
           baseAttr,
@@ -1595,9 +1665,9 @@ export function App() {
         );
         const partyHelper = findPartyAdvantage(
           clashHints.attribute,
-          baseCamp.codex.npcs,
+          campForRoll.codex.npcs,
         );
-        const effectiveAttrs = getEffectiveAttributes(baseCamp.player);
+        const effectiveAttrs = getEffectiveAttributes(campForRoll.player);
         const resolvedRollMode =
           clashHints.grantAdvantage || partyHelper ? 'advantage' : 'normal';
         const resolvedSource =
@@ -1607,86 +1677,159 @@ export function App() {
           options?.clashAction?.kind !== 'reposition' &&
           options?.clashAction?.kind !== 'guild_support';
 
-        diceRoll = resolveFateCheck(
+        return resolveFateCheck(
           actionText,
           intent,
           risk === 'safe' ? 'medium' : risk,
-          baseCamp.difficulty,
-          baseCamp.player.skills,
+          campForRoll.difficulty,
+          campForRoll.player.skills,
           forceClashRoll ? true : requiresRoll,
-          baseCamp.player.tension,
+          campForRoll.player.tension,
           {
             attributes: effectiveAttrs,
-            skillLevels: baseCamp.player.skillLevels,
+            skillLevels: campForRoll.player.skillLevels,
             forcedAttribute: clashHints.attribute,
             rollMode: resolvedRollMode,
             advantageSource: resolvedSource,
             opposedLabel: clashHints.opposedLabel,
             dcOverride: clashHints.dcOverride,
-            weatherType: baseCamp.worldClock?.weatherType,
-            lang: settings.language,
-          },
-        );
-      } else {
-        const opposedNpc = detectOpposedNpc(actionText, baseCamp.codex.npcs);
-        const opposed = opposedNpc
-          ? evaluateOpposedContest(baseCamp.player, opposedNpc, baseAttr, actionText, settings.language)
-          : undefined;
-        const partyHelper = findPartyAdvantage(
-          baseAttr,
-          baseCamp.codex.npcs,
-          opposedNpc?.id,
-        );
-        const effectiveAttrs = isUnarmedContest(actionText)
-          ? baseCamp.player.attributes
-          : getEffectiveAttributes(baseCamp.player);
-
-        // BG3 rule: Advantage and Disadvantage cancel each other to Normal
-        const resolvedRollMode =
-          opposed?.disadvantage && partyHelper
-            ? 'normal'
-            : opposed?.disadvantage
-              ? 'disadvantage'
-              : partyHelper
-                ? 'advantage'
-                : 'normal';
-        const resolvedSource =
-          resolvedRollMode === 'disadvantage'
-            ? opposed?.disadvantageSource
-            : resolvedRollMode === 'advantage'
-              ? partyHelper?.name
-              : undefined;
-
-        diceRoll = resolveFateCheck(
-          actionText,
-          intent,
-          risk,
-          baseCamp.difficulty,
-          baseCamp.player.skills,
-          requiresRoll,
-          baseCamp.player.tension,
-          {
-            ruleset: baseCamp.ruleset,
-            player: baseCamp.player,
-            attributes: effectiveAttrs,
-            skillLevels: baseCamp.player.skillLevels,
-            forcedAttribute: baseAttr,
-            rollMode: resolvedRollMode,
-            advantageSource: resolvedSource,
-            opposedLabel: opposed?.opposedLabel,
-            dcOverride: opposed?.opposedDc,
-            weatherType: baseCamp.worldClock?.weatherType,
+            rerolledWithInspiration: isInspReroll,
+            weatherType: campForRoll.worldClock?.weatherType,
             lang: settings.language,
           },
         );
       }
+
+      const rollPlayer = actorNpc
+        ? buildCompanionRollPlayer(campForRoll, actorNpc)
+        : campForRoll.player;
+      const opposedNpc = detectOpposedNpc(actionText, campForRoll.codex.npcs);
+      const opposed = opposedNpc
+        ? evaluateOpposedContest(rollPlayer, opposedNpc, baseAttr, actionText, settings.language)
+        : undefined;
+      const partyHelper = findPartyAdvantage(
+        baseAttr,
+        campForRoll.codex.npcs,
+        actorNpc?.id ?? opposedNpc?.id,
+      );
+      const heroCanHelp = Boolean(
+        actorNpc && getEffectiveAttributes(campForRoll.player)[baseAttr] >= 14,
+      );
+      const helperName =
+        partyHelper?.name ?? (heroCanHelp ? campForRoll.player.name : undefined);
+      const effectiveAttrs = actorNpc
+        ? rollPlayer.attributes
+        : isUnarmedContest(actionText)
+          ? rollPlayer.attributes
+          : getEffectiveAttributes(rollPlayer);
+
+      // BG3 rule: Advantage and Disadvantage cancel each other to Normal
+      const resolvedRollMode =
+        opposed?.disadvantage && helperName
+          ? 'normal'
+          : opposed?.disadvantage
+            ? 'disadvantage'
+            : helperName
+              ? 'advantage'
+              : 'normal';
+      const resolvedSource =
+        resolvedRollMode === 'disadvantage'
+          ? opposed?.disadvantageSource
+          : resolvedRollMode === 'advantage'
+            ? helperName
+            : undefined;
+
+      const rolled = resolveFateCheck(
+        actionText,
+        intent,
+        risk,
+        campForRoll.difficulty,
+        rollPlayer.skills,
+        requiresRoll,
+        campForRoll.player.tension,
+        {
+          ruleset: campForRoll.ruleset,
+          player: rollPlayer,
+          attributes: effectiveAttrs,
+          skillLevels: rollPlayer.skillLevels,
+          forcedAttribute: baseAttr,
+          rollMode: resolvedRollMode,
+          advantageSource: resolvedSource,
+          opposedLabel: opposed?.opposedLabel,
+          dcOverride: opposed?.opposedDc,
+          rerolledWithInspiration: isInspReroll,
+          weatherType: campForRoll.worldClock?.weatherType,
+          lang: settings.language,
+        },
+      );
+      if (rolled && actorNpc) {
+        return {
+          ...rolled,
+          actorId: actorNpc.id,
+          actorName: actorNpc.name,
+        };
+      }
+      return rolled;
+    };
+
+    let diceRoll = options?.precomputedDiceRoll;
+    if (!diceRoll && !isDirection) {
+      diceRoll = runTurnDiceCheck(workingCamp, false);
     }
 
-    if (settings.diceAnimations && diceRoll) {
+    const canOfferPause = Boolean(
+      diceRoll &&
+        !diceRoll.rerolledWithInspiration &&
+        (workingCamp.player.inspiration ?? 0) > 0 &&
+        (diceRoll.outcome === 'failure' ||
+          diceRoll.outcome === 'critical_failure' ||
+          diceRoll.outcome === 'partial'),
+    );
+
+    if (diceRoll && (settings.diceAnimations || canOfferPause)) {
       setActiveDiceRoll(diceRoll);
     }
 
-    const preTurnSnapshot = structuredClone(baseCamp);
+    // Wait for player's explicit decision before proceeding if Heroic Inspiration is available on a miss/partial
+    if (!options?.precomputedDiceRoll && canOfferPause) {
+      setAwaitingInspirationDecision(true);
+      const decision = await new Promise<'continue' | 'reroll'>((resolve) => {
+        diceDecisionRef.current = resolve;
+      });
+      diceDecisionRef.current = null;
+      setAwaitingInspirationDecision(false);
+
+      if (mySeq !== turnSeqRef.current) {
+        isTurnInFlightRef.current = false;
+        return;
+      }
+
+      if (decision === 'reroll') {
+        const spentInsp = Math.max(0, (workingCamp.player.inspiration ?? 1) - 1);
+        workingCamp = {
+          ...workingCamp,
+          player: {
+            ...workingCamp.player,
+            inspiration: spentInsp,
+          },
+        };
+        persistActiveCampaign(workingCamp);
+        pushToast(
+          'inspiration',
+          tr(
+            '1 Inspiração gasta · Rerrolando d20!',
+            '1 Inspiration spent · Rerolling d20!',
+            '1 Inspiration dépensée · Relance du d20 !',
+          ),
+        );
+        diceRoll = runTurnDiceCheck(workingCamp, true);
+        if (diceRoll) {
+          setActiveDiceRoll(diceRoll);
+        }
+      }
+    }
+
+    const preTurnSnapshot = structuredClone(workingCamp);
     if (options?.pushToUndoStack !== false) {
       setUndoStack((prev) => [...prev.slice(-4), preTurnSnapshot]);
     }
@@ -1696,7 +1839,7 @@ export function App() {
       isRoundClash && activeClashBefore
         ? options?.precomputedClashResolution ??
           resolveClashRound({
-            campaign: baseCamp,
+            campaign: workingCamp,
             clash: activeClashBefore,
             actionText: cleanVisibleText || actionText,
             clashAction: options?.clashAction,
@@ -1718,22 +1861,25 @@ export function App() {
       clashResolution,
     });
 
-    const nextTurn = baseCamp.turnCount + 1;
+    const nextTurn = workingCamp.turnCount + 1;
 
     const playerEntry: StoryEntry = {
       id: `entry_p_${Date.now()}`,
       role: 'player',
       turn: nextTurn,
-      text: cleanVisibleText || actionText,
+      day: workingCamp.worldClock?.day ?? 1,
+      text: actorNpc
+        ? `[${actorNpc.name}] ${cleanVisibleText || actionText}`
+        : cleanVisibleText || actionText,
       diceRoll,
       isDirection,
       timestamp: Date.now(),
     };
 
     const optimisticCampaign: Campaign = {
-      ...baseCamp,
+      ...workingCamp,
       turnCount: nextTurn,
-      entries: [...baseCamp.entries, playerEntry],
+      entries: [...workingCamp.entries, playerEntry],
     };
 
     activeCampaignRef.current = optimisticCampaign;
@@ -1745,8 +1891,14 @@ export function App() {
     }
 
     try {
-      const aiActionInput = options?.extraPromptNote
-        ? `${actionText}\n\n${options.extraPromptNote}`
+      const actorPromptNote = actorNpc
+        ? `[ATOR DO TESTE BG3: O companheiro ${actorNpc.name} assumiu a frente e executou esta ação/teste no lugar de ${workingCamp.player.name}. Narre ${actorNpc.name} executando a ação conforme o resultado do dado.]`
+        : '';
+      const combinedNote = [options?.extraPromptNote, actorPromptNote]
+        .filter(Boolean)
+        .join('\n');
+      const aiActionInput = combinedNote
+        ? `${actionText}\n\n${combinedNote}`
         : actionText;
 
       const response = await requestStoryTurn(
@@ -1866,6 +2018,7 @@ export function App() {
           optimisticCampaign.world.primaryTheme,
           optimisticCampaign.language,
         );
+      const prevClockDay = nextClock.day;
       const advanceMode = nextClock.advanceMode ?? 'ai_auto';
       const at = response.stateChanges?.advanceTime;
       const prevWeather = nextClock.weatherType;
@@ -1915,6 +2068,51 @@ export function App() {
         }
       }
 
+      // Automatic Long/Short Rest detection from chat sleep/rest narration or AI flag
+      const aiRestSignal = response.stateChanges?.restCompleted;
+      const sleepIntentNegative =
+        /\b(n[aã]o|sem|evitar|recusar|impedir|don't|won't|never|sans|ne pas)\b[^.!?\n]{0,20}\b(dormir|sleep)\b/i.test(
+          cleanVisibleText,
+        );
+      const sleepIntentPositive =
+        !sleepIntentNegative &&
+        /\b(vou dormir|dormir agora|ir dormir|deitar para dormir|passar a noite|dormir com|descansar at[eé] amanh[aã]|dormir at[eé] amanh[aã]|sleep now|go to sleep|sleep with|rest until morning|pass the night|aller dormir|dormir maintenant|passer la nuit)\b/i.test(
+          cleanVisibleText,
+        );
+      const autoLongRest =
+        !clashResolution &&
+        !isDirection &&
+        (aiRestSignal === 'long' ||
+          sleepIntentPositive ||
+          (minutesElapsed >= 360 && nextClock.day > prevClockDay));
+      const autoShortRest =
+        !clashResolution &&
+        !isDirection &&
+        !autoLongRest &&
+        aiRestSignal === 'short';
+
+      if (autoLongRest) {
+        if (nextClock.day <= prevClockDay) {
+          nextClock = advanceClockToNextMorning(nextClock);
+        } else {
+          nextClock = { ...nextClock, shortRestsUsedToday: 0 };
+        }
+      }
+
+      if (nextClock.day > prevClockDay && Array.isArray(nextClock.reminders)) {
+        for (const rem of nextClock.reminders) {
+          if (rem.day === nextClock.day && !rem.completed) {
+            const remMsg = `📅 ${tr('Lembrete', 'Reminder', 'Rappel')} (${tr('Dia', 'Day', 'Jour')} ${nextClock.day}): ${rem.label}`;
+            extraDeltas.push({
+              kind: 'time',
+              label: remMsg,
+              positive: true,
+            });
+            pushToast('time', remMsg);
+          }
+        }
+      }
+
       // Stronghold narrative upgrade
       let nextStronghold =
         optimisticCampaign.stronghold ??
@@ -1931,14 +2129,14 @@ export function App() {
         if (!alreadyExists) {
           nextStronghold = {
             ...nextStronghold,
-            defense: nextStronghold.defense + 10,
+            defense: Math.min(100, normalizeDefensePct(nextStronghold) + 10),
             upgrades: [
               ...nextStronghold.upgrades,
               {
                 id: `up_ai_${Date.now()}`,
                 name: up.name.trim(),
                 description: up.description?.trim() || '',
-                bonus: up.bonus?.trim() || tr('+10 Defesa', '+10 Defense', '+10 Défense'),
+                bonus: up.bonus?.trim() || tr('+10% Defesa', '+10% Defense', '+10 % Défense'),
                 builtTurn: nextTurn,
               },
             ],
@@ -1949,6 +2147,13 @@ export function App() {
             positive: true,
           });
         }
+      }
+      if (!isDirection && (risk === 'high' || clashResolution)) {
+        nextStronghold = {
+          ...nextStronghold,
+          defense: normalizeDefensePct(nextStronghold),
+          threat: Math.min(100, Math.round(nextStronghold.threat ?? 15) + 3),
+        };
       }
 
       // Base Strategic Supplies delta
@@ -2031,6 +2236,132 @@ export function App() {
       let finalPlayer = nextPlayer;
       let finalCodex = nextCodex;
       const readyOrgOpTitles: string[] = [];
+      let siegeSuggestedCue: { archetype: 'siege'; title: string; reason: string } | null = null;
+
+      // Apply automatic Long / Short Rest recovery triggered via chat sleep or rest action
+      if (autoLongRest) {
+        const dndMode = isDndRuleset(optimisticCampaign);
+        const hasMedbay = Boolean(
+          nextStronghold.upgrades.some((u) => u.id === 'medbay'),
+        );
+        if (dndMode && finalPlayer.dnd) {
+          const lr = applyDnd2024LongRest(
+            finalPlayer,
+            hasMedbay,
+            optimisticCampaign.difficulty,
+            finalCodex.npcs,
+            settings.language,
+          );
+          finalPlayer = {
+            ...lr.nextPlayer,
+            tension: Math.max(0, finalPlayer.tension - 20),
+          };
+        } else {
+          finalPlayer = {
+            ...finalPlayer,
+            vigor: finalPlayer.maxVigor,
+            tension: Math.max(0, finalPlayer.tension - 20),
+          };
+        }
+
+        finalCodex = {
+          ...finalCodex,
+          npcs: finalCodex.npcs.map((n) => ({
+            ...n,
+            sacrificeShieldUsed: false,
+            ...(n.inParty && n.status === 'alive'
+              ? { vigor: n.maxVigor ?? n.vigor, injuryNote: undefined }
+              : {}),
+          })),
+        };
+
+        if ((nextStronghold.lastDailyTickDay ?? 1) < nextClock.day) {
+          const baseTick = processStrongholdDailyTick(
+            nextStronghold,
+            finalCodex.npcs,
+            nextOrganization?.heat ?? 0,
+            nextClock.day,
+            optimisticCampaign.world.primaryTheme,
+            settings.language,
+          );
+          nextStronghold = baseTick.nextStronghold;
+          finalCodex = { ...finalCodex, npcs: baseTick.nextNpcs };
+          if (baseTick.summary) {
+            extraDeltas.push({
+              kind: 'base',
+              label: `${nextStronghold.name}: ${baseTick.summary}`,
+              positive: !baseTick.triggerSiegeAlert,
+            });
+            pushToast('base', `${nextStronghold.name}: ${baseTick.summary}`);
+          }
+          if (baseTick.triggerSiegeAlert) {
+            siegeSuggestedCue = {
+              archetype: 'siege',
+              title: tr(
+                `Cerco a ${nextStronghold.name}`,
+                `Siege of ${nextStronghold.name}`,
+                `Siège de ${nextStronghold.name}`,
+              ),
+              reason: tr(
+                `Ameaça em ${nextStronghold.threat ?? 80}% ultrapassou a Defesa (${nextStronghold.defense}%) do refúgio!`,
+                `Threat at ${nextStronghold.threat ?? 80}% exceeded Base Defense (${nextStronghold.defense}%)!`,
+                `La menace (${nextStronghold.threat ?? 80} %) a dépassé la Défense (${nextStronghold.defense} %) du refuge !`,
+              ),
+            };
+            extraDeltas.push({
+              kind: 'crisis',
+              label: tr(
+                `⚠ Cerco iminente em ${nextStronghold.name}!`,
+                `⚠ Siege alert at ${nextStronghold.name}!`,
+                `⚠ Alerte siège à ${nextStronghold.name} !`,
+              ),
+              positive: false,
+            });
+          }
+        }
+
+        const lrMsg = `🌙 ${tr('Descanso Longo automático', 'Automatic Long Rest', 'Repos Long automatique')} (${tr('Dia', 'Day', 'Jour')} ${nextClock.day} · ${formatClockTime(nextClock.hour, nextClock.minute)})`;
+        extraDeltas.push({
+          kind: 'time',
+          label: lrMsg,
+          positive: true,
+        });
+        pushToast('time', lrMsg);
+      } else if (autoShortRest) {
+        const dndMode = isDndRuleset(optimisticCampaign);
+        if (dndMode && finalPlayer.dnd) {
+          const hitDiceAvail = finalPlayer.dnd.hitDiceRemaining ?? 1;
+          const spendDie =
+            finalPlayer.vigor < finalPlayer.maxVigor && hitDiceAvail > 0 ? 1 : 0;
+          const sr = applyDnd2024ShortRest(
+            finalPlayer,
+            spendDie,
+            optimisticCampaign.difficulty,
+            finalCodex.npcs,
+            settings.language,
+          );
+          finalPlayer = {
+            ...sr.nextPlayer,
+            tension: Math.max(0, finalPlayer.tension - 8),
+          };
+        } else {
+          finalPlayer = {
+            ...finalPlayer,
+            vigor: Math.min(
+              finalPlayer.maxVigor,
+              finalPlayer.vigor + Math.max(15, Math.round(finalPlayer.maxVigor * 0.3)),
+            ),
+            tension: Math.max(0, finalPlayer.tension - 8),
+          };
+        }
+        nextClock = {
+          ...nextClock,
+          shortRestsUsedToday: (nextClock.shortRestsUsedToday ?? 0) + 1,
+        };
+        const srMsg = `☕ ${tr('Descanso Curto automático', 'Automatic Short Rest', 'Repos Court automatique')}`;
+        extraDeltas.push({ kind: 'time', label: srMsg, positive: true });
+        pushToast('time', srMsg);
+      }
 
       if (nextOrganization) {
         const adv = advanceOrgOperations(
@@ -2235,10 +2566,27 @@ export function App() {
         });
       }
 
+      const activeSpeakers = (response.beats ?? [])
+        .map((b) => b.speaker)
+        .filter((s): s is string => Boolean(s?.trim()));
+      const recentAssetIds = optimisticCampaign.entries
+        .slice(-3)
+        .map((e) => e.matchedAssetId)
+        .filter((id): id is string => Boolean(id));
+      const matchedScene = matchSceneAsset(optimisticCampaign.mediaAssets, {
+        imageCue: response.imageCue,
+        location: resolvedLocation,
+        mood: response.mood,
+        sceneTitle: response.sceneTitle,
+        activeSpeakers,
+        recentAssetIds,
+      });
+
       const narratorEntry: StoryEntry = {
         id: `entry_n_${Date.now()}`,
         role: 'narrator',
         turn: nextTurn,
+        day: nextClock.day,
         chapter: optimisticCampaign.currentChapter,
         sceneTitle: response.sceneTitle,
         location: resolvedLocation,
@@ -2246,6 +2594,15 @@ export function App() {
         text: response.narration,
         beats: response.beats,
         deltas: allDeltas,
+        ...(matchedScene
+          ? {
+              imageUrl: matchedScene.asset.url,
+              imageCaption: matchedScene.asset.caption || response.sceneTitle || matchedScene.asset.subject,
+              imageEngine: 'media_pack' as const,
+              matchedAssetId: matchedScene.asset.id,
+            }
+          : {}),
+        ...(response.imageCue ? { imageCue: response.imageCue } : {}),
         timestamp: Date.now(),
       };
 
@@ -2306,6 +2663,8 @@ export function App() {
             ? `+${clashResolution.xpBonus} XP ${tr('conquistado', 'earned', 'gagné')}`
             : clashResolution.nextClash.stakes,
         );
+      } else if (siegeSuggestedCue && !clashResolution) {
+        setSuggestedClash(siegeSuggestedCue);
       } else if (
         !clashResolution &&
         completedCampaign.activeClash?.status !== 'active' &&
@@ -2325,7 +2684,7 @@ export function App() {
           resolvedLocation,
           response.sceneTitle,
         );
-        if (settings.autoIllustrateScenes) {
+        if (settings.autoIllustrateScenes && !narratorEntry.imageUrl) {
           void handleIllustrateEntry(narratorEntry.id, completedCampaign);
         }
       }
@@ -2407,6 +2766,7 @@ export function App() {
     requiresRoll?: boolean,
     isDirection = false,
     forcedAttribute?: AttributeId,
+    actorNpcId?: string,
   ) => {
     const camp = activeCampaignRef.current;
     if (
@@ -2430,6 +2790,7 @@ export function App() {
       requiresRoll,
       isDirection,
       forcedAttribute,
+      actorNpcId ? { actorNpcId } : undefined,
     );
   };
 
@@ -2458,6 +2819,7 @@ export function App() {
       requiresRoll: boolean;
       attribute?: AttributeId;
       choice?: WorldEventChoice;
+      actorNpcId?: string;
     },
   ) => {
     const camp = activeCampaignRef.current;
@@ -2487,7 +2849,7 @@ export function App() {
 
     const nextDefense = Math.max(
       0,
-      stronghold.defense + (choice?.defenseDelta ?? 0),
+      Math.min(100, normalizeDefensePct(stronghold) + (choice?.defenseDelta ?? 0)),
     );
     const nextCurrencyAmount = Math.max(
       0,
@@ -2552,6 +2914,7 @@ export function App() {
           id: event.id,
           title: event.title,
           turn: camp.turnCount,
+          day: camp.worldClock?.day ?? 1,
           chosenSummary: summaryLabel,
         },
       ].slice(-12),
@@ -2595,11 +2958,11 @@ export function App() {
       meta.requiresRoll,
       false,
       meta.attribute,
-      { skipStoryteller: true },
+      { skipStoryteller: true, actorNpcId: meta.actorNpcId },
     );
   };
 
-  const handleResolveWorldEventChoice = (choice: WorldEventChoice) => {
+  const handleResolveWorldEventChoice = (choice: WorldEventChoice, actorNpcId?: string) => {
     const event = activeCampaignRef.current?.activeWorldEvent;
     if (!event) return;
     applyWorldEventResolution(event, choice.label, choice.narrativeHook, {
@@ -2608,6 +2971,7 @@ export function App() {
       requiresRoll: choice.requiresRoll,
       attribute: choice.attribute,
       choice,
+      actorNpcId,
     });
   };
 
@@ -4974,7 +5338,7 @@ export function App() {
 
     const nextStronghold = {
       ...stronghold,
-      defense: stronghold.defense + bp.defenseGain,
+      defense: Math.min(100, normalizeDefensePct(stronghold) + bp.defenseGain),
       upgrades: [...stronghold.upgrades, builtUpgrade],
     };
 
@@ -5003,6 +5367,72 @@ export function App() {
       entries: [...camp.entries, systemEntry],
     });
     pushToast('base', `${tr('Construído no Refúgio:', 'Built at Base:', 'Construit au Refuge :')} ${builtUpgrade.name}`);
+  };
+
+  const handleAssignBaseStation = (role: BaseStationRole, npcId: string | null) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const stronghold =
+      camp.stronghold ??
+      defaultStrongholdForTheme(
+        camp.world.primaryTheme,
+        camp.currentLocation,
+        camp.language,
+      );
+    const nextAssignments: Partial<Record<BaseStationRole, string>> = {
+      ...(stronghold.stationAssignments ?? {}),
+    };
+    if (npcId) {
+      for (const k of Object.keys(nextAssignments) as BaseStationRole[]) {
+        if (nextAssignments[k] === npcId) delete nextAssignments[k];
+      }
+      nextAssignments[role] = npcId;
+    } else {
+      delete nextAssignments[role];
+    }
+
+    persistActiveCampaign({
+      ...camp,
+      stronghold: {
+        ...stronghold,
+        defense: normalizeDefensePct(stronghold),
+        stationAssignments: nextAssignments,
+      },
+    });
+    const npc = npcId ? camp.codex.npcs.find((n) => n.id === npcId) : null;
+    const stMeta = getBaseStationMeta(role, settings.language);
+    pushToast(
+      'base',
+      npc
+        ? `${npc.name} → ${stMeta.label}`
+        : `${stMeta.label}: ${tr('Posto liberado', 'Station cleared', 'Poste libéré')}`,
+    );
+  };
+
+  const handleReinforceBase = () => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const stronghold =
+      camp.stronghold ??
+      defaultStrongholdForTheme(
+        camp.world.primaryTheme,
+        camp.currentLocation,
+        camp.language,
+      );
+    const res = reinforceBasePerimeter(
+      stronghold,
+      camp.world.primaryTheme,
+      settings.language,
+    );
+    if (!res.ok) {
+      pushToast('error', res.message);
+      return;
+    }
+    persistActiveCampaign({
+      ...camp,
+      stronghold: res.nextStronghold,
+    });
+    pushToast('base', res.message);
   };
 
   /* ============================================================================
@@ -6135,6 +6565,59 @@ export function App() {
       },
     });
     pushToast('info', `${tr('Marcador', 'Pin', 'Marqueur')} "${target.name}" ${tr('removido do Atlas.', 'removed from Atlas.', 'supprimé de l’Atlas.')}`);
+  };
+
+  const handleConsolidateAtlas = () => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const { nextLocations, mergedCount, archivedCount } =
+      consolidateAtlasLocations(camp.codex.locations, camp.stronghold?.name);
+    if (mergedCount === 0 && archivedCount === 0) {
+      pushToast(
+        'info',
+        tr(
+          'Atlas já está organizado: nenhum cômodo solto encontrado.',
+          'Atlas is already organized: no loose sub-rooms found.',
+          'L’Atlas est déjà organisé : aucune sous-pièce isolée trouvée.',
+        ),
+      );
+      return;
+    }
+    persistActiveCampaign({
+      ...camp,
+      codex: {
+        ...camp.codex,
+        locations: nextLocations,
+      },
+    });
+    pushToast(
+      'info',
+      tr(
+        `Atlas organizado: ${mergedCount} sub-área(s) agrupada(s) em macro-locais (${archivedCount} marcador(es) arquivado(s)).`,
+        `Atlas organized: ${mergedCount} sub-area(s) grouped into macro-locations (${archivedCount} pin(s) archived).`,
+        `Atlas organisé : ${mergedCount} sous-zone(s) regroupée(s) dans leurs lieux principaux (${archivedCount} marqueur(s) archivé(s)).`,
+      ),
+    );
+  };
+
+  const handleRestoreArchivedLocation = (locId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const target = camp.codex.locations.find((l) => l.id === locId);
+    if (!target) return;
+    persistActiveCampaign({
+      ...camp,
+      codex: {
+        ...camp.codex,
+        locations: camp.codex.locations.map((l) =>
+          l.id === locId ? { ...l, archived: false } : l,
+        ),
+      },
+    });
+    pushToast(
+      'info',
+      `${tr('Local restaurado no Atlas:', 'Location restored to Atlas:', 'Lieu restauré dans l’Atlas :')} "${target.name}".`,
+    );
   };
 
   const handleConsumeItemNow = (itemId: string) => {
@@ -7414,6 +7897,53 @@ export function App() {
           },
         };
       }
+
+      const activeBase =
+        nextStronghold ??
+        defaultStrongholdForTheme(
+          camp.world.primaryTheme,
+          camp.currentLocation,
+          camp.language,
+        );
+      const baseTick = processStrongholdDailyTick(
+        activeBase,
+        nextCodex.npcs,
+        nextOrg?.heat ?? 0,
+        nextClock.day,
+        camp.world.primaryTheme,
+        settings.language,
+      );
+      nextStronghold = baseTick.nextStronghold;
+      nextCodex = { ...nextCodex, npcs: baseTick.nextNpcs };
+      if (baseTick.summary) {
+        pushToast(
+          'base',
+          `${activeBase.name}: ${baseTick.summary}`,
+        );
+      }
+      if (baseTick.triggerSiegeAlert) {
+        setSuggestedClash({
+          archetype: 'siege',
+          title: tr(
+            `Cerco a ${activeBase.name}`,
+            `Siege of ${activeBase.name}`,
+            `Siège de ${activeBase.name}`,
+          ),
+          reason: tr(
+            `A Ameaça Externa (${baseTick.nextStronghold.threat ?? 60}%) superou a Defesa (${baseTick.nextStronghold.defense}%)!`,
+            `External Threat (${baseTick.nextStronghold.threat ?? 60}%) exceeded Defense (${baseTick.nextStronghold.defense}%)!`,
+            `La Menace (${baseTick.nextStronghold.threat ?? 60} %) a dépassé la Défense (${baseTick.nextStronghold.defense} %) !`,
+          ),
+        });
+        pushToast(
+          'crisis',
+          tr(
+            `⚠️ Alerta de Cerco em ${activeBase.name}! A Ameaça superou a Defesa da Base.`,
+            `⚠️ Siege Alert at ${activeBase.name}! Threat exceeded Base Defense.`,
+            `⚠️ Alerte de Siège à ${activeBase.name} ! La Menace dépasse la Défense.`,
+          ),
+        );
+      }
     }
 
     // Companion Bond activity in Camp / Rest
@@ -7686,6 +8216,52 @@ export function App() {
     } finally {
       setLoadingSpeechEntryId(null);
     }
+  };
+
+  const handleAddMediaAsset = (asset: MediaAsset) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    persistActiveCampaign({
+      ...camp,
+      mediaAssets: [asset, ...(camp.mediaAssets ?? [])],
+    });
+    pushToast(
+      'info',
+      `${tr('Imagem salva na Galeria:', 'Saved to Media Pack:', 'Ajouté à la Galerie :')} ${asset.subject}`,
+    );
+  };
+
+  const handleDeleteMediaAsset = (assetId: string) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    persistActiveCampaign({
+      ...camp,
+      mediaAssets: (camp.mediaAssets ?? []).filter((a) => a.id !== assetId),
+    });
+  };
+
+  const handleToggleMediaAutoCache = (enabled: boolean) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    persistActiveCampaign({
+      ...camp,
+      mediaPackAutoCacheAi: enabled,
+    });
+  };
+
+  const handleImportMediaPack = (imported: MediaAsset[]) => {
+    const camp = activeCampaignRef.current;
+    if (!camp) return;
+    const existingUrls = new Set((camp.mediaAssets ?? []).map((a) => a.url));
+    const uniqueNew = imported.filter((a) => !existingUrls.has(a.url));
+    persistActiveCampaign({
+      ...camp,
+      mediaAssets: [...uniqueNew, ...(camp.mediaAssets ?? [])],
+    });
+    pushToast(
+      'save',
+      `${uniqueNew.length} ${tr('imagens importadas para a Galeria.', 'images imported to Media Pack.', 'images importées dans la Galerie.')}`,
+    );
   };
 
   const handleTravelFromMap = (loc: LocationRecord) => {
@@ -8004,6 +8580,7 @@ export function App() {
           onGenerateNpcPortrait={(npcId) => void handleGenerateNpcPortrait(npcId)}
           onBuildStrongholdUpgrade={handleBuildStrongholdUpgrade}
           onOpenWorldMap={() => setWorldMapOpen(true)}
+          onOpenMediaPack={() => setMediaPackOpen(true)}
           onOpenTimeline={() => setTimelineOpen(true)}
           timelineBranchCount={activeSagaBranchCount}
           suggestedClash={suggestedClash}
@@ -8070,10 +8647,21 @@ export function App() {
       <DiceRollOverlay
         roll={activeDiceRoll}
         language={settings.language}
-        inspirationCount={activeCampaign?.player.inspiration ?? 1}
-        canRerollWithInspiration={canRerollLastTurn}
-        onRerollWithInspiration={() => void handleRerollLastTurnWithInspiration()}
-        onComplete={() => setActiveDiceRoll(null)}
+        inspirationCount={activeCampaign?.player.inspiration ?? 0}
+        canRerollWithInspiration={awaitingInspirationDecision || canRerollLastTurn}
+        onRerollWithInspiration={() => {
+          if (diceDecisionRef.current) {
+            diceDecisionRef.current('reroll');
+          } else {
+            void handleRerollLastTurnWithInspiration();
+          }
+        }}
+        onComplete={() => {
+          if (diceDecisionRef.current) {
+            diceDecisionRef.current('continue');
+          }
+          setActiveDiceRoll(null);
+        }}
       />
 
       {activeCampaign ? (
@@ -8088,6 +8676,17 @@ export function App() {
             onSyncMapGeocode={() => void handleSyncMapGeocode()}
             onGenerateFictionalMapArt={() => void handleGenerateFictionalMapArt()}
             onDeleteLocation={handleDeleteLocation}
+            onConsolidateAtlas={handleConsolidateAtlas}
+            onRestoreArchivedLocation={handleRestoreArchivedLocation}
+          />
+          <MediaPackModal
+            open={mediaPackOpen}
+            campaign={activeCampaign}
+            onClose={() => setMediaPackOpen(false)}
+            onAddAsset={handleAddMediaAsset}
+            onDeleteAsset={handleDeleteMediaAsset}
+            onToggleAutoCache={handleToggleMediaAutoCache}
+            onImportPack={handleImportMediaPack}
           />
           <ClockWeatherPopover
             open={clockOpen}
@@ -8098,6 +8697,7 @@ export function App() {
                 activeCampaign.language,
               )
             }
+            campaign={activeCampaign}
             language={settings.language}
             onClose={() => setClockOpen(false)}
             onUpdateClock={handleUpdateClock}
@@ -8116,6 +8716,7 @@ export function App() {
             language={settings.language}
             initialCharacterId={charInventoryFocusId}
             isGeneratingPortrait={isGeneratingPortrait}
+            generatingNpcPortraitId={generatingNpcPortraitId}
             onClose={() => setCharInventoryOpen(false)}
             onToggleEquipItem={handleToggleEquipItem}
             onMoveItemStorage={handleMoveItemStorage}
@@ -8138,7 +8739,9 @@ export function App() {
             onSyncCompanionLevel={handleSyncCompanionLevel}
             onSpendAttributePoint={handleSpendAttributePoint}
             onUpdatePlayerProfile={handleUpdatePlayerProfile}
+            onUpdateNpcProfile={handleUpdateNpcProfile}
             onGeneratePortrait={() => void handleGeneratePortrait()}
+            onGenerateNpcPortrait={(npcId) => void handleGenerateNpcPortrait(npcId)}
             onOpenRespec={() => setRespecTarget('player')}
             onOpenNpcRespec={(npcId) => setRespecTarget(npcId)}
             onOpenLevelUpModal={() => setLevelUpModalOpen(true)}
@@ -8187,6 +8790,18 @@ export function App() {
               setLastCraftResult(null);
               setWorkbenchOpen(true);
             }}
+            onAssignStation={handleAssignBaseStation}
+            onReinforceBase={handleReinforceBase}
+            onLaunchBaseSiege={() =>
+              void handleStartClash({
+                requestedArchetype: 'siege',
+                customPremise: tr(
+                  `Cerco hostil contra ${activeCampaign.stronghold?.name || activeCampaign.currentLocation} enquanto defendemos as barricadas e suprimentos da base.`,
+                  `Hostile siege against ${activeCampaign.stronghold?.name || activeCampaign.currentLocation} as we defend the barricades and base supplies.`,
+                  `Siège hostile contre ${activeCampaign.stronghold?.name || activeCampaign.currentLocation} pour défendre les barricades et provisions.`,
+                ),
+              })
+            }
           />
           <RelationshipsModal
             open={relationshipsOpen}

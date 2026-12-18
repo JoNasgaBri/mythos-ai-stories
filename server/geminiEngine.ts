@@ -21,6 +21,8 @@ import {
   getEffectiveAttributes,
   getProficiencyBonus,
 } from '../src/engine/rpgSystem.js';
+import { buildMediaCatalogPromptSummary } from '../src/engine/mediaPackEngine.js';
+import { computeBaseSecuritySummary } from '../src/engine/strongholdEngine.js';
 import type {
   ActionIntent,
   ActionRisk,
@@ -195,6 +197,12 @@ const TURN_RESPONSE_SCHEMA: Record<string, unknown> = {
     stateChanges: {
       type: 'object',
       properties: {
+        restCompleted: {
+          type: 'string',
+          enum: ['short', 'long'],
+          description:
+            'Emit "long" whenever the player sleeps, goes to bed, rests overnight, or passes the night (alone or with companions/partner). Emit "short" for a 1-hour breather/bandaging rest.',
+        },
         vigorDelta: { type: 'integer', description: 'Change to HP/PV (D&D 5.2: proportional to maxVigor, e.g. -2 to -6 at Lv.1; Legacy: -30 to +25; 0 if unchanged).' },
         tempHpGain: { type: 'integer', description: 'D&D 5.2 Temporary HP gained (never stacks, keeps highest).' },
         conditionsAdd: {
@@ -642,6 +650,21 @@ const TURN_RESPONSE_SCHEMA: Record<string, unknown> = {
       },
       required: ['archetype', 'title', 'reason'],
     },
+    imageCue: {
+      type: 'object',
+      description:
+        'OPTIONAL (use ONLY when state.mediaPackCatalog is non-null): Selects a matching pre-uploaded scene or background image by tag/subject instead of generating a new image.',
+      properties: {
+        role: { type: 'string', enum: ['situation', 'background'] },
+        subject: { type: 'string', description: 'Exact subject/character/location name from mediaPackCatalog.' },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '1 to 5 tags copied or adapted from mediaPackCatalog that match this scene.',
+        },
+      },
+      required: ['tags'],
+    },
   },
   required: ['sceneTitle', 'location', 'mood', 'narration', 'actions', 'stateChanges'],
 };
@@ -1029,6 +1052,9 @@ function buildSystemInstruction(
         ].join('\n')
       : '',
     'SCENE BEATS & DIALOGUE BUBBLES (IMPORTANT): Always compose the scene inside the ordered "beats" array (and leave "narration" as "" to avoid duplicating text). Alternate atmospheric "narration" blocks (prose/descriptions/body language) with "dialogue" blocks whenever any character speaks aloud — put the exact character name in "speaker", an evocative 1-2 word "emotion" (e.g. "Sorrindo", "Sussurrando", "Séria"), and ONLY their spoken words in "text" (no outer quotes, no "ela diz:"). Whenever a character sends or receives a phone message, WhatsApp, SMS, radio call, email, or note, use kind="message" with "speaker" and "channel" (e.g. "WhatsApp", "SMS", "Rádio"). Never repeat a dialogue line inside a narration beat.',
+    campaign.mediaAssets && campaign.mediaAssets.length > 0
+      ? 'MEDIA PACK IMAGE CUES (IMPORTANT): A pre-uploaded tag-based image library is provided in state.mediaPackCatalog. Whenever an image in mediaPackCatalog.sceneAssets fits the current beat/location/action, emit "imageCue" ({ role, subject, tags }) matching its registered subject and tags. When a speaker has tags in mediaPackCatalog.emotionTagsByCharacter, prefer matching one of their registered emotion tags in dialogue beat.emotion. Never invent image URLs.'
+      : '',
     'ACTIVE PARTY COMPANIONS & RELATIONSHIPS: If activeParty is non-empty, weave those companions naturally into the scene (their banter, advice, reactions, and teamwork) and emit companionReactions when the player makes a choice they care about. Respect each companion’s bondRank (1-5), romanceStatus (none/flirt/dating/exclusive/open), and personalArc stage (locked/secret_known/quest_active/completed): never force romance on companions whose romanceStatus is "none", and weave hints of their personalArc secretHint naturally until resolved. Whenever introducing or interacting closely with a party companion, romance partner, or recurring NPC whose sheet lacks details, populate their age, height, appearance, personality, currentMood, attributes (6 BG3 stats), skills, traits, likes, dislikes, and a concise bondMemory via stateChanges.upsertNpcs. Always honor any player-edited biometrics, height, age, appearance, or skills present in activeParty/knownNpcs without contradicting them.',
     'PLAYER ORGANIZATION / GUILD / FACTION: If playerOrganization is present in state, treat it as a real living force in the world — weave its name, motto, members on duty/mission, outposts, morale, Heat (notoriety), treaties, and policies organically into dialogue, rumors, and consequences.',
     campaign.freeformMode && campaign.turnCount <= 3
@@ -1038,6 +1064,7 @@ function buildSystemInstruction(
     'DICE & ACTION DISCIPLINE: Reserve requiresRoll=true (risk: "medium" or "high") strictly for actions with real danger, combat, sneaking past active threats, hacking/lockpicking, risky physical/magic feats, or high-stakes deception/intimidation. Keep ordinary dialogue, walking, planning, resting, and routine observation at risk: "safe" with requiresRoll=false, and include at least 1-2 narrative (requiresRoll=false) choices in non-combat scenes.',
     'MEMORY DISCIPLINE: Honor recent story developments and player-directed changes first; if an older starting-seed fact conflicts with where the player took the story, follow the player’s evolved story. Only emit stateChanges.addCanonFacts (0-2 concise sentences) when a lasting development, new relationship, promise, or revelation occurs.',
     'ATLAS DISCIPLINE (CRITICAL): Keep the World Map clean and readable. Only emit stateChanges.discoverLocation when the player reaches or discovers a distinct macro-location (neighborhood, store, highway corridor, landmark, safehouse, market, dungeon, or secret site) — NEVER create separate discoverLocation entries for individual rooms, benches, porches, or vehicles inside an already-registered base or building (keep location consistent with the parent base/district). Always set "region" (district/area name), and whenever the campaign takes place on real Earth (e.g. Miami, São Paulo, Tokyo), provide accurate real-world WGS84 GPS coordinates (lat, lng) for the place.',
+    'REST DETECTION (IMPORTANT): Whenever the player narrates going to sleep, going to bed, sleeping alongside companions/partner, or passing the night, emit stateChanges.restCompleted: "long" and set stateChanges.advanceTime.minutes to cover the night (e.g. 420-480 min) so the game automatically resolves Long Rest recovery and morning rollover. Emit stateChanges.restCompleted: "short" (60 min) only for a brief 1-hour breather.',
     'Keep stateChanges grounded: track NPCs via upsertNpcs, places/dungeons via discoverLocation, and faction shifts via upsertFactions.',
     'Offer 4 engaging, meaningfully distinct story choices rooted in the current scene, people, attributes, and goals — set attribute, effectTag (e.g. Vínculo, Romance, Treino, Dungeon, Recursos, Pista, Combate), and optional unlockHint when a player stat/skill/talent shines.',
   ]
@@ -1177,16 +1204,26 @@ function buildCompactStateContext(campaign: Campaign): string {
       location: campaign.currentLocation,
       worldClock: campaign.worldClock ?? null,
       stronghold: campaign.stronghold
-        ? {
-            name: campaign.stronghold.name,
-            location: campaign.stronghold.location,
-            defense: campaign.stronghold.defense,
-            upgrades: campaign.stronghold.upgrades.map((u) => `${u.name} (${u.bonus})`),
-            supplies: campaign.stronghold.supplies ?? null,
-            vehicles: (campaign.stronghold.vehicles ?? []).map(
-              (v) => `${v.name} (${v.kind}, fuel ${v.fuel}%, condition ${v.condition}%)`,
-            ),
-          }
+        ? (() => {
+            const sec = computeBaseSecuritySummary(
+              campaign.stronghold,
+              campaign.codex.npcs,
+              campaign.organization?.heat ?? 0,
+            );
+            return {
+              name: campaign.stronghold.name,
+              location: campaign.stronghold.location,
+              defensePct: sec.effectiveDefense,
+              threatPct: sec.threatPct,
+              siegeRisk: sec.siegeRisk,
+              assignedStaff: sec.assignedStaff.map((s) => `${s.npc.name} (${s.role})`),
+              upgrades: campaign.stronghold.upgrades.map((u) => `${u.name} (${u.bonus})`),
+              supplies: campaign.stronghold.supplies ?? null,
+              vehicles: (campaign.stronghold.vehicles ?? []).map(
+                (v) => `${v.name} (${v.kind}, fuel ${v.fuel}%, condition ${v.condition}%)`,
+              ),
+            };
+          })()
         : null,
       activeParty: campaign.codex.npcs
         .filter((n) => n.inParty && n.status === 'alive')
@@ -1284,16 +1321,22 @@ function buildCompactStateContext(campaign: Campaign): string {
         lastSeenLocation: n.lastSeenLocation,
         notes: n.notes,
       })),
-      knownLocations: campaign.codex.locations.slice(0, 12).map((l) => ({
-        name: l.name,
-        kind: l.kind ?? 'city',
-        status: l.status ?? 'explored',
-        danger: l.danger,
-        description: l.description,
-      })),
+      knownLocations: campaign.codex.locations
+        .filter((l) => !l.archived)
+        .slice(0, 12)
+        .map((l) => ({
+          name: l.name,
+          kind: l.kind ?? 'city',
+          status: l.status ?? 'explored',
+          danger: l.danger,
+          description: l.description,
+        })),
       pastEraArchives: pastEraArchives || 'First Arc.',
       recentChapterSummaries: recentChapters || 'Opening chapters.',
       recentSceneLog: recentBeats,
+      ...(campaign.mediaAssets && campaign.mediaAssets.length > 0
+        ? { mediaPackCatalog: buildMediaCatalogPromptSummary(campaign.mediaAssets) }
+        : {}),
     },
     null,
     2,
@@ -1547,12 +1590,31 @@ export async function generateStoryTurn(
         }
       : null;
 
+  const rawCue = parsed.imageCue;
+  const sanitizedImageCue =
+    rawCue && Array.isArray(rawCue.tags) && rawCue.tags.length > 0
+      ? {
+          role:
+            rawCue.role === 'background' || rawCue.role === 'situation'
+              ? rawCue.role
+              : undefined,
+          subject:
+            typeof rawCue.subject === 'string' && rawCue.subject.trim()
+              ? rawCue.subject.trim()
+              : undefined,
+          tags: rawCue.tags
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .slice(0, 7),
+        }
+      : null;
+
   return {
     ...parsed,
     narration,
     beats,
     actions: Array.isArray(parsed.actions) ? parsed.actions : [],
     stateChanges: parsed.stateChanges ?? {},
+    imageCue: sanitizedImageCue,
     suggestedClash: sanitizedSuggestedClash,
     interactionId: interaction.id,
     engineUsed: 'gemini',
@@ -3349,12 +3411,15 @@ export async function generateOrgOperations(
             morale: campaign.organization.morale,
           }
         : null,
-      knownLocations: campaign.codex.locations.slice(0, 14).map((l) => ({
-        name: l.name,
-        region: l.region ?? null,
-        kind: l.kind ?? 'city',
-        danger: l.danger,
-      })),
+      knownLocations: campaign.codex.locations
+        .filter((l) => !l.archived)
+        .slice(0, 14)
+        .map((l) => ({
+          name: l.name,
+          region: l.region ?? null,
+          kind: l.kind ?? 'city',
+          danger: l.danger,
+        })),
       factions: campaign.codex.factions.slice(0, 8).map((f) => ({
         name: f.name,
         standing: f.standing,

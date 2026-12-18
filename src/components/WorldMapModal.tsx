@@ -1,5 +1,7 @@
 import {
+  ArchiveRestore,
   Compass,
+  FolderTree,
   Globe2,
   Loader2,
   Map as MapIcon,
@@ -38,6 +40,8 @@ interface WorldMapModalProps {
   onSyncMapGeocode: () => void;
   onGenerateFictionalMapArt: () => void;
   onDeleteLocation: (locId: string) => void;
+  onConsolidateAtlas?: () => void;
+  onRestoreArchivedLocation?: (locId: string) => void;
 }
 
 const DANGER_BADGE: Record<
@@ -71,6 +75,8 @@ export function WorldMapModal({
   onSyncMapGeocode,
   onGenerateFictionalMapArt,
   onDeleteLocation,
+  onConsolidateAtlas,
+  onRestoreArchivedLocation,
 }: WorldMapModalProps) {
   const { language } = useI18n();
   const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
@@ -79,6 +85,7 @@ export function WorldMapModal({
   const [cartoOverride, setCartoOverride] = useState<'auto' | 'real' | 'procedural'>('auto');
   const [searchQuery, setSearchQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<LocationKind | 'all'>('all');
+  const [showArchived, setShowArchived] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -89,9 +96,17 @@ export function WorldMapModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const archivedCount = useMemo(
+    () => campaign.codex.locations.filter((l) => Boolean(l.archived)).length,
+    [campaign.codex.locations],
+  );
+
   const allLocations = useMemo<LocationRecord[]>(() => {
     if (campaign.codex.locations.length > 0) {
-      return campaign.codex.locations;
+      const visible = showArchived
+        ? campaign.codex.locations
+        : campaign.codex.locations.filter((l) => !l.archived);
+      return visible.length > 0 ? visible : campaign.codex.locations;
     }
     return [
       {
@@ -105,7 +120,7 @@ export function WorldMapModal({
         firstVisitedTurn: 0,
       },
     ];
-  }, [campaign.codex.locations, campaign.currentLocation, campaign.world.premise, language]);
+  }, [campaign.codex.locations, campaign.currentLocation, campaign.world.premise, language, showArchived]);
 
   const hasGeoCoords = useMemo(
     () =>
@@ -294,6 +309,25 @@ export function WorldMapModal({
               </div>
             ) : null}
 
+            {/* Organize Atlas Button */}
+            {onConsolidateAtlas ? (
+              <button
+                type="button"
+                onClick={onConsolidateAtlas}
+                title={t(
+                  'Agrupar cômodos e sub-áreas soltas dentro dos macro-locais correspondentes sem perder histórico',
+                  'Group loose interior rooms and sub-areas under their parent macro-locations without deleting history',
+                  'Regrouper les pièces et sous-zones isolées dans leurs lieux principaux sans perdre l’historique',
+                )}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--accent)]/50 hover:text-[var(--accent)]"
+              >
+                <FolderTree className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">
+                  {t('Organizar Atlas', 'Organize Atlas', 'Organiser l’Atlas')}
+                </span>
+              </button>
+            ) : null}
+
             {/* Global AI GPS & Region Sync Button */}
             <button
               type="button"
@@ -392,6 +426,20 @@ export function WorldMapModal({
                 </button>
               );
             })}
+            {archivedCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowArchived((prev) => !prev)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  showArchived
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span>{t('Arquivados', 'Archived', 'Archivés')}</span>
+                <span className="opacity-75">{archivedCount}</span>
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -531,6 +579,22 @@ export function WorldMapModal({
                 {selectedLocation.description ||
                   t('Território registrado na sua crônica.', 'Territory recorded in your chronicle.', 'Territoire enregistré dans votre chronique.')}
               </p>
+              {selectedLocation.subLocations &&
+              selectedLocation.subLocations.length > 0 ? (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    {t('Áreas internas / Cômodos:', 'Interior areas / Rooms:', 'Zones internes / Pièces :')}
+                  </span>
+                  {selectedLocation.subLocations.map((sub) => (
+                    <span
+                      key={sub}
+                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
+                    >
+                      {sub}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
@@ -539,6 +603,22 @@ export function WorldMapModal({
                   <Shield className="h-3.5 w-3.5" />
                   {t('Defesa', 'Defense', 'Défense')} {campaign.stronghold.defense}
                 </span>
+              ) : null}
+
+              {selectedLocation.archived && onRestoreArchivedLocation ? (
+                <button
+                  type="button"
+                  onClick={() => onRestoreArchivedLocation(selectedLocation.id)}
+                  title={t(
+                    'Restaurar marcador arquivado para o Atlas ativo',
+                    'Restore archived pin to active Atlas',
+                    'Restaurer le marqueur archivé dans l’Atlas actif',
+                  )}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-xs font-medium text-[var(--accent)] transition hover:brightness-110"
+                >
+                  <ArchiveRestore className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{t('Restaurar', 'Restore', 'Restaurer')}</span>
+                </button>
               ) : null}
 
               {canDeleteSelected ? (

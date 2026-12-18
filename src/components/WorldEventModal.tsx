@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CloudLightning,
@@ -12,12 +13,17 @@ import {
 } from 'lucide-react';
 import {
   ATTRIBUTE_META,
+  formatModifier,
+  getAttributeModifier,
+  getEffectiveAttributes,
   getSupplyMetaForTheme,
   RELATIONSHIP_META,
   SUPPLY_KEYS,
 } from '../engine/rpgSystem';
+import { computeNpcCombatProfile } from '../engine/dnd52Rules';
 import { pickLang } from '../i18n/pure';
 import type {
+  AttributeId,
   Campaign,
   LanguageId,
   WorldEventCategory,
@@ -30,7 +36,7 @@ interface WorldEventInlineCardProps {
   campaign: Campaign;
   language: LanguageId;
   isBusy: boolean;
-  onSelectChoice: (choice: WorldEventChoice) => void;
+  onSelectChoice: (choice: WorldEventChoice, actorNpcId?: string) => void;
 }
 
 const CATEGORY_META: Record<
@@ -95,6 +101,23 @@ export function WorldEventInlineCard({
   onSelectChoice,
 }: WorldEventInlineCardProps) {
   const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
+  const [selectedActorId, setSelectedActorId] = useState<'player' | string>('player');
+  useEffect(() => {
+    setSelectedActorId('player');
+  }, [event.id]);
+
+  const partyCompanions = campaign.codex.npcs.filter(
+    (n) => n.inParty && n.status === 'alive',
+  );
+  const selectedNpc =
+    selectedActorId !== 'player'
+      ? partyCompanions.find((n) => n.id === selectedActorId) ?? null
+      : null;
+  const heroAttrs = getEffectiveAttributes(campaign.player);
+  const activeActorAttrs = selectedNpc
+    ? computeNpcCombatProfile(selectedNpc, campaign.ruleset, campaign.difficulty).effectiveAttrs
+    : heroAttrs;
+
   const meta = CATEGORY_META[event.category] ?? CATEGORY_META.dilemma;
   const categoryLabel = pickLang(language, meta.pt, meta.en, meta.fr);
   const CatIcon = meta.Icon;
@@ -118,11 +141,11 @@ export function WorldEventInlineCard({
     const chips: Array<{ label: string; positive?: boolean; neutral?: boolean }> = [];
 
     if (choice.requiresRoll) {
-      const attrShort = choice.attribute
-        ? ATTRIBUTE_META[choice.attribute].short[language]
-        : 'd20';
+      const attr: AttributeId = choice.attribute ?? 'wis';
+      const attrShort = ATTRIBUTE_META[attr].short[language];
+      const mod = getAttributeModifier(activeActorAttrs[attr] ?? 10);
       chips.push({
-        label: `${t('Teste d20', 'd20 Check', 'Jet d20')} (${attrShort})`,
+        label: `${t('Teste d20', 'd20 Check', 'Jet d20')} (${attrShort} ${formatModifier(mod)})`,
         neutral: true,
       });
     }
@@ -275,12 +298,54 @@ export function WorldEventInlineCard({
 
         {/* Mandatory Choices */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <Zap className="h-3.5 w-3.5" style={{ color: meta.accent }} />
               {t('Escolha uma decisão para continuar', 'Choose a decision to continue', 'Choisissez une décision pour continuer')}
             </span>
           </div>
+
+          {partyCompanions.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-2.5 py-2 text-[11px]">
+              <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                {t('Quem age / rola (BG3):', 'Acting Character (BG3):', 'Personnage actif (BG3) :')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedActorId('player')}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition ${
+                  !selectedNpc
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                ★ {campaign.player.name.split(' ')[0]}
+              </button>
+              {partyCompanions.map((npc) => {
+                const prof = computeNpcCombatProfile(npc, campaign.ruleset, campaign.difficulty);
+                const mainAttr = npc.assistAttribute ?? 'wis';
+                const mod = getAttributeModifier(prof.effectiveAttrs[mainAttr] ?? 10);
+                const active = selectedNpc?.id === npc.id;
+                return (
+                  <button
+                    key={npc.id}
+                    type="button"
+                    onClick={() => setSelectedActorId(npc.id)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span>{npc.name.split(' ')[0]}</span>
+                    <span className="font-mono-tech text-[9px] opacity-80">
+                      {ATTRIBUTE_META[mainAttr].short[language]} {formatModifier(mod)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             {event.choices.map((choice, idx) => {
@@ -291,7 +356,7 @@ export function WorldEventInlineCard({
                   type="button"
                   disabled={isBusy}
                   style={{ animationDelay: `${idx * 55}ms` }}
-                  onClick={() => onSelectChoice(choice)}
+                  onClick={() => onSelectChoice(choice, selectedNpc?.id)}
                   className="animate-choice-in group block w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:bg-[var(--bg-elevated)]/95 hover:shadow-md disabled:opacity-45"
                 >
                   <div className="flex items-start justify-between gap-2">

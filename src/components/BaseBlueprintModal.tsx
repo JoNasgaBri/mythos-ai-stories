@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Box,
   Car,
   CheckCircle2,
@@ -7,17 +8,29 @@ import {
   Home,
   Layers,
   Shield,
+  ShieldAlert,
+  Swords,
+  Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
+  ATTRIBUTE_META,
   defaultBaseSuppliesForTheme,
+  formatModifier,
+  getAttributeModifier,
   getSupplyMetaForTheme,
   STRONGHOLD_UPGRADE_CATALOG,
   SUPPLY_KEYS,
 } from '../engine/rpgSystem';
+import {
+  BASE_STATION_ROLES,
+  computeBaseSecuritySummary,
+  getBaseStationMeta,
+} from '../engine/strongholdEngine';
 import { fmtNumberForLang, pickLang } from '../i18n/pure';
-import type { Campaign, LanguageId } from '../types/game';
+import type { BaseStationRole, Campaign, LanguageId } from '../types/game';
 
 interface BaseBlueprintModalProps {
   open: boolean;
@@ -27,6 +40,9 @@ interface BaseBlueprintModalProps {
   onBuildUpgrade: (upgradeId: string) => void;
   onOpenInventory: () => void;
   onOpenWorkbench?: () => void;
+  onAssignStation?: (role: BaseStationRole, npcId: string | null) => void;
+  onReinforceBase?: () => void;
+  onLaunchBaseSiege?: () => void;
 }
 
 type BlueprintRoomId =
@@ -124,6 +140,9 @@ export function BaseBlueprintModal({
   onBuildUpgrade,
   onOpenInventory,
   onOpenWorkbench,
+  onAssignStation,
+  onReinforceBase,
+  onLaunchBaseSiege,
 }: BaseBlueprintModalProps) {
   const t = (pt: string, en: string, fr: string) => pickLang(language, pt, en, fr);
   const [selectedRoomId, setSelectedRoomId] =
@@ -184,6 +203,12 @@ export function BaseBlueprintModal({
     (sum, k) => sum + (supplies[k] ?? 0),
     0,
   );
+  const livingNpcs = campaign.codex.npcs.filter((n) => n.status === 'alive');
+  const security = computeBaseSecuritySummary(
+    stronghold,
+    campaign.codex.npcs,
+    campaign.organization?.heat ?? 0,
+  );
 
   const isRoomActive = (room: RoomDef): boolean => {
     if (room.id === 'depot') return true;
@@ -225,7 +250,19 @@ export function BaseBlueprintModal({
               <p className="text-[11px] text-[var(--text-muted)]">
                 {stronghold?.location || campaign.currentLocation} · {t('Defesa', 'Defense', 'Défense')}{' '}
                 <strong className="text-[var(--success)]">
-                  {stronghold?.defense ?? 20}
+                  {security.effectiveDefense}%
+                </strong>{' '}
+                vs. {t('Ameaça', 'Threat', 'Menace')}{' '}
+                <strong
+                  className={
+                    security.siegeRisk === 'imminent'
+                      ? 'text-[var(--danger)]'
+                      : security.siegeRisk === 'alert'
+                        ? 'text-[var(--warning)]'
+                        : 'text-[var(--text-secondary)]'
+                  }
+                >
+                  {security.threatPct}%
                 </strong>{' '}
                 · {builtIds.size}/{STRONGHOLD_UPGRADE_CATALOG.length} {t('módulos ativos', 'active modules', 'modules actifs')}
               </p>
@@ -259,6 +296,183 @@ export function BaseBlueprintModal({
               <X className="h-4 w-4" />
             </button>
           </div>
+        </div>
+
+        {/* Security vs Threat Tactical Strip + Ally Base Stations */}
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/75 px-5 py-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid flex-1 min-w-[240px] grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
+                    <Shield className="h-3 w-3" />
+                    {t('Defesa da Base', 'Base Defense', 'Défense de la base')}
+                    {security.watchBonus > 0 ? (
+                      <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                        (+{security.watchBonus}% {t('Vigia', 'Watch', 'Vigie')})
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="font-mono-tech font-bold text-[var(--text-primary)]">
+                    {security.effectiveDefense}%
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--success)] transition-all"
+                    style={{ width: `${security.effectiveDefense}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold ${
+                      security.siegeRisk === 'imminent'
+                        ? 'text-[var(--danger)]'
+                        : security.siegeRisk === 'alert'
+                          ? 'text-[var(--warning)]'
+                          : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <ShieldAlert className="h-3 w-3" />
+                    {t('Ameaça Externa', 'External Threat', 'Menace externe')}
+                  </span>
+                  <span className="font-mono-tech font-bold text-[var(--text-primary)]">
+                    {security.threatPct}%
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${security.threatPct}%`,
+                      backgroundColor:
+                        security.siegeRisk === 'imminent'
+                          ? 'var(--danger)'
+                          : security.siegeRisk === 'alert'
+                            ? 'var(--warning)'
+                            : '#94a3b8',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  security.siegeRisk === 'imminent'
+                    ? 'border-[var(--danger)]/50 bg-[var(--danger)]/15 text-[var(--danger)]'
+                    : security.siegeRisk === 'alert'
+                      ? 'border-[var(--warning)]/50 bg-[var(--warning)]/15 text-[var(--warning)]'
+                      : 'border-[var(--success)]/40 bg-[var(--success)]/12 text-[var(--success)]'
+                }`}
+              >
+                {security.siegeRisk === 'imminent' ? (
+                  <AlertTriangle className="h-3 w-3" />
+                ) : null}
+                {security.siegeRisk === 'imminent'
+                  ? t('Cerco Iminente!', 'Siege Imminent!', 'Siège imminent !')
+                  : security.siegeRisk === 'alert'
+                    ? t('Sob Pressão', 'Under Pressure', 'Sous pression')
+                    : t('Base Segura', 'Base Secure', 'Base sûre')}
+              </span>
+
+              {onReinforceBase && !isEnded ? (
+                <button
+                  type="button"
+                  disabled={(supplies.materials ?? 0) < 2 || (security.baseDefense >= 100 && security.threatPct <= 0)}
+                  onClick={onReinforceBase}
+                  title={t(
+                    'Gasta 2 Materiais para +12% Defesa e -8% Ameaça',
+                    'Spend 2 Materials for +12% Defense and -8% Threat',
+                    'Dépense 2 Matériaux pour +12 % Défense et -8 % Menace',
+                  )}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)] transition hover:brightness-110 disabled:opacity-45"
+                >
+                  <Wrench className="h-3 w-3" />
+                  <span>{t('Reforçar (-2 Mat)', 'Reinforce (-2 Mat)', 'Renforcer (-2 Mat)')}</span>
+                </button>
+              ) : null}
+
+              {onLaunchBaseSiege && security.siegeRisk !== 'safe' && !isEnded ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onLaunchBaseSiege();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--danger)]/55 bg-[var(--danger)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--danger)] transition hover:bg-[var(--danger)]/25"
+                >
+                  <Swords className="h-3 w-3" />
+                  <span>{t('Defender Base (Cerco)', 'Defend Base (Siege)', 'Défendre la base')}</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {stronghold?.dailyReport ? (
+            <div className="text-[11px] text-[var(--text-secondary)]">
+              <strong className="text-[var(--accent)]">
+                {t('Último balanço:', 'Latest daily log:', 'Dernier bilan :')}
+              </strong>{' '}
+              {stronghold.dailyReport}
+            </div>
+          ) : null}
+
+          {onAssignStation && livingNpcs.length > 0 ? (
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <span className="inline-flex items-center gap-1">
+                  <Users className="h-3 w-3 text-[var(--accent)]" />
+                  {t('Postos de Aliados na Base (Produção Diária)', 'Ally Base Stations (Daily Production)', 'Postes d’alliés à la Base (Production)')}
+                </span>
+                <span className="font-mono-tech text-[var(--text-secondary)]">
+                  {t('Prev. dia:', 'Daily:', 'Jour :')}{' '}
+                  {security.dailyYieldPreview.foodDelta >= 0 ? '+' : ''}
+                  {security.dailyYieldPreview.foodDelta} {supplyMeta.food.label}
+                  {security.dailyYieldPreview.medsDelta > 0 ? ` · +${security.dailyYieldPreview.medsDelta} ${supplyMeta.meds.label}` : ''}
+                  {security.dailyYieldPreview.materialsDelta > 0 ? ` · +${security.dailyYieldPreview.materialsDelta} ${supplyMeta.materials.label}` : ''}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
+                {BASE_STATION_ROLES.map((role) => {
+                  const meta = getBaseStationMeta(role, language);
+                  const currentNpcId = stronghold?.stationAssignments?.[role] ?? '';
+                  return (
+                    <label
+                      key={role}
+                      title={meta.hint}
+                      className="flex flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[10px]"
+                    >
+                      <span className="font-semibold text-[var(--text-secondary)]">
+                        {meta.label}
+                      </span>
+                      <select
+                        disabled={isEnded}
+                        value={currentNpcId}
+                        onChange={(e) => onAssignStation(role, e.target.value || null)}
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-1 text-[11px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:opacity-50"
+                      >
+                        <option value="">{t('— Vazio —', '— Empty —', '— Libre —')}</option>
+                        {livingNpcs.map((n) => {
+                          const attrMod = getAttributeModifier(n.attributes?.[meta.keyAttr] ?? 10);
+                          return (
+                            <option key={n.id} value={n.id}>
+                              {n.name} ({ATTRIBUTE_META[meta.keyAttr].short[language]} {formatModifier(attrMod)}
+                              {n.inParty ? '' : ` · ${t('Na Base', 'At Base', 'À la Base')}`})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {/* Interactive SVG Architectural Blueprint */}

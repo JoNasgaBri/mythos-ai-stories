@@ -40,9 +40,11 @@ import {
 import {
   ATTRIBUTE_META,
   formatModifier,
+  getAttributeModifier,
   getEffectiveAttributes,
 } from '../engine/rpgSystem';
 import {
+  computeNpcCombatProfile,
   computeSavingThrowModifier,
   isDndRuleset,
 } from '../engine/dnd52Rules';
@@ -119,6 +121,7 @@ interface StoryStageProps {
   onGenerateNpcPortrait?: (npcId: string) => void;
   onBuildStrongholdUpgrade?: (upgradeId: string) => void;
   onOpenWorldMap?: () => void;
+  onOpenMediaPack?: () => void;
   onOpenTimeline?: () => void;
   timelineBranchCount?: number;
   suggestedClash?: SuggestedClashCue | null;
@@ -141,7 +144,7 @@ interface StoryStageProps {
   onResolvePendingSavingThrow?: () => void;
   onRollStoryDeathSave?: () => void;
   onOpenOrTriggerWorldEvent?: () => void;
-  onSelectWorldEventChoice?: (choice: WorldEventChoice) => void;
+  onSelectWorldEventChoice?: (choice: WorldEventChoice, actorNpcId?: string) => void;
   focusEventNonce?: number;
   isGeneratingEvent?: boolean;
   onSendAction: (
@@ -151,6 +154,7 @@ interface StoryStageProps {
     requiresRoll?: boolean,
     isDirection?: boolean,
     forcedAttribute?: AttributeId,
+    actorNpcId?: string,
   ) => void;
   onTypingActivity: () => void;
   onSummarizeNow: () => void;
@@ -224,6 +228,7 @@ export function StoryStage({
   onGenerateNpcPortrait,
   onBuildStrongholdUpgrade,
   onOpenWorldMap,
+  onOpenMediaPack,
   onOpenTimeline,
   timelineBranchCount,
   suggestedClash,
@@ -270,6 +275,7 @@ export function StoryStage({
   const [inputText, setInputText] = useState('');
   const [inputMode, setInputMode] = useState<CommandInputMode>('act');
   const [dicePolicy, setDicePolicy] = useState<DiceRollPolicy>('auto');
+  const [selectedActorId, setSelectedActorId] = useState<'player' | string>('player');
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
   const [rightHudPeek, setRightHudPeek] = useState(false);
   const [mobileChoicesOpen, setMobileChoicesOpen] = useState(false);
@@ -277,7 +283,7 @@ export function StoryStage({
   const [lightboxImage, setLightboxImage] = useState<{
     url: string;
     caption?: string;
-    engine?: 'gemini' | 'demo';
+    engine?: 'gemini' | 'demo' | 'media_pack';
   } | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -354,18 +360,34 @@ export function StoryStage({
     (item) => item.category === 'consumable',
   );
 
+  const partyCompanions = campaign.codex.npcs.filter(
+    (n) => n.inParty && n.status === 'alive',
+  );
+  const selectedActorNpc =
+    selectedActorId !== 'player'
+      ? partyCompanions.find((n) => n.id === selectedActorId) ?? null
+      : null;
+
   const effectiveAttrs = getEffectiveAttributes(campaign.player);
+  const activeActorAttrs = selectedActorNpc
+    ? computeNpcCombatProfile(selectedActorNpc, campaign.ruleset, campaign.difficulty)
+        .effectiveAttrs
+    : effectiveAttrs;
+  const activeActorSkills = selectedActorNpc
+    ? selectedActorNpc.skills ?? []
+    : campaign.player.skills;
+  const activeActorSkillLevels = selectedActorNpc ? undefined : campaign.player.skillLevels;
 
   const liveAssessment = assessFreeAction(
     inputText,
     inputMode,
-    campaign.player.skills,
+    activeActorSkills,
     campaign.player.tension,
     campaign.difficulty,
     dicePolicy,
     language,
-    effectiveAttrs,
-    campaign.player.skillLevels,
+    activeActorAttrs,
+    activeActorSkillLevels,
   );
 
   const cycleDicePolicy = () => {
@@ -451,6 +473,7 @@ export function StoryStage({
       willRoll,
       false,
       liveAssessment.attribute,
+      selectedActorNpc?.id,
     );
   };
 
@@ -491,12 +514,12 @@ export function StoryStage({
     if (isBusy || isEnded || isVigorCrisis) return;
     const cardCheck = assessSuggestedAction(
       action,
-      campaign.player.skills,
+      activeActorSkills,
       campaign.difficulty,
       campaign.player.tension,
       dicePolicy,
-      effectiveAttrs,
-      campaign.player.skillLevels,
+      activeActorAttrs,
+      activeActorSkillLevels,
     );
     onSendAction(
       action.label,
@@ -505,6 +528,7 @@ export function StoryStage({
       cardCheck.requiresRoll,
       false,
       cardCheck.attribute,
+      selectedActorNpc?.id,
     );
   };
 
@@ -564,6 +588,7 @@ export function StoryStage({
         onOpenWorkbench={() => onOpenWorkbench?.()}
         onOpenBaseBlueprint={() => onOpenBaseBlueprint?.()}
         onOpenMap={() => onOpenWorldMap?.()}
+        onOpenMediaPack={onOpenMediaPack}
         onOpenTimeline={onOpenTimeline}
         timelineBranchCount={timelineBranchCount}
         onOpenClashLauncher={onOpenClashLauncher}
@@ -615,7 +640,9 @@ export function StoryStage({
                           <Maximize2 className="h-3 w-3" />
                           {entry.imageEngine === 'gemini'
                             ? 'Nano Banana 2.1'
-                            : t('Arte Demo', 'Demo Art', 'Art Démo')}
+                            : entry.imageEngine === 'media_pack'
+                              ? t('Galeria · Tags', 'Media Pack', 'Galerie · Tags')
+                              : t('Arte Demo', 'Demo Art', 'Art Démo')}
                         </span>
                       </button>
                     ) : null}
@@ -958,7 +985,9 @@ export function StoryStage({
                           <Maximize2 className="h-2.5 w-2.5" />
                           {entry.imageEngine === 'gemini'
                             ? 'Nano Banana 2.1'
-                            : t('Arte Demo', 'Demo Art', 'Art Démo')}
+                            : entry.imageEngine === 'media_pack'
+                              ? t('Galeria · Tags', 'Media Pack', 'Galerie · Tags')
+                              : t('Arte Demo', 'Demo Art', 'Art Démo')}
                         </span>
                       </div>
                     </button>
@@ -1587,10 +1616,60 @@ export function StoryStage({
                 <div className="hidden md:block">
                 {campaign.actions.length > 0 ? (
                   <div data-tour="choices-area" className="mb-3 space-y-1.5">
-                    <div className="flex items-center justify-between px-1 text-[11px]">
-                      <span className="font-semibold uppercase tracking-wider text-[var(--accent)]">
-                        {t('Suas Escolhas', 'Your Choices', 'Vos choix')}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold uppercase tracking-wider text-[var(--accent)]">
+                          {t('Suas Escolhas', 'Your Choices', 'Vos choix')}
+                        </span>
+                        {partyCompanions.length > 0 ? (
+                          <div className="inline-flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] text-[var(--text-muted)]">·</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedActorId('player')}
+                              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                                !selectedActorNpc
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              ★ {campaign.player.name.split(' ')[0]}
+                            </button>
+                            {partyCompanions.map((npc) => {
+                              const prof = computeNpcCombatProfile(
+                                npc,
+                                campaign.ruleset,
+                                campaign.difficulty,
+                              );
+                              const mainAttr = npc.assistAttribute ?? 'wis';
+                              const mod = getAttributeModifier(prof.effectiveAttrs[mainAttr] ?? 10);
+                              const active = selectedActorNpc?.id === npc.id;
+                              return (
+                                <button
+                                  key={npc.id}
+                                  type="button"
+                                  onClick={() => setSelectedActorId(npc.id)}
+                                  title={t(
+                                    `Fazer testes usando a ficha e atributos de ${npc.name} (estilo Baldur's Gate 3)`,
+                                    `Roll checks using ${npc.name}'s stats (Baldur's Gate 3 style)`,
+                                    `Lancer les dés avec les stats de ${npc.name} (style Baldur's Gate 3)`,
+                                  )}
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                                    active
+                                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {npc.name.split(' ')[0]}{' '}
+                                  <span className="font-mono-tech text-[9px] opacity-80">
+                                    {ATTRIBUTE_META[mainAttr].short[language]} {formatModifier(mod)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
                       <span className="text-[var(--text-muted)]">
                         {t(
                           'Clique para escolher ou escreva abaixo',
@@ -1604,12 +1683,12 @@ export function StoryStage({
                       const Icon = INTENT_ICON[action.intent] ?? Sparkles;
                       const cardCheck = assessSuggestedAction(
                         action,
-                        campaign.player.skills,
+                        activeActorSkills,
                         campaign.difficulty,
                         campaign.player.tension,
                         dicePolicy,
-                        effectiveAttrs,
-                        campaign.player.skillLevels,
+                        activeActorAttrs,
+                        activeActorSkillLevels,
                       );
                       const isHighRisk = action.risk === 'high';
                       const attrShort =
@@ -2195,7 +2274,9 @@ export function StoryStage({
                 <span className="text-[11px] text-[var(--accent)]">
                   {lightboxImage.engine === 'gemini'
                     ? 'Gemini Nano Banana 2.1'
-                    : t('Arte Procedural Demo', 'Procedural Demo Art', 'Art procédural démo')}
+                    : lightboxImage.engine === 'media_pack'
+                      ? t('Galeria · Tags (Consistente)', 'Media Pack (Tag-Matched)', 'Galerie · Tags')
+                      : t('Arte Procedural Demo', 'Procedural Demo Art', 'Art procédural démo')}
                 </span>
               </div>
             ) : null}

@@ -6,6 +6,7 @@ import {
   GitBranch,
   Hammer,
   Heart,
+  Images,
   Layers,
   Map as MapIcon,
   PanelLeftClose,
@@ -46,6 +47,7 @@ interface ZenLeftRailProps {
   onOpenWorkbench: () => void;
   onOpenBaseBlueprint: () => void;
   onOpenMap: () => void;
+  onOpenMediaPack?: () => void;
   onOpenTimeline?: () => void;
   timelineBranchCount?: number;
   onOpenClashLauncher?: () => void;
@@ -87,6 +89,7 @@ export function ZenLeftRail({
   onOpenWorkbench,
   onOpenBaseBlueprint,
   onOpenMap,
+  onOpenMediaPack,
   onOpenTimeline,
   timelineBranchCount = 1,
   onOpenClashLauncher,
@@ -264,6 +267,25 @@ export function ZenLeftRail({
       accent: '#4ade80',
       onClick: onOpenMap,
     },
+    ...(onOpenMediaPack
+      ? [
+          {
+            id: 'media-pack',
+            label: tr('Galeria & Tags', 'Media Pack', 'Galerie & Tags'),
+            subtitle:
+              (campaign.mediaAssets?.length ?? 0) > 0
+                ? `${campaign.mediaAssets!.length} ${tr('imagens', 'images', 'images')}`
+                : tr('Expressões & Cenas', 'Emotions & Scenes', 'Expressions & Scènes'),
+            icon: Images,
+            accent: '#38bdf8',
+            badge:
+              (campaign.mediaAssets?.length ?? 0) > 0
+                ? campaign.mediaAssets!.length
+                : undefined,
+            onClick: onOpenMediaPack,
+          },
+        ]
+      : []),
     ...(onOpenTimeline
       ? [
           {

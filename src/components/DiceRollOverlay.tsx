@@ -108,24 +108,24 @@ export function DiceRollOverlay({
     const cycleId = window.setInterval(() => {
       setDisplayNumber(Math.floor(Math.random() * 20) + 1);
       setDisplaySecond(Math.floor(Math.random() * 20) + 1);
-    }, 65);
+    }, 80);
 
     const landTimer = window.setTimeout(() => {
       window.clearInterval(cycleId);
       setDisplayNumber(roll.rolls ? roll.rolls[0] : roll.roll);
       if (roll.rolls) setDisplaySecond(roll.rolls[1]);
       setPhase('landed');
-    }, 640);
+    }, 1350);
 
-    const closeTimer = window.setTimeout(
-      () => {
-        onCompleteRef.current();
-      },
-      canOfferReroll ? 4100 : 1850,
-    );
+    // Só fecha automaticamente quando NÃO há Inspiração para decidir!
+    const closeTimer = !canOfferReroll
+      ? window.setTimeout(() => {
+          onCompleteRef.current();
+        }, 3100)
+      : undefined;
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === ' ') {
+      if (e.key === 'Escape' || (e.key === ' ' && !canOfferReroll)) {
         e.preventDefault();
         onCompleteRef.current();
       }
@@ -135,7 +135,7 @@ export function DiceRollOverlay({
     return () => {
       window.clearInterval(cycleId);
       window.clearTimeout(landTimer);
-      window.clearTimeout(closeTimer);
+      if (closeTimer !== undefined) window.clearTimeout(closeTimer);
       window.removeEventListener('keydown', handleKey);
     };
   }, [roll, canOfferReroll]);
@@ -176,14 +176,18 @@ export function DiceRollOverlay({
 
   return (
     <div
-      onClick={() => onCompleteRef.current()}
+      onClick={() => {
+        if (!canOfferReroll || phase === 'landed') {
+          onCompleteRef.current();
+        }
+      }}
       role="dialog"
       aria-label={t('Rolagem de destino', 'Fate roll', 'Jet de destin')}
       className="fixed inset-0 z-[65] flex cursor-pointer items-center justify-center bg-black/55 backdrop-blur-sm"
     >
       <div
         onClick={(e) => {
-          if (canOfferReroll && phase === 'landed') {
+          if (canOfferReroll || phase === 'rolling') {
             e.stopPropagation();
           }
         }}
@@ -192,6 +196,12 @@ export function DiceRollOverlay({
         <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">
           {testTitle}
         </span>
+
+        {roll.actorName ? (
+          <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+            👤 {roll.actorName}
+          </span>
+        ) : null}
 
         {roll.opposedLabel ? (
           <span className="mt-1 text-[11px] font-medium text-[var(--text-secondary)]">
@@ -296,24 +306,42 @@ export function DiceRollOverlay({
               ) : null}
 
               {canOfferReroll ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRerollWithInspiration?.();
-                  }}
-                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-[#fbbf24]/50 bg-[#fbbf24]/15 px-3.5 py-2 text-xs font-semibold text-[#fbbf24] transition hover:bg-[#fbbf24]/25"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{t('Gastar Inspiração Heroica ★ · Rerrolar', 'Spend Heroic Inspiration ★ · Reroll', 'Dépenser Inspiration Héroïque ★ · Relancer')}</span>
-                </button>
+                <div className="mt-2.5 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRerollWithInspiration?.();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#fbbf24]/60 bg-[#fbbf24]/18 px-3.5 py-2 text-xs font-semibold text-[#fbbf24] transition hover:bg-[#fbbf24]/30"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{t('Gastar Inspiração Heroica ★ · Rerrolar', 'Spend Heroic Inspiration ★ · Reroll', 'Dépenser Inspiration Héroïque ★ · Relancer')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCompleteRef.current();
+                    }}
+                    className="inline-flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                  >
+                    {t('Aceitar Resultado e Continuar', 'Accept Result & Continue', 'Accepter et Continuer')}
+                  </button>
+                </div>
               ) : null}
             </div>
           )}
         </div>
 
         <span className="mt-2 text-[10px] text-[var(--text-muted)]">
-          {t('Clique ou Esc para continuar', 'Click or Esc to continue', 'Cliquez ou Échap pour continuer')}
+          {canOfferReroll && phase === 'landed'
+            ? t(
+                'Aguardando sua decisão (Inspiração disponível)',
+                'Waiting for your decision (Inspiration available)',
+                'En attente de votre décision (Inspiration disponible)',
+              )
+            : t('Clique ou Esc para continuar', 'Click or Esc to continue', 'Cliquez ou Échap pour continuer')}
         </span>
       </div>
     </div>

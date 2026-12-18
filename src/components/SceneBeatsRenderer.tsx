@@ -7,6 +7,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { RELATIONSHIP_META } from '../engine/rpgSystem';
+import { matchEmotionAsset } from '../engine/mediaPackEngine';
 import { useI18n } from '../i18n';
 import { getRelationshipLabel } from '../i18n/catalogLocalizers';
 import type { Campaign, NpcRecord, StoryBeat } from '../types/game';
@@ -240,9 +241,14 @@ export function SceneBeatsRenderer({
         const accentColor = isProtag
           ? 'var(--accent)'
           : relMeta?.color || 'var(--accent)';
-        const portraitUrl = isProtag
-          ? player.portraitUrl
-          : matchedNpc?.portraitUrl;
+        const emotionAsset = matchEmotionAsset(
+          campaign.mediaAssets,
+          speakerLabel,
+          beat.emotion,
+        );
+        const portraitUrl =
+          emotionAsset?.url ||
+          (isProtag ? player.portraitUrl : matchedNpc?.portraitUrl);
 
         // Phone / WhatsApp / SMS / Radio / Letter Message Card
         if (beat.kind === 'message') {

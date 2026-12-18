@@ -112,6 +112,7 @@ interface CharacterInventoryModalProps {
   language: LanguageId;
   initialCharacterId?: string | null;
   isGeneratingPortrait: boolean;
+  generatingNpcPortraitId?: string | null;
   onClose: () => void;
   onToggleEquipItem: (itemId: string) => void;
   onMoveItemStorage: (itemId: string, storage: ItemStorageLocation) => void;
@@ -141,7 +142,9 @@ interface CharacterInventoryModalProps {
       >
     >,
   ) => void;
+  onUpdateNpcProfile?: (npcId: string, patch: Partial<NpcRecord>) => void;
   onGeneratePortrait: () => void;
+  onGenerateNpcPortrait?: (npcId: string) => void;
   onOpenRespec?: () => void;
   onOpenNpcRespec?: (npcId: string) => void;
   onOpenLevelUpModal?: () => void;
@@ -198,6 +201,7 @@ export function CharacterInventoryModal({
   language,
   initialCharacterId,
   isGeneratingPortrait,
+  generatingNpcPortraitId,
   onClose,
   onToggleEquipItem,
   onMoveItemStorage,
@@ -220,7 +224,9 @@ export function CharacterInventoryModal({
   onSyncCompanionLevel,
   onSpendAttributePoint,
   onUpdatePlayerProfile,
+  onUpdateNpcProfile,
   onGeneratePortrait,
+  onGenerateNpcPortrait,
   onOpenRespec,
   onOpenNpcRespec,
   onOpenLevelUpModal,
@@ -229,6 +235,25 @@ export function CharacterInventoryModal({
 }: CharacterInventoryModalProps) {
   const [activeCharacterId, setActiveCharacterId] = useState<string>('player');
   const [selectedCompanionGearId, setSelectedCompanionGearId] = useState<string | null>(null);
+  const [draggingPayload, setDraggingPayload] = useState<{
+    source: 'pack' | 'slot';
+    itemId: string;
+    slot?: EquipSlot;
+  } | null>(null);
+  const [dragOverSlot, setDragOverSlot] = useState<EquipSlot | 'portrait' | null>(null);
+  const [dragOverPack, setDragOverPack] = useState(false);
+
+  const [editingNpcProfile, setEditingNpcProfile] = useState(false);
+  const [draftNpcName, setDraftNpcName] = useState('');
+  const [draftNpcRole, setDraftNpcRole] = useState('');
+  const [draftNpcAge, setDraftNpcAge] = useState('');
+  const [draftNpcHeight, setDraftNpcHeight] = useState('');
+  const [draftNpcAppearance, setDraftNpcAppearance] = useState('');
+  const [draftNpcPersonality, setDraftNpcPersonality] = useState('');
+
+  const [renamingCompanionGearId, setRenamingCompanionGearId] = useState<string | null>(null);
+  const [draftGearName, setDraftGearName] = useState('');
+  const [draftGearNote, setDraftGearNote] = useState('');
 
   const [mobileSection, setMobileSection] = useState<'doll' | 'pack' | 'stats'>(
     'pack',
@@ -453,11 +478,39 @@ export function CharacterInventoryModal({
     setEditingProfile(false);
   };
 
+  const startEditingNpcProfile = (npc: NpcRecord) => {
+    setDraftNpcName(npc.name);
+    setDraftNpcRole(npc.role);
+    setDraftNpcAge(npc.age ? String(npc.age) : '');
+    setDraftNpcHeight(npc.height ?? '');
+    setDraftNpcAppearance(npc.appearance ?? '');
+    setDraftNpcPersonality(npc.personality ?? '');
+    setEditingNpcProfile(true);
+  };
+
+  const saveNpcProfileEdits = (npc: NpcRecord) => {
+    const parsedAge = Number(draftNpcAge);
+    onUpdateNpcProfile?.(npc.id, {
+      name: draftNpcName.trim() || npc.name,
+      role: draftNpcRole.trim() || npc.role,
+      age:
+        draftNpcAge.trim() && Number.isFinite(parsedAge)
+          ? Math.max(12, Math.min(999, Math.round(parsedAge)))
+          : undefined,
+      height: draftNpcHeight.trim() || undefined,
+      appearance: draftNpcAppearance.trim() || undefined,
+      personality: draftNpcPersonality.trim() || undefined,
+    });
+    setEditingNpcProfile(false);
+  };
+
   useEffect(() => {
     if (!open) return;
     const initChar = initialCharacterId || 'player';
     setActiveCharacterId(initChar);
     setSelectedCompanionGearId(null);
+    setEditingNpcProfile(false);
+    setRenamingCompanionGearId(null);
     if (initChar !== 'player') {
       const firstLoose = campaign.player.inventory.find(
         (i) => (i.storage ?? 'carry') === 'carry' && Boolean(i.equipSlot) && !i.equipped,
@@ -467,6 +520,8 @@ export function CharacterInventoryModal({
   }, [open, initialCharacterId]);
 
   useEffect(() => {
+    setEditingNpcProfile(false);
+    setRenamingCompanionGearId(null);
     if (!open || activeCharacterId === 'player') return;
     const cur = campaign.player.inventory.find((i) => i.id === selectedItemId);
     if (!cur || cur.equipped) {
@@ -606,6 +661,17 @@ export function CharacterInventoryModal({
     Math.min(100, (player.xp / Math.max(1, player.xpToNextLevel)) * 100),
   );
 
+  const handleDropPackItemOnActiveCharacter = (itemId: string) => {
+    if (isEnded) return;
+    const draggedItem = player.inventory.find((i) => i.id === itemId);
+    if (!draggedItem || !draggedItem.equipSlot) return;
+    if (activeNpc && onEquipItemToNpc) {
+      onEquipItemToNpc(activeNpc.id, draggedItem.id);
+    } else if (!draggedItem.equipped) {
+      onToggleEquipItem(draggedItem.id);
+    }
+  };
+
   const renderSlotTile = (slot: EquipSlot) => {
     const item = activeEquippedBySlot(slot);
     const SlotIcon = SLOT_ICON[slot];
@@ -614,15 +680,49 @@ export function CharacterInventoryModal({
       item &&
         (activeNpc ? selectedCompanionGearId === item.id : selectedItem?.id === item.id),
     );
+    const isDropHighlight = dragOverSlot === slot;
 
     return (
       <button
         key={slot}
         type="button"
+        draggable={!isEnded && Boolean(item)}
+        onDragStart={(e) => {
+          if (!item || isEnded) return;
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', item.id);
+          setDraggingPayload({ source: 'slot', itemId: item.id, slot });
+        }}
+        onDragEnd={() => {
+          setDraggingPayload(null);
+          setDragOverSlot(null);
+          setDragOverPack(false);
+        }}
+        onDragOver={(e) => {
+          if (isEnded || draggingPayload?.source !== 'pack') return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverSlot !== slot) setDragOverSlot(slot);
+        }}
+        onDragLeave={() => {
+          if (dragOverSlot === slot) setDragOverSlot(null);
+        }}
+        onDrop={(e) => {
+          if (isEnded) return;
+          e.preventDefault();
+          const droppedId =
+            draggingPayload?.source === 'pack'
+              ? draggingPayload.itemId
+              : e.dataTransfer.getData('text/plain');
+          setDraggingPayload(null);
+          setDragOverSlot(null);
+          if (droppedId) handleDropPackItemOnActiveCharacter(droppedId);
+        }}
         onClick={() => {
           if (!item) return;
           if (activeNpc) {
             setSelectedCompanionGearId((prev) => (prev === item.id ? null : item.id));
+            setRenamingCompanionGearId(null);
           } else {
             setSelectedItemId(item.id);
             setStorageTab((item.storage ?? 'carry') === 'base' ? 'base' : 'carry');
@@ -630,20 +730,22 @@ export function CharacterInventoryModal({
         }}
         title={
           item
-            ? `${getEquipSlotLabel(slot, language)}: ${item.name}`
-            : `${getEquipSlotLabel(slot, language)} (${t('Vazio', 'Empty', 'Vide')})`
+            ? `${getEquipSlotLabel(slot, language)}: ${item.name} · ${t('Arraste para a mochila para desequipar', 'Drag to pack to unequip', 'Glisser vers le sac pour retirer')}`
+            : `${getEquipSlotLabel(slot, language)} (${t('Vazio · solte um item aqui', 'Empty · drop an item here', 'Vide · déposer un objet ici')})`
         }
         style={{
-          borderColor: isSelected
+          borderColor: isDropHighlight || isSelected
             ? 'var(--accent)'
             : item && rarity && item.rarity !== 'common'
               ? rarity.color
               : undefined,
         }}
         className={`group flex flex-col items-center justify-center rounded-2xl border p-2 text-center transition ${
-          item
-            ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-sm hover:brightness-110'
-            : 'border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 opacity-75'
+          isDropHighlight
+            ? 'bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
+            : item
+              ? 'cursor-grab border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-sm hover:brightness-110 active:cursor-grabbing'
+              : 'border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 opacity-75'
         }`}
       >
         <div
@@ -942,7 +1044,7 @@ export function CharacterInventoryModal({
                     >
                       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                          {t('Equipamento', 'Gear', 'Équipement')} · {activeNpc.name}
+                          {t('Visual & Equipamento', 'Visual & Gear', 'Apparence & Équipement')} · {activeNpc.name}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono-tech inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300">
@@ -955,20 +1057,42 @@ export function CharacterInventoryModal({
                           <span className="font-mono-tech rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
                             {t('BP', 'PB', 'BM')} +{activeNpcCombatProf.pb}
                           </span>
+                          {onGenerateNpcPortrait && !isEnded ? (
+                            <button
+                              type="button"
+                              disabled={generatingNpcPortraitId === activeNpc.id}
+                              onClick={() => onGenerateNpcPortrait(activeNpc.id)}
+                              title={t(
+                                `Gerar retrato atualizado de ${activeNpc.name} com equipamentos`,
+                                `Generate updated portrait of ${activeNpc.name} wearing gear`,
+                                `Générer un portrait de ${activeNpc.name} avec équipement`,
+                              )}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:bg-[var(--accent-soft)] disabled:opacity-45"
+                            >
+                              <Camera
+                                className={`h-3 w-3 ${generatingNpcPortraitId === activeNpc.id ? 'animate-spin' : ''}`}
+                              />
+                              <span>
+                                {generatingNpcPortraitId === activeNpc.id
+                                  ? t('Gerando...', 'Generating...', 'Génération...')
+                                  : t('Retrato c/ Gear', 'Portrait w/ Gear', 'Portrait équipé')}
+                              </span>
+                            </button>
+                          ) : null}
                         </div>
                       </div>
 
                       <div className="mb-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-2.5 py-1.5 text-[10px] text-[var(--text-secondary)]">
                         {t(
-                          'Selecione um item da mochila ao lado para equipar em',
-                          'Select an item from the pack to equip on',
-                          'Sélectionnez un objet du sac pour l’équiper sur',
+                          'Arraste um item da mochila para um slot ou para o retrato de',
+                          'Drag a pack item onto a slot or portrait for',
+                          'Glissez un objet du sac sur un emplacement ou sur le portrait de',
                         )}{' '}
                         <strong className="text-[var(--text-primary)]">{activeNpc.name}</strong>
                         {t(
-                          ', ou clique em um slot equipado abaixo para remover.',
-                          ', or click an equipped slot below to unequip.',
-                          ', ou cliquez sur un emplacement équipé ci-dessous pour le retirer.',
+                          ', dê duplo clique na mochila, ou arraste do slot para remover.',
+                          ', double-click in the pack, or drag out of a slot to unequip.',
+                          ', double-cliquez dans le sac ou glissez hors d’un emplacement.',
                         )}
                       </div>
 
@@ -980,7 +1104,33 @@ export function CharacterInventoryModal({
                           {renderSlotTile('utility')}
                         </div>
 
-                        <div className="relative flex min-h-[260px] flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-gradient-to-b from-[var(--bg-elevated)] via-[var(--bg-surface)] to-[var(--bg-canvas)] shadow-inner">
+                        <div
+                          onDragOver={(e) => {
+                            if (isEnded || draggingPayload?.source !== 'pack') return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverSlot !== 'portrait') setDragOverSlot('portrait');
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverSlot === 'portrait') setDragOverSlot(null);
+                          }}
+                          onDrop={(e) => {
+                            if (isEnded) return;
+                            e.preventDefault();
+                            const droppedId =
+                              draggingPayload?.source === 'pack'
+                                ? draggingPayload.itemId
+                                : e.dataTransfer.getData('text/plain');
+                            setDraggingPayload(null);
+                            setDragOverSlot(null);
+                            if (droppedId) handleDropPackItemOnActiveCharacter(droppedId);
+                          }}
+                          className={`relative flex min-h-[260px] flex-col overflow-hidden rounded-2xl border bg-gradient-to-b from-[var(--bg-elevated)] via-[var(--bg-surface)] to-[var(--bg-canvas)] shadow-inner transition ${
+                            dragOverSlot === 'portrait'
+                              ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]'
+                              : 'border-[var(--border-strong)]'
+                          }`}
+                        >
                           <div className="relative flex-1 overflow-hidden">
                             {activeNpc.portraitUrl ? (
                               <img
@@ -1029,27 +1179,100 @@ export function CharacterInventoryModal({
                       </div>
 
                       {inspectedGear ? (
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/45 bg-[var(--bg-surface)] px-3 py-2 text-xs">
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[var(--text-primary)]">
-                              {inspectedGear.name}
+                        <div className="mt-3 space-y-2 rounded-xl border border-[var(--accent)]/45 bg-[var(--bg-surface)] px-3 py-2.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {inspectedGear.name}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {getEquipSlotLabel(inspectedGear.equipSlot ?? 'utility', language)}
+                                {inspectedGear.note ? ` · ${inspectedGear.note}` : ''}
+                              </div>
                             </div>
-                            <div className="text-[10px] text-[var(--text-muted)]">
-                              {getEquipSlotLabel(inspectedGear.equipSlot ?? 'utility', language)}
-                              {inspectedGear.note ? ` · ${inspectedGear.note}` : ''}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {!isEnded && onUpdateNpcProfile ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (renamingCompanionGearId === inspectedGear.id) {
+                                      setRenamingCompanionGearId(null);
+                                    } else {
+                                      setDraftGearName(inspectedGear.name);
+                                      setDraftGearNote(inspectedGear.note ?? '');
+                                      setRenamingCompanionGearId(inspectedGear.id);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  <span>{t('Renomear', 'Rename', 'Renommer')}</span>
+                                </button>
+                              ) : null}
+                              {!isEnded && onUnequipItemFromNpc ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUnequipItemFromNpc(activeNpc.id, inspectedGear.id);
+                                    setSelectedCompanionGearId(null);
+                                    setRenamingCompanionGearId(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-400/45 bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
+                                >
+                                  {t('Desequipar p/ Mochila', 'Unequip to Pack', 'Déséquiper vers le sac')}
+                                </button>
+                              ) : null}
                             </div>
                           </div>
-                          {!isEnded && onUnequipItemFromNpc ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onUnequipItemFromNpc(activeNpc.id, inspectedGear.id);
-                                setSelectedCompanionGearId(null);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-400/45 bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
-                            >
-                              {t('Desequipar p/ Mochila', 'Unequip to Pack', 'Déséquiper vers le sac')}
-                            </button>
+
+                          {renamingCompanionGearId === inspectedGear.id && onUpdateNpcProfile ? (
+                            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                <input
+                                  type="text"
+                                  value={draftGearName}
+                                  onChange={(e) => setDraftGearName(e.target.value)}
+                                  placeholder={t('Novo nome do item...', 'New item name...', 'Nouveau nom...')}
+                                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                                />
+                                <input
+                                  type="text"
+                                  value={draftGearNote}
+                                  onChange={(e) => setDraftGearNote(e.target.value)}
+                                  placeholder={t('Descrição / nota opcional...', 'Optional note...', 'Note optionnelle...')}
+                                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                                />
+                              </div>
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setRenamingCompanionGearId(null)}
+                                  className="rounded-lg border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
+                                >
+                                  {t('Cancelar', 'Cancel', 'Annuler')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextGear = npcGear.map((g) =>
+                                      g.id === inspectedGear.id
+                                        ? {
+                                            ...g,
+                                            name: draftGearName.trim() || g.name,
+                                            note: draftGearNote.trim() || undefined,
+                                          }
+                                        : g,
+                                    );
+                                    onUpdateNpcProfile(activeNpc.id, { equippedItems: nextGear });
+                                    setRenamingCompanionGearId(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold text-[#111] hover:brightness-110"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  {t('Salvar', 'Save', 'Enregistrer')}
+                                </button>
+                              </div>
+                            </div>
                           ) : null}
                         </div>
                       ) : null}
@@ -1064,12 +1287,32 @@ export function CharacterInventoryModal({
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent)]">
                           <Award className="h-3.5 w-3.5" />
-                          {t('Build & Atributos', 'Build & Attributes', 'Build & Attributs')} · {activeNpc.name}
+                          {t('Build & Biometria', 'Build & Biometrics', 'Build & Biométrie')} · {activeNpc.name}
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
                             {npcLevel >= MAX_LEVEL ? 'MAX' : `${npcXp}/${npcNextXp} XP`}
                           </span>
+                          {onUpdateNpcProfile && !isEnded ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                editingNpcProfile
+                                  ? setEditingNpcProfile(false)
+                                  : startEditingNpcProfile(activeNpc)
+                              }
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition ${
+                                editingNpcProfile
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
+                              }`}
+                            >
+                              <Pencil className="h-2.5 w-2.5" />
+                              {editingNpcProfile
+                                ? t('Fechar', 'Close', 'Fermer')
+                                : t('Editar', 'Edit', 'Modifier')}
+                            </button>
+                          ) : null}
                           {isDnd && !isEnded && onOpenNpcRespec ? (
                             <button
                               type="button"
@@ -1092,6 +1335,119 @@ export function CharacterInventoryModal({
                           style={{ width: `${npcXpPct}%` }}
                         />
                       </div>
+
+                      {editingNpcProfile ? (
+                        <div className="animate-tab-fade mb-3 space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-3 text-xs">
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block">
+                              <span className="text-[10px] text-[var(--text-muted)]">
+                                {t('Nome do Companheiro', 'Companion Name', 'Nom du compagnon')}
+                              </span>
+                              <input
+                                type="text"
+                                value={draftNpcName}
+                                onChange={(e) => setDraftNpcName(e.target.value)}
+                                className="mt-0.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-[10px] text-[var(--text-muted)]">
+                                {t('Papel / Ocupação', 'Role / Occupation', 'Rôle / Occupation')}
+                              </span>
+                              <input
+                                type="text"
+                                value={draftNpcRole}
+                                onChange={(e) => setDraftNpcRole(e.target.value)}
+                                className="mt-0.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block">
+                              <span className="text-[10px] text-[var(--text-muted)]">
+                                {t('Idade', 'Age', 'Âge')}
+                              </span>
+                              <input
+                                type="number"
+                                min={12}
+                                max={999}
+                                value={draftNpcAge}
+                                onChange={(e) => setDraftNpcAge(e.target.value)}
+                                placeholder={t('Ex.: 26', 'e.g. 26', 'Ex. : 26')}
+                                className="mt-0.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-[10px] text-[var(--text-muted)]">
+                                {t('Altura (ex.: 1,72m)', 'Height (e.g. 1.72m)', 'Taille (ex. : 1,72m)')}
+                              </span>
+                              <input
+                                type="text"
+                                value={draftNpcHeight}
+                                onChange={(e) => setDraftNpcHeight(e.target.value)}
+                                placeholder={t('1,72m', '1.72m', '1,72m')}
+                                className="mt-0.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                              />
+                            </label>
+                          </div>
+
+                          <label className="block">
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {t('Aparência / Detalhes Físicos (Opcional)', 'Appearance / Physical Details (Optional)', 'Apparence / Détails physiques')}
+                            </span>
+                            <input
+                              type="text"
+                              value={draftNpcAppearance}
+                              onChange={(e) => setDraftNpcAppearance(e.target.value)}
+                              className="mt-0.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                            />
+                          </label>
+
+                          <label className="block">
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {t('Personalidade (Opcional)', 'Personality (Optional)', 'Personnalité')}
+                            </span>
+                            <input
+                              type="text"
+                              value={draftNpcPersonality}
+                              onChange={(e) => setDraftNpcPersonality(e.target.value)}
+                              className="mt-0.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                            />
+                          </label>
+
+                          <div className="flex justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingNpcProfile(false)}
+                              className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]"
+                            >
+                              {t('Cancelar', 'Cancel', 'Annuler')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveNpcProfileEdits(activeNpc)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold text-[#111] hover:brightness-110"
+                            >
+                              <Check className="h-3 w-3" />
+                              {t('Salvar Ficha', 'Save Sheet', 'Enregistrer')}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-secondary)]">
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5">
+                            <Ruler className="h-2.5 w-2.5 text-[var(--accent)]" />
+                            {activeNpc.height
+                              ? `${t('Altura:', 'Height:', 'Taille :')} ${activeNpc.height}`
+                              : t('Altura não definida', 'Height not set', 'Taille non définie')}
+                          </span>
+                          <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5">
+                            {activeNpc.role}
+                            {activeNpc.age ? ` · ${activeNpc.age}` : ''}
+                          </span>
+                        </div>
+                      )}
 
                       {isDnd ? (
                         <div className="mb-2.5 flex flex-wrap gap-1.5 text-[10px]">
@@ -1386,7 +1742,33 @@ export function CharacterInventoryModal({
                 </div>
 
                 {/* Center Character Portrait with clean PV footer */}
-                <div className="relative flex min-h-[260px] flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-gradient-to-b from-[var(--bg-elevated)] via-[var(--bg-surface)] to-[var(--bg-canvas)] shadow-inner">
+                <div
+                  onDragOver={(e) => {
+                    if (isEnded || draggingPayload?.source !== 'pack') return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverSlot !== 'portrait') setDragOverSlot('portrait');
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverSlot === 'portrait') setDragOverSlot(null);
+                  }}
+                  onDrop={(e) => {
+                    if (isEnded) return;
+                    e.preventDefault();
+                    const droppedId =
+                      draggingPayload?.source === 'pack'
+                        ? draggingPayload.itemId
+                        : e.dataTransfer.getData('text/plain');
+                    setDraggingPayload(null);
+                    setDragOverSlot(null);
+                    if (droppedId) handleDropPackItemOnActiveCharacter(droppedId);
+                  }}
+                  className={`relative flex min-h-[260px] flex-col overflow-hidden rounded-2xl border bg-gradient-to-b from-[var(--bg-elevated)] via-[var(--bg-surface)] to-[var(--bg-canvas)] shadow-inner transition ${
+                    dragOverSlot === 'portrait'
+                      ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]'
+                      : 'border-[var(--border-strong)]'
+                  }`}
+                >
                   <div className="relative flex-1 overflow-hidden">
                     {player.portraitUrl ? (
                       <img
@@ -2989,7 +3371,35 @@ export function CharacterInventoryModal({
                 </div>
 
                 {/* INDEPENDENTLY SCROLLABLE ITEM GRID */}
-                <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 p-3">
+                <div
+                  onDragOver={(e) => {
+                    if (isEnded || draggingPayload?.source !== 'slot') return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (!dragOverPack) setDragOverPack(true);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverPack) setDragOverPack(false);
+                  }}
+                  onDrop={(e) => {
+                    if (isEnded || draggingPayload?.source !== 'slot') return;
+                    e.preventDefault();
+                    const itemId = draggingPayload.itemId;
+                    setDraggingPayload(null);
+                    setDragOverPack(false);
+                    if (activeNpc && onUnequipItemFromNpc) {
+                      onUnequipItemFromNpc(activeNpc.id, itemId);
+                      setSelectedCompanionGearId(null);
+                    } else {
+                      onToggleEquipItem(itemId);
+                    }
+                  }}
+                  className={`min-h-0 flex-1 overflow-y-auto rounded-2xl border bg-[var(--bg-canvas)]/45 p-3 transition ${
+                    dragOverPack
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/35 ring-2 ring-[var(--accent)]'
+                      : 'border-[var(--border-subtle)]'
+                  }`}
+                >
                   {filteredItems.length === 0 ? (
                     <div className="flex h-full min-h-[160px] flex-col items-center justify-center text-center text-xs text-[var(--text-muted)]">
                       {storageTab === 'base' ? (
@@ -3035,7 +3445,27 @@ export function CharacterInventoryModal({
                           <button
                             key={item.id}
                             type="button"
+                            draggable={!isEnded && Boolean(item.equipSlot)}
+                            onDragStart={(e) => {
+                              if (isEnded || !item.equipSlot) return;
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', item.id);
+                              setDraggingPayload({ source: 'pack', itemId: item.id });
+                            }}
+                            onDragEnd={() => {
+                              setDraggingPayload(null);
+                              setDragOverSlot(null);
+                              setDragOverPack(false);
+                            }}
                             onClick={() => setSelectedItemId(item.id)}
+                            onDoubleClick={() => {
+                              if (isEnded || !item.equipSlot) return;
+                              if (activeNpc && onEquipItemToNpc) {
+                                onEquipItemToNpc(activeNpc.id, item.id);
+                              } else {
+                                onToggleEquipItem(item.id);
+                              }
+                            }}
                             style={{
                               borderColor: isSelected
                                 ? 'var(--accent)'
@@ -3044,6 +3474,8 @@ export function CharacterInventoryModal({
                                   : undefined,
                             }}
                             className={`relative flex flex-col items-center rounded-2xl border p-2.5 text-center transition ${
+                              !isEnded && item.equipSlot ? 'cursor-grab active:cursor-grabbing' : ''
+                            } ${
                               isSelected
                                 ? 'bg-[var(--accent-soft)] shadow-md ring-1 ring-[var(--accent)]'
                                 : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
