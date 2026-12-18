@@ -18,6 +18,8 @@ import type { ApiHealthStatus } from '../services/storyApi';
 import type {
   AppSettings,
   DifficultyId,
+  GeminiModelId,
+  GeminiThinkingLevel,
   LanguageId,
   NarrativePerspective,
   NarrativeStyle,
@@ -785,46 +787,180 @@ export function SettingsDrawer({
                   {tr('Modelo Narrativo Principal', 'Primary Narrative Model', 'Modèle Narratif Principal')}
                 </label>
                 <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ geminiModel: 'gemini-3.8-flash' })}
-                    className={`w-full rounded-xl border p-3 text-left transition ${
-                      settings.geminiModel === 'gemini-3.8-flash'
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold">Gemini 3.8 Flash</span>
-                      <span className="rounded bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[10px] text-[var(--accent)]">
-                        {tr('Recomendado', 'Recommended', 'Recommandé')}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      {tr('Rápido, fluido e equilibrado para turnos dinâmicos com JSON estruturado.', 'Fast, fluid, and balanced for dynamic structured turns.', 'Rapide, fluide et équilibré pour des tours structurés.')}
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ geminiModel: 'gemini-4-argon' })}
-                    className={`w-full rounded-xl border p-3 text-left transition ${
-                      settings.geminiModel === 'gemini-4-argon'
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold">Gemini 4 Argon</span>
-                      <span className="rounded bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                        {tr('Diretor Épico', 'Epic Director', 'Directeur Épique')}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      {tr('Raciocínio profundo para tramas intrincadas de mistério, política e psicologia.', 'Deep reasoning for intricate mystery, politics, and psychology.', 'Raisonnement profond pour intrigues complexes et psychologie.')}
-                    </p>
-                  </button>
+                  {(
+                    [
+                      {
+                        id: 'gemini-3.8-flash' as GeminiModelId,
+                        name: 'Gemini 3.8 Flash',
+                        badge: tr('Padrão Rápido', 'Fast Default', 'Défaut Rapide'),
+                        badgeAccent: true,
+                        price: '$0.75 / $3.75 · 1M',
+                        desc: tr(
+                          'Ágil e barato até 31/12/2026 ($1.50/$7.50 após). Ideal para turnos rápidos.',
+                          'Fast and affordable through Dec 31, 2026 ($1.50/$7.50 after). Great for quick turns.',
+                          'Rapide et abordable jusqu’au 31/12/2026 ($1.50/$7.50 ensuite). Idéal pour des tours rapides.',
+                        ),
+                      },
+                      {
+                        id: 'gemini-helium' as GeminiModelId,
+                        name: 'Gemini Helium',
+                        badge: tr('Novo · -40% Tokens', 'New · -40% Tokens', 'Nouveau · -40% Jetons'),
+                        badgeAccent: true,
+                        price: '$1.50 / $7.50 · 1M',
+                        desc: tr(
+                          'Sucessor do Hydrogen: mais inteligente que o Flash e economiza ~40% dos tokens de saída/raciocínio.',
+                          'Successor to Hydrogen: smarter than Flash and cuts ~40% of output/thinking tokens.',
+                          'Successeur d’Hydrogen : plus intelligent que Flash avec ~40% de jetons de sortie en moins.',
+                        ),
+                      },
+                      {
+                        id: 'gemini-4-neon' as GeminiModelId,
+                        name: 'Gemini 4 Neon',
+                        badge: tr('Melhor RPG & Diálogo', 'Best RPG & Dialogue', 'Meilleur JDR & Dialogue'),
+                        badgeAccent: false,
+                        price: '$3.00 / $15.00 · 1M',
+                        desc: tr(
+                          'Salto nítido em subtexto, personalidade dos companheiros, memória e tramas de longo prazo.',
+                          'Noticeable leap in subtext, companion personality, memory, and long-term intrigue.',
+                          'Bond net en sous-texte, personnalité des compagnons, mémoire et intrigues longues.',
+                        ),
+                      },
+                      {
+                        id: 'gemini-4-carbon' as GeminiModelId,
+                        name: 'Gemini 4 Carbon',
+                        badge: tr('Máximo Raciocínio (ex-Argon)', 'Max Reasoning (ex-Argon)', 'Raisonnement Max (ex-Argon)'),
+                        badgeAccent: false,
+                        price: '$4.00 / $20.00 · 1M',
+                        desc: tr(
+                          'Modelo mais profundo e deliberado para mistérios complexos, política e decisões táticas pesadas.',
+                          'Deepest, most deliberate model for intricate mysteries, politics, and heavy tactical stakes.',
+                          'Modèle le plus profond pour mystères complexes, politique et enjeux tactiques élevés.',
+                        ),
+                      },
+                      {
+                        id: 'gemini-3.5-flash-lite' as GeminiModelId,
+                        name: 'Gemini 3.5 Flash-Lite',
+                        badge: tr('Ultra Econômico', 'Ultra Budget', 'Ultra Économique'),
+                        badgeAccent: false,
+                        price: '$0.30 / $2.50 · 1M',
+                        desc: tr(
+                          'Menor custo por turno para jogar à vontade com cenas mais leves e diretas.',
+                          'Lowest cost per turn for casual high-volume play with lighter scenes.',
+                          'Coût minimal par tour pour jouer abondamment avec des scènes plus légères.',
+                        ),
+                      },
+                    ]
+                  ).map((item) => {
+                    const active = settings.geminiModel === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ geminiModel: item.id })}
+                        className={`w-full rounded-xl border p-3 text-left transition ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-sm font-semibold text-[var(--text-primary)]">
+                            {item.name}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono-tech rounded bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                              {item.price}
+                            </span>
+                            <span
+                              className={`rounded bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[10px] ${
+                                item.badgeAccent || active
+                                  ? 'text-[var(--accent)]'
+                                  : 'text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-xs text-[var(--text-muted)]">
+                          {item.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
+              </div>
+
+              {/* Thinking / Reasoning Level */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                    {tr('Nível de Raciocínio (Thinking)', 'Reasoning Level (Thinking)', 'Niveau de Raisonnement (Thinking)')}
+                  </label>
+                  <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">
+                    {settings.geminiThinkingLevel ?? 'low'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {(
+                    [
+                      {
+                        id: 'minimal' as GeminiThinkingLevel,
+                        label: tr('Mínimo', 'Minimal', 'Minimal'),
+                        hint: tr('Mais rápido', 'Fastest', 'Plus rapide'),
+                      },
+                      {
+                        id: 'low' as GeminiThinkingLevel,
+                        label: tr('Baixo', 'Low', 'Bas'),
+                        hint: tr('Recomendado', 'Recommended', 'Recommandé'),
+                      },
+                      {
+                        id: 'medium' as GeminiThinkingLevel,
+                        label: tr('Médio', 'Medium', 'Moyen'),
+                        hint: tr('+ Coerência', '+ Coherence', '+ Cohérence'),
+                      },
+                      {
+                        id: 'high' as GeminiThinkingLevel,
+                        label: tr('Alto', 'High', 'Élevé'),
+                        hint: tr('Profundo/Caro', 'Deep/Costly', 'Profond/Coûteux'),
+                      },
+                    ]
+                  ).map((lvl) => {
+                    const currentLevel = settings.geminiThinkingLevel ?? 'low';
+                    const active = currentLevel === lvl.id;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ geminiThinkingLevel: lvl.id })}
+                        className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">{lvl.label}</div>
+                        <div className="text-[10px] opacity-75">{lvl.hint}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-muted)]">
+                  {tr(
+                    'Tokens de raciocínio são cobrados na tarifa de saída. Use Baixo ou Médio no chat.',
+                    'Thinking tokens are billed at the output rate. Use Low or Medium for live chat.',
+                    'Les jetons de réflexion sont facturés au tarif de sortie. Privilégiez Bas ou Moyen.',
+                  )}
+                  {(settings.geminiThinkingLevel ?? 'low') === 'minimal' &&
+                  (settings.geminiModel === 'gemini-4-neon' ||
+                    settings.geminiModel === 'gemini-4-carbon')
+                    ? ` ${tr(
+                        '(Neon e Carbon usam Baixo como mínimo automático.)',
+                        '(Neon and Carbon automatically use Low as their minimum.)',
+                        '(Neon et Carbon utilisent Bas comme minimum automatique.)',
+                      )}`
+                    : ''}
+                </p>
               </div>
 
               {/* Full AI Response Customization */}

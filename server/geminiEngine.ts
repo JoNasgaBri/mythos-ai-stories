@@ -42,6 +42,8 @@ import type {
   FactionStanding,
   ForgeWorldRequest,
   ForgedWorldBlueprint,
+  GeminiModelId,
+  GeminiThinkingLevel,
   IllustrationKind,
   IllustrationResponse,
   ItemCategory,
@@ -854,23 +856,32 @@ const PERSPECTIVE_DIRECTIVE: Record<NarrativePerspective, string> = {
 };
 
 function resolveGenerationConfig(
-  model: 'gemini-3.8-flash' | 'gemini-4-argon',
+  model: GeminiModelId,
+  requestedThinking: GeminiThinkingLevel = 'low',
 ): {
   max_output_tokens: number;
-  thinking_level: 'low' | 'medium';
+  thinking_level: GeminiThinkingLevel;
 } {
-  if (model === 'gemini-4-argon') {
-    return {
-      max_output_tokens: 32768,
-      thinking_level: 'low',
-    };
-  }
-  // Thinking tokens share the max_output_tokens pool on Gemini 3.8 Flash;
-  // keeping thinking_level="low" with a generous 16k ceiling prevents JSON truncation
-  // and keeps mobile/web turns fast and affordable.
+  // Gemini 4 Neon and Carbon do not support `minimal`; clamp cleanly to `low`
+  const effectiveThinking: GeminiThinkingLevel =
+    requestedThinking === 'minimal' &&
+    (model === 'gemini-4-neon' || model === 'gemini-4-carbon')
+      ? 'low'
+      : requestedThinking;
+
+  const isFrontier = model === 'gemini-4-neon' || model === 'gemini-4-carbon';
+  const maxOutputTokens =
+    effectiveThinking === 'high'
+      ? 49152
+      : effectiveThinking === 'medium'
+        ? 32768
+        : isFrontier
+          ? 24576
+          : 16384;
+
   return {
-    max_output_tokens: 16384,
-    thinking_level: 'low',
+    max_output_tokens: maxOutputTokens,
+    thinking_level: effectiveThinking,
   };
 }
 
@@ -1423,10 +1434,11 @@ function normalizeTurnBeatsAndNarration(
 
 export async function generateStoryStart(
   apiKey: string,
-  model: 'gemini-3.8-flash' | 'gemini-4-argon',
+  model: GeminiModelId,
   campaign: Campaign,
   length: ResponseLength,
   narrationPrefs?: Partial<AiNarrationPreferences>,
+  thinkingLevel: GeminiThinkingLevel = 'low',
 ): Promise<StoryTurnResponse> {
   const client = new GoogleGenAI({ apiKey });
   const systemInstruction = buildSystemInstruction(
@@ -1467,7 +1479,7 @@ export async function generateStoryStart(
       mime_type: 'application/json',
       schema: TURN_RESPONSE_SCHEMA,
     },
-    generation_config: resolveGenerationConfig(model),
+    generation_config: resolveGenerationConfig(model, thinkingLevel),
   });
 
   const parsed = parseStructuredJson<Omit<StoryTurnResponse, 'engineUsed' | 'interactionId'>>(
@@ -1494,7 +1506,7 @@ const CO_AUTHOR_TURN_PATTERN =
 
 export async function generateStoryTurn(
   apiKey: string,
-  model: 'gemini-3.8-flash' | 'gemini-4-argon',
+  model: GeminiModelId,
   campaign: Campaign,
   playerAction: string,
   diceRoll: DiceRollResult | undefined,
@@ -1502,6 +1514,7 @@ export async function generateStoryTurn(
   crisisMode?: 'survival_test' | 'breaking_point',
   narrationPrefs?: Partial<AiNarrationPreferences>,
   clashRoundContext?: string,
+  thinkingLevel: GeminiThinkingLevel = 'low',
 ): Promise<StoryTurnResponse> {
   const client = new GoogleGenAI({ apiKey });
   const systemInstruction = buildSystemInstruction(
@@ -1554,7 +1567,7 @@ export async function generateStoryTurn(
       mime_type: 'application/json',
       schema: TURN_RESPONSE_SCHEMA,
     },
-    generation_config: resolveGenerationConfig(model),
+    generation_config: resolveGenerationConfig(model, thinkingLevel),
   });
 
   const parsed = parseStructuredJson<Omit<StoryTurnResponse, 'engineUsed' | 'interactionId'>>(
@@ -1756,9 +1769,10 @@ export async function generateJournalSummary(
 
 export async function generateCampaignEpilogue(
   apiKey: string,
-  model: 'gemini-3.8-flash' | 'gemini-4-argon',
+  model: GeminiModelId,
   campaign: Campaign,
   outcome: 'fallen' | 'victory',
+  thinkingLevel: GeminiThinkingLevel = 'low',
 ): Promise<EpilogueResponse> {
   const client = new GoogleGenAI({ apiKey });
   const outcomeDirective =
@@ -1781,7 +1795,7 @@ export async function generateCampaignEpilogue(
       mime_type: 'application/json',
       schema: EPILOGUE_SCHEMA,
     },
-    generation_config: resolveGenerationConfig(model),
+    generation_config: resolveGenerationConfig(model, thinkingLevel),
   });
 
   const parsed = parseStructuredJson<{ title: string; summary: string; finalWords: string }>(
@@ -2161,8 +2175,9 @@ type RawForgedBlueprint = Omit<ForgedWorldBlueprint, 'engineUsed'>;
 
 export async function generateForgedWorld(
   apiKey: string,
-  model: 'gemini-3.8-flash' | 'gemini-4-argon',
+  model: GeminiModelId,
   req: ForgeWorldRequest,
+  thinkingLevel: GeminiThinkingLevel = 'low',
 ): Promise<ForgedWorldBlueprint> {
   const client = new GoogleGenAI({ apiKey });
   const fallbackTheme: WorldThemeId =
@@ -2201,7 +2216,7 @@ export async function generateForgedWorld(
       mime_type: 'application/json',
       schema: FORGED_WORLD_SCHEMA,
     },
-    generation_config: resolveGenerationConfig(model),
+    generation_config: resolveGenerationConfig(model, thinkingLevel),
   });
 
   const parsed = parseStructuredJson<Partial<RawForgedBlueprint>>(

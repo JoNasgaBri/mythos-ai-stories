@@ -6,6 +6,8 @@ import type {
   CraftRequest,
   DiceRollResult,
   ForgeWorldRequest,
+  GeminiModelId,
+  GeminiThinkingLevel,
   LanguageId,
   OrgOperation,
   OrgOperationOutcomeGrade,
@@ -86,13 +88,44 @@ function resolveApiKey(req: IncomingMessage, env: MiddlewareEnv): string {
   return env.GEMINI_API_KEY?.trim() ?? '';
 }
 
+const VALID_MODELS = new Set<GeminiModelId>([
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-helium',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+]);
+
+function normalizeModelId(raw?: string): GeminiModelId | null {
+  if (!raw) return null;
+  if (raw === 'gemini-4-argon') return 'gemini-4-carbon';
+  if (VALID_MODELS.has(raw as GeminiModelId)) {
+    return raw as GeminiModelId;
+  }
+  return null;
+}
+
 function resolveModel(
   requested: string | undefined,
   env: MiddlewareEnv,
-): 'gemini-3.8-flash' | 'gemini-4-argon' {
-  if (requested === 'gemini-4-argon') return 'gemini-4-argon';
-  if (env.GEMINI_MODEL === 'gemini-4-argon' && !requested) return 'gemini-4-argon';
-  return 'gemini-3.8-flash';
+): GeminiModelId {
+  return (
+    normalizeModelId(requested) ??
+    normalizeModelId(env.GEMINI_MODEL) ??
+    'gemini-3.8-flash'
+  );
+}
+
+function resolveThinkingLevel(requested?: string): GeminiThinkingLevel {
+  if (
+    requested === 'minimal' ||
+    requested === 'low' ||
+    requested === 'medium' ||
+    requested === 'high'
+  ) {
+    return requested;
+  }
+  return 'low';
 }
 
 export function createAiMiddleware(env: MiddlewareEnv) {
@@ -137,6 +170,7 @@ export function createAiMiddleware(env: MiddlewareEnv) {
           responseLength?: ResponseLength;
           narrationPrefs?: Partial<AiNarrationPreferences>;
           model?: string;
+          thinkingLevel?: string;
         }>(req);
         const result = await generateStoryStart(
           apiKey,
@@ -144,6 +178,7 @@ export function createAiMiddleware(env: MiddlewareEnv) {
           body.campaign,
           body.responseLength ?? body.narrationPrefs?.responseLength ?? 'literary',
           body.narrationPrefs,
+          resolveThinkingLevel(body.thinkingLevel),
         );
         sendJson(res, 200, result);
         return;
@@ -157,6 +192,7 @@ export function createAiMiddleware(env: MiddlewareEnv) {
           responseLength?: ResponseLength;
           narrationPrefs?: Partial<AiNarrationPreferences>;
           model?: string;
+          thinkingLevel?: string;
           crisisMode?: 'survival_test' | 'breaking_point';
           clashRoundContext?: string;
         }>(req);
@@ -170,6 +206,7 @@ export function createAiMiddleware(env: MiddlewareEnv) {
           body.crisisMode,
           body.narrationPrefs,
           body.clashRoundContext,
+          resolveThinkingLevel(body.thinkingLevel),
         );
         sendJson(res, 200, result);
         return;
@@ -215,12 +252,14 @@ export function createAiMiddleware(env: MiddlewareEnv) {
           campaign: Campaign;
           outcome: 'fallen' | 'victory';
           model?: string;
+          thinkingLevel?: string;
         }>(req);
         const result = await generateCampaignEpilogue(
           apiKey,
           resolveModel(body.model, env),
           body.campaign,
           body.outcome ?? 'victory',
+          resolveThinkingLevel(body.thinkingLevel),
         );
         sendJson(res, 200, result);
         return;
@@ -253,11 +292,13 @@ export function createAiMiddleware(env: MiddlewareEnv) {
         const body = await readJsonBody<{
           request: ForgeWorldRequest;
           model?: string;
+          thinkingLevel?: string;
         }>(req);
         const result = await generateForgedWorld(
           apiKey,
           resolveModel(body.model, env),
           body.request,
+          resolveThinkingLevel(body.thinkingLevel),
         );
         sendJson(res, 200, result);
         return;

@@ -693,8 +693,12 @@ export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const parsed = JSON.parse(raw) as Partial<AppSettings> & { geminiModel?: string };
+    const merged: AppSettings = { ...DEFAULT_SETTINGS, ...parsed } as AppSettings;
+    if ((parsed.geminiModel as string) === 'gemini-4-argon') {
+      merged.geminiModel = 'gemini-4-carbon';
+    }
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }

@@ -937,6 +937,15 @@ export interface SaveSlot {
   snapshot: Campaign;
 }
 
+export type GeminiModelId =
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.8-flash'
+  | 'gemini-helium'
+  | 'gemini-4-neon'
+  | 'gemini-4-carbon';
+
+export type GeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
 export interface AppSettings {
   language: LanguageId;
   difficulty: DifficultyId;
@@ -958,7 +967,8 @@ export interface AppSettings {
   ambientSoundEnabled: boolean;
   ambientVolume: number;
   geminiApiKey: string;
-  geminiModel: 'gemini-3.8-flash' | 'gemini-4-argon';
+  geminiModel: GeminiModelId;
+  geminiThinkingLevel?: GeminiThinkingLevel;
   forceDemoMode: boolean;
   useClassicDndNames?: boolean;
 }

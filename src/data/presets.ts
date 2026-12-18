@@ -1477,6 +1477,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ambientVolume: 0.35,
   geminiApiKey: '',
   geminiModel: 'gemini-3.8-flash',
+  geminiThinkingLevel: 'low',
   forceDemoMode: false,
   useClassicDndNames: false,
 };

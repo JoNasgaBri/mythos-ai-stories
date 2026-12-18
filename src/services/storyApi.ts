@@ -246,6 +246,7 @@ export async function requestStoryStart(
           customAiInstructions: settings.customAiInstructions,
         },
         model: settings.geminiModel,
+        thinkingLevel: settings.geminiThinkingLevel ?? 'low',
       },
       settings,
     );
@@ -279,6 +280,7 @@ export async function requestStoryTurn(
           customAiInstructions: settings.customAiInstructions,
         },
         model: settings.geminiModel,
+        thinkingLevel: settings.geminiThinkingLevel ?? 'low',
         crisisMode,
         clashRoundContext,
       },
@@ -348,6 +350,7 @@ export async function requestCampaignEpilogue(
         campaign: stripHeavyMediaForApi(campaign),
         outcome,
         model: settings.geminiModel,
+        thinkingLevel: settings.geminiThinkingLevel ?? 'low',
       },
       settings,
     );
@@ -367,7 +370,7 @@ export async function requestForgeWorld(
   if (shouldUseGemini(settings, health)) {
     return postJson<ForgedWorldBlueprint>(
       '/api/story/forge',
-      { request, model: settings.geminiModel },
+      { request, model: settings.geminiModel, thinkingLevel: settings.geminiThinkingLevel ?? 'low' },
       settings,
     );
   }
