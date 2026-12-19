@@ -1478,6 +1478,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: '',
   geminiModel: 'gemini-3.8-flash',
   geminiThinkingLevel: 'low',
+  backgroundStyle: 'aurora_gemini',
   forceDemoMode: false,
   useClassicDndNames: false,
 };

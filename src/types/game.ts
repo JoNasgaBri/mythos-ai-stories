@@ -946,6 +946,8 @@ export type GeminiModelId =
 
 export type GeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 
+export type BackgroundStyleId = 'aurora_gemini' | 'aurora_aureus' | 'classic';
+
 export interface AppSettings {
   language: LanguageId;
   difficulty: DifficultyId;
@@ -969,6 +971,7 @@ export interface AppSettings {
   geminiApiKey: string;
   geminiModel: GeminiModelId;
   geminiThinkingLevel?: GeminiThinkingLevel;
+  backgroundStyle?: BackgroundStyleId;
   forceDemoMode: boolean;
   useClassicDndNames?: boolean;
 }

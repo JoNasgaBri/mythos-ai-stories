@@ -44,6 +44,7 @@ import { WeatherAtmosphere } from './components/WeatherAtmosphere';
 import { WorkbenchModal } from './components/WorkbenchModal';
 import { WorldForge } from './components/WorldForge';
 import { WorldMapModal } from './components/WorldMapModal';
+import { AuroraBackground } from './components/AuroraBackground';
 import type { ZenRailMode } from './components/ZenLeftRail';
 import { createInstantDemoCampaign } from './data/presets';
 import type { TourStep } from './data/tourSteps';
@@ -8413,17 +8414,33 @@ export function App() {
       )
     : 1;
 
+  const bgStyle = settings.backgroundStyle ?? 'aurora_gemini';
+  const activeBgTheme =
+    view === 'stage' && activeCampaign
+      ? activeCampaign.world.primaryTheme
+      : previewTheme;
+
   return (
     <I18nProvider language={settings.language}>
       <div
       className={
         view === 'stage'
-          ? 'relative flex h-dvh flex-col overflow-hidden'
-          : 'relative min-h-dvh'
+          ? 'relative isolate flex h-dvh flex-col overflow-hidden'
+          : 'relative isolate min-h-dvh'
       }
     >
-      <div className="mythos-ambient" />
-      <div className="mythos-grain" />
+      {bgStyle === 'classic' ? (
+        <>
+          <div className="mythos-ambient" />
+          <div className="mythos-grain" />
+        </>
+      ) : (
+        <AuroraBackground
+          variant={bgStyle}
+          theme={activeBgTheme}
+          colorMode={settings.colorMode}
+        />
+      )}
       {view === 'stage' && activeCampaign ? (
         <WeatherAtmosphere
           weatherType={activeCampaign.worldClock?.weatherType}
@@ -8483,8 +8500,12 @@ export function App() {
           campaigns={campaigns}
           language={settings.language}
           previewTheme={previewTheme}
+          backgroundStyle={bgStyle}
           defaultDifficulty={settings.difficulty}
           pwa={pwa}
+          onSelectBackgroundStyle={(backgroundStyle) =>
+            updateSettings({ backgroundStyle })
+          }
           onOpenIosInstallGuide={() => setIosInstallGuideOpen(true)}
           onInstalledApp={() =>
             pushToast(

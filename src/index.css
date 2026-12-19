@@ -1052,3 +1052,40 @@ a,
     linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
   background-size: 33.333% 33.333%;
 }
+
+/* ==========================================================================
+   MYTHOS AuroraBackground — CSS Mesh Gradient Fallback Motion
+   ========================================================================== */
+@keyframes auroraFloat1 {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(6%, 8%, 0) scale(1.1); }
+}
+
+@keyframes auroraFloat2 {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-7%, 5%, 0) scale(1.08); }
+}
+
+@keyframes auroraFloat3 {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(5%, -7%, 0) scale(1.12); }
+}
+
+@keyframes auroraFloat4 {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-5%, -6%, 0) scale(0.94); }
+}
+
+.aurora-blob-1 { animation: auroraFloat1 22s ease-in-out infinite; }
+.aurora-blob-2 { animation: auroraFloat2 26s ease-in-out infinite; }
+.aurora-blob-3 { animation: auroraFloat3 20s ease-in-out infinite; }
+.aurora-blob-4 { animation: auroraFloat4 28s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob-1,
+  .aurora-blob-2,
+  .aurora-blob-3,
+  .aurora-blob-4 {
+    animation: none !important;
+  }
+}

@@ -18,6 +18,7 @@ import { DIFFICULTIES, UI_COPY, WORLD_THEMES } from '../data/presets';
 import { useI18n } from '../i18n';
 import type { PwaState } from '../hooks/usePwaInstall';
 import type {
+  BackgroundStyleId,
   Campaign,
   DifficultyId,
   LanguageId,
@@ -30,8 +31,10 @@ interface SanctuaryHomeProps {
   campaigns: Campaign[];
   language: LanguageId;
   previewTheme: WorldThemeId;
+  backgroundStyle?: BackgroundStyleId;
   defaultDifficulty: DifficultyId;
   pwa?: PwaState;
+  onSelectBackgroundStyle?: (style: BackgroundStyleId) => void;
   onOpenIosInstallGuide?: () => void;
   onInstalledApp?: () => void;
   onSelectPreviewTheme: (theme: WorldThemeId) => void;
@@ -53,8 +56,10 @@ export function SanctuaryHome({
   campaigns,
   language,
   previewTheme,
+  backgroundStyle = 'aurora_gemini',
   defaultDifficulty,
   pwa,
+  onSelectBackgroundStyle,
   onOpenIosInstallGuide,
   onInstalledApp,
   onSelectPreviewTheme,
@@ -93,7 +98,11 @@ export function SanctuaryHome({
       {/* Hero Banner */}
       <section
         ref={heroSectionRef}
-        className="relative overflow-hidden rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/90 p-7 shadow-[var(--shadow-elevated)] backdrop-blur-md sm:p-12"
+        className={`relative overflow-hidden rounded-3xl border border-[var(--border-strong)] p-7 shadow-[var(--shadow-elevated)] transition-colors duration-500 sm:p-12 ${
+          backgroundStyle === 'classic'
+            ? 'bg-[var(--bg-surface)]/90 backdrop-blur-md'
+            : 'bg-[var(--bg-surface)]/78 backdrop-blur-xl'
+        }`}
       >
         {/* Soft non-interactive golden corner ambient glow behind the orb */}
         <div
@@ -267,6 +276,7 @@ export function SanctuaryHome({
           <div className="order-first flex flex-col items-center justify-center lg:order-last">
             <AureusOrbCanvas
               theme={previewTheme}
+              backgroundStyle={backgroundStyle}
               pointerContainerRef={heroSectionRef}
               ariaLabel={tr(
                 'Orbe interativo do Sistema Áureo — mova o mouse ou clique para pulsar cores',
@@ -282,6 +292,43 @@ export function SanctuaryHome({
                 'Système Doré · Cliquer pour pulser',
               )}
             </span>
+
+            {onSelectBackgroundStyle ? (
+              <div className="mt-3 inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/65 p-1 backdrop-blur-md">
+                {(
+                  [
+                    {
+                      id: 'aurora_gemini' as BackgroundStyleId,
+                      label: tr('Aurora Gemini', 'Gemini Aurora', 'Aurore Gemini'),
+                    },
+                    {
+                      id: 'aurora_aureus' as BackgroundStyleId,
+                      label: tr('Aurora Áurea', 'Aureus Aurora', 'Aurore Dorée'),
+                    },
+                    {
+                      id: 'classic' as BackgroundStyleId,
+                      label: tr('Clássico', 'Classic', 'Classique'),
+                    },
+                  ]
+                ).map((opt) => {
+                  const active = backgroundStyle === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onSelectBackgroundStyle(opt.id)}
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition ${
+                        active
+                          ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold shadow-sm'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
         </div>
 

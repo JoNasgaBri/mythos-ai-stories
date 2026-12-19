@@ -17,6 +17,7 @@ import type { PwaState } from '../hooks/usePwaInstall';
 import type { ApiHealthStatus } from '../services/storyApi';
 import type {
   AppSettings,
+  BackgroundStyleId,
   DifficultyId,
   GeminiModelId,
   GeminiThinkingLevel,
@@ -541,6 +542,67 @@ export function SettingsDrawer({
                       {tr('Leitura limpa estilo livro impresso', 'Crisp printed-book reading', 'Lecture claire façon livre imprimé')}
                     </div>
                   </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  {tr('Fundo Animado (Luz Líquida / Aurora UI)', 'Animated Backdrop (Liquid Light / Aurora UI)', 'Arrière-plan Animé (Lumière Liquide / Aurora)')}
+                </label>
+                <div className="space-y-2">
+                  {(
+                    [
+                      {
+                        id: 'aurora_gemini' as BackgroundStyleId,
+                        title: tr('Aurora Gemini (Luz Líquida)', 'Gemini Aurora (Liquid Light)', 'Aurore Gemini (Lumière Liquide)'),
+                        desc: tr(
+                          'Shader WebGL fluido em azul, roxo e ciano reativo ao mouse, sincronizado com o Sistema Áureo.',
+                          'Fluid WebGL blue, violet & cyan shader reacting to cursor, synced with the Aureus System.',
+                          'Shader WebGL fluide bleu, violet & cyan réactif au curseur, synchronisé avec le Système Doré.',
+                        ),
+                      },
+                      {
+                        id: 'aurora_aureus' as BackgroundStyleId,
+                        title: tr('Aurora Áurea (Camaleão do Mundo)', 'Aureus Aurora (World Chameleon)', 'Aurore Dorée (Caméléon du Monde)'),
+                        desc: tr(
+                          'Luz líquida em ouro antigo, âmbar e violeta adaptada às cores do tema atual da campanha.',
+                          'Liquid light in antique gold, amber & violet tuned to your active world theme.',
+                          'Lumière liquide or antique, ambre & violet adaptée au thème actuel du monde.',
+                        ),
+                      },
+                      {
+                        id: 'classic' as BackgroundStyleId,
+                        title: tr('Clássico Editorial', 'Classic Editorial', 'Classique Éditorial'),
+                        desc: tr(
+                          'Gradiente atmosférico estático minimalista com foco total em leitura e economia máxima de GPU.',
+                          'Minimalist static ambient gradient focused on pure reading and zero GPU load.',
+                          'Dégradé statique minimaliste axé sur la lecture pure et économie GPU maximale.',
+                        ),
+                      },
+                    ]
+                  ).map((bg) => {
+                    const currentBg = settings.backgroundStyle ?? 'aurora_gemini';
+                    const active = currentBg === bg.id;
+                    return (
+                      <button
+                        key={bg.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ backgroundStyle: bg.id })}
+                        className={`w-full rounded-xl border p-3 text-left transition ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="text-sm font-semibold text-[var(--text-primary)]">
+                          {bg.title}
+                        </div>
+                        <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+                          {bg.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

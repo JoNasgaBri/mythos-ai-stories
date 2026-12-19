@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import type { WorldThemeId } from '../types/game';
+import type { BackgroundStyleId, WorldThemeId } from '../types/game';
 
 interface AureusOrbCanvasProps {
   theme: WorldThemeId;
+  backgroundStyle?: BackgroundStyleId;
   pointerContainerRef?: React.RefObject<HTMLElement | null>;
   className?: string;
   ariaLabel?: string;
@@ -86,6 +87,22 @@ const THEME_PALETTES: Record<WorldThemeId, PaletteSet> = {
       [146, 64, 14],   // Terracotta Gold
     ],
   },
+};
+
+// Special Aureus + Gemini Aurora synergy palette: Champagne Gold meets Gemini Blue/Violet/Cyan
+const GEMINI_AURORA_AUREUS_PALETTE: PaletteSet = {
+  dark: [
+    [246, 211, 101], // Champagne Gold
+    [96, 165, 250],  // Gemini Electric Blue
+    [167, 139, 250], // Aurora Violet
+    [34, 211, 238],  // Luminous Cyan
+  ],
+  light: [
+    [184, 128, 22],  // Burnished Gold
+    [37, 99, 235],   // Sapphire Blue
+    [109, 40, 217],  // Royal Violet
+    [8, 145, 178],   // Deep Cyan
+  ],
 };
 
 interface OrbParticle {
@@ -211,6 +228,7 @@ function samplePalette(
 
 export function AureusOrbCanvas({
   theme,
+  backgroundStyle = 'aurora_gemini',
   pointerContainerRef,
   className = '',
   ariaLabel = 'Interactive Aureus Orb',
@@ -219,18 +237,22 @@ export function AureusOrbCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const themeRef = useRef<WorldThemeId>(theme);
   const prevThemeRef = useRef<WorldThemeId>(theme);
+  const backgroundStyleRef = useRef<BackgroundStyleId>(backgroundStyle);
+  const prevBgStyleRef = useRef<BackgroundStyleId>(backgroundStyle);
   const themePulseRef = useRef<number>(0);
   const colorPhaseBoostRef = useRef<number>(0);
   const rippleProgressRef = useRef<number>(-1);
 
   useEffect(() => {
     themeRef.current = theme;
-    if (prevThemeRef.current !== theme) {
+    backgroundStyleRef.current = backgroundStyle;
+    if (prevThemeRef.current !== theme || prevBgStyleRef.current !== backgroundStyle) {
       prevThemeRef.current = theme;
+      prevBgStyleRef.current = backgroundStyle;
       themePulseRef.current = 1;
       rippleProgressRef.current = 0;
     }
-  }, [theme]);
+  }, [theme, backgroundStyle]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -368,7 +390,10 @@ export function AureusOrbCanvas({
       const cx = width * 0.5;
       const cy = height * 0.5;
       const baseRadius = Math.min(width, height) * 0.31;
-      const paletteSet = THEME_PALETTES[themeRef.current];
+      const paletteSet =
+        backgroundStyleRef.current === 'aurora_gemini'
+          ? GEMINI_AURORA_AUREUS_PALETTE
+          : THEME_PALETTES[themeRef.current];
       const stops = isLightMode ? paletteSet.light : paletteSet.dark;
 
       const globalPhase =
@@ -663,6 +688,7 @@ export function AureusOrbCanvas({
     rippleProgressRef.current = 0;
     themePulseRef.current = 1;
     colorPhaseBoostRef.current += 0.25;
+    window.dispatchEvent(new CustomEvent('mythos:aurora-pulse'));
   };
 
   return (
