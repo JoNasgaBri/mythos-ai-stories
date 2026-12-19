@@ -278,10 +278,15 @@ export function SanctuaryHome({
               theme={previewTheme}
               backgroundStyle={backgroundStyle}
               pointerContainerRef={heroSectionRef}
+              tooltip={tr(
+                'Clique para pulsar · Clique 6x rápido para Supernova Áurea!',
+                'Click to pulse · Click 6x fast for Aureus Supernova!',
+                'Cliquez pour pulser · Cliquez 6x vite pour Supernova Dorée !',
+              )}
               ariaLabel={tr(
-                'Orbe interativo do Sistema Áureo — mova o mouse ou clique para pulsar cores',
-                'Interactive Aureus System orb — move cursor or click to pulse colors',
-                'Orbe interactif du Système Doré — déplacez le curseur ou cliquez pour pulser',
+                'Orbe interativo do Sistema Áureo — mova o mouse, clique para pulsar ou clique várias vezes rápido para explodir estrelas',
+                'Interactive Aureus System orb — move cursor, click to pulse, or click rapidly to burst stars across the page',
+                'Orbe interactif du Système Doré — déplacez le curseur, cliquez pour pulser ou cliquez rapidement pour faire éclater les étoiles',
               )}
               className="h-[210px] w-[210px] sm:h-[250px] sm:w-[250px] lg:h-[330px] lg:w-[330px] xl:h-[390px] xl:w-[390px]"
             />

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { BackgroundStyleId, WorldThemeId } from '../types/game';
 
 interface AureusOrbCanvasProps {
@@ -7,6 +8,7 @@ interface AureusOrbCanvasProps {
   pointerContainerRef?: React.RefObject<HTMLElement | null>;
   className?: string;
   ariaLabel?: string;
+  tooltip?: string;
 }
 
 type RgbTuple = [number, number, number];
@@ -105,6 +107,8 @@ const GEMINI_AURORA_AUREUS_PALETTE: PaletteSet = {
   ],
 };
 
+type SupernovaPhase = 'idle' | 'imploding' | 'exploded' | 'returning';
+
 interface OrbParticle {
   kind: 'sphere' | 'ring1' | 'ring2';
   bx: number;
@@ -119,6 +123,15 @@ interface OrbParticle {
   dy: number;
   vx: number;
   vy: number;
+  // Fullscreen viewport coordinates & wander/return state during Supernova
+  sx: number;
+  sy: number;
+  svx: number;
+  svy: number;
+  wanderFreq: number;
+  wanderPhase: number;
+  returnDelay: number;
+  swirlDir: number;
 }
 
 interface ProjectedPoint {
@@ -139,6 +152,12 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const SPHERE_COUNT = 260;
 const RING1_COUNT = 48;
 const RING2_COUNT = 42;
+
+const IMPLODE_DURATION = 0.26;
+const EXPLODE_DURATION = 5.4;
+const RETURN_DURATION = 3.85;
+const CLICK_WINDOW_MS = 2800;
+const SUPERNOVA_CLICK_THRESHOLD = 6;
 
 function createParticles(): OrbParticle[] {
   const list: OrbParticle[] = [];
@@ -162,6 +181,14 @@ function createParticles(): OrbParticle[] {
       dy: 0,
       vx: 0,
       vy: 0,
+      sx: 0,
+      sy: 0,
+      svx: 0,
+      svy: 0,
+      wanderFreq: 0.65 + ((i * 29) % 70) / 100,
+      wanderPhase: (i * 1.13) % (Math.PI * 2),
+      returnDelay: ((i * 41) % 100) / 100 * 1.85,
+      swirlDir: i % 2 === 0 ? 1 : -1,
     });
   }
 
@@ -181,6 +208,14 @@ function createParticles(): OrbParticle[] {
       dy: 0,
       vx: 0,
       vy: 0,
+      sx: 0,
+      sy: 0,
+      svx: 0,
+      svy: 0,
+      wanderFreq: 0.8 + ((i * 17) % 50) / 100,
+      wanderPhase: (i * 0.91) % (Math.PI * 2),
+      returnDelay: 0.25 + ((i * 31) % 100) / 100 * 1.5,
+      swirlDir: 1,
     });
   }
 
@@ -200,6 +235,14 @@ function createParticles(): OrbParticle[] {
       dy: 0,
       vx: 0,
       vy: 0,
+      sx: 0,
+      sy: 0,
+      svx: 0,
+      svy: 0,
+      wanderFreq: 0.75 + ((i * 33) % 55) / 100,
+      wanderPhase: (i * 1.47) % (Math.PI * 2),
+      returnDelay: 0.35 + ((i * 43) % 100) / 100 * 1.5,
+      swirlDir: -1,
     });
   }
 
@@ -215,7 +258,6 @@ function samplePalette(
   const idx = Math.floor(scaled) % 4;
   const nextIdx = (idx + 1) % 4;
   const frac = scaled - Math.floor(scaled);
-  // Smooth cosine blend between stops
   const blend = 0.5 - 0.5 * Math.cos(frac * Math.PI);
   const c1 = stops[idx];
   const c2 = stops[nextIdx];
@@ -232,21 +274,39 @@ export function AureusOrbCanvas({
   pointerContainerRef,
   className = '',
   ariaLabel = 'Interactive Aureus Orb',
+  tooltip,
 }: AureusOrbCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [supernovaActive, setSupernovaActive] = useState(false);
+
   const themeRef = useRef<WorldThemeId>(theme);
   const prevThemeRef = useRef<WorldThemeId>(theme);
   const backgroundStyleRef = useRef<BackgroundStyleId>(backgroundStyle);
   const prevBgStyleRef = useRef<BackgroundStyleId>(backgroundStyle);
+
   const themePulseRef = useRef<number>(0);
   const colorPhaseBoostRef = useRef<number>(0);
   const rippleProgressRef = useRef<number>(-1);
 
+  // Supernova state refs accessed smoothly by the single RAF loop
+  const phaseRef = useRef<SupernovaPhase>('idle');
+  const phaseTimeRef = useRef<number>(0);
+  const overchargeRef = useRef<number>(0);
+  const clickHistoryRef = useRef<number[]>([]);
+  const blastRingProgressRef = useRef<number>(-1);
+  const blastOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const reducedMotionRef = useRef<boolean>(false);
+
   useEffect(() => {
     themeRef.current = theme;
     backgroundStyleRef.current = backgroundStyle;
-    if (prevThemeRef.current !== theme || prevBgStyleRef.current !== backgroundStyle) {
+    if (
+      prevThemeRef.current !== theme ||
+      prevBgStyleRef.current !== backgroundStyle
+    ) {
       prevThemeRef.current = theme;
       prevBgStyleRef.current = backgroundStyle;
       themePulseRef.current = 1;
@@ -288,11 +348,20 @@ export function AureusOrbCanvas({
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
+
+      const overlay = overlayCanvasRef.current;
+      if (overlay) {
+        const vw = Math.max(1, window.innerWidth);
+        const vh = Math.max(1, window.innerHeight);
+        overlay.width = Math.round(vw * dpr);
+        overlay.height = Math.round(vh * dpr);
+      }
     };
     resizeCanvas();
 
     const resizeObserver = new ResizeObserver(() => resizeCanvas());
     resizeObserver.observe(wrapper);
+    window.addEventListener('resize', resizeCanvas);
 
     let isLightMode =
       document.documentElement.getAttribute('data-color-mode') === 'light';
@@ -306,13 +375,13 @@ export function AureusOrbCanvas({
     });
 
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let reducedMotion = motionQuery.matches;
+    reducedMotionRef.current = motionQuery.matches;
     const onMotionChange = (e: MediaQueryListEvent) => {
-      reducedMotion = e.matches;
+      reducedMotionRef.current = e.matches;
     };
     motionQuery.addEventListener('change', onMotionChange);
 
-    // Pointer tracking (hero-wide tilt + local canvas particle interaction)
+    // Hero & global pointer tracking
     let pointerNormX = 0;
     let pointerNormY = 0;
     let smoothNormX = 0;
@@ -320,14 +389,19 @@ export function AureusOrbCanvas({
     let cursorLocalX = -9999;
     let cursorLocalY = -9999;
     let pointerActive = false;
+    let globalCursorX = -9999;
+    let globalCursorY = -9999;
+    let globalPointerActive = false;
 
     const pointerTarget = pointerContainerRef?.current ?? canvas;
 
     const handlePointerMove = (e: PointerEvent) => {
       const containerRect = pointerTarget.getBoundingClientRect();
       if (containerRect.width > 0 && containerRect.height > 0) {
-        const nx = ((e.clientX - containerRect.left) / containerRect.width - 0.5) * 2;
-        const ny = ((e.clientY - containerRect.top) / containerRect.height - 0.5) * 2;
+        const nx =
+          ((e.clientX - containerRect.left) / containerRect.width - 0.5) * 2;
+        const ny =
+          ((e.clientY - containerRect.top) / containerRect.height - 0.5) * 2;
         pointerNormX = Math.max(-1, Math.min(1, nx));
         pointerNormY = Math.max(-1, Math.min(1, ny));
       }
@@ -348,16 +422,31 @@ export function AureusOrbCanvas({
       pointerActive = false;
     };
 
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      globalCursorX = e.clientX;
+      globalCursorY = e.clientY;
+      globalPointerActive = true;
+    };
+
+    const handleWindowPointerOut = () => {
+      globalPointerActive = false;
+    };
+
     pointerTarget.addEventListener('pointermove', handlePointerMove, {
       passive: true,
     });
     pointerTarget.addEventListener('pointerleave', handlePointerLeave, {
       passive: true,
     });
+    window.addEventListener('pointermove', handleWindowPointerMove, {
+      passive: true,
+    });
+    document.addEventListener('mouseleave', handleWindowPointerOut);
 
     let rafId = 0;
     let lastTimestamp = performance.now();
     let elapsedSec = 0;
+    let spinAccum = 0;
 
     const renderFrame = (now: number) => {
       if (document.visibilityState === 'hidden') {
@@ -368,19 +457,41 @@ export function AureusOrbCanvas({
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
+      const reducedMotion = reducedMotionRef.current;
+
       elapsedSec += reducedMotion ? dt * 0.25 : dt;
+      phaseTimeRef.current += dt;
+
+      // Decay idle overcharge smoothly when clicks stop
+      if (phaseRef.current === 'idle') {
+        overchargeRef.current = Math.max(
+          0,
+          overchargeRef.current * Math.exp(-0.9 * dt),
+        );
+      }
+      const overcharge = overchargeRef.current;
+      const speedMult =
+        phaseRef.current === 'imploding'
+          ? 3.8
+          : 1 + overcharge * 2.8;
+      spinAccum += (reducedMotion ? dt * 0.25 : dt) * speedMult;
 
       // Damped pointer tilt
       const tiltRate = 1 - Math.exp(-6.5 * dt);
       smoothNormX += (pointerNormX - smoothNormX) * tiltRate;
       smoothNormY += (pointerNormY - smoothNormY) * tiltRate;
 
-      // Decay pulse & advance shockwave ripple
       themePulseRef.current *= Math.exp(-3.2 * dt);
       if (rippleProgressRef.current >= 0) {
         rippleProgressRef.current += dt * 1.35;
         if (rippleProgressRef.current > 1.35) {
           rippleProgressRef.current = -1;
+        }
+      }
+      if (blastRingProgressRef.current >= 0) {
+        blastRingProgressRef.current += dt * 1.15;
+        if (blastRingProgressRef.current > 1.25) {
+          blastRingProgressRef.current = -1;
         }
       }
 
@@ -396,65 +507,77 @@ export function AureusOrbCanvas({
           : THEME_PALETTES[themeRef.current];
       const stops = isLightMode ? paletteSet.light : paletteSet.dark;
 
-      const globalPhase =
-        elapsedSec / 18 + colorPhaseBoostRef.current;
-
-      // Core ambient glow
+      const globalPhase = elapsedSec / 18 + colorPhaseBoostRef.current;
       const coreColor = samplePalette(stops, globalPhase);
       const secondaryColor = samplePalette(stops, globalPhase + 0.38);
+
+      // Core ambient glow (dims slightly while particles roam outside, flares during implosion)
+      const auraStrength =
+        phaseRef.current === 'exploded'
+          ? 0.42
+          : phaseRef.current === 'returning'
+            ? 0.42 + (phaseTimeRef.current / RETURN_DURATION) * 0.58
+            : 1 + overcharge * 0.55;
+
       const auraGrad = ctx.createRadialGradient(
         cx + smoothNormX * 14,
         cy + smoothNormY * 14,
-        baseRadius * 0.08,
+        baseRadius * 0.06,
         cx,
         cy,
-        baseRadius * 1.48,
+        baseRadius * (1.48 + overcharge * 0.16),
       );
       auraGrad.addColorStop(
         0,
         `rgba(${coreColor[0]}, ${coreColor[1]}, ${coreColor[2]}, ${
-          isLightMode ? 0.19 : 0.25
+          (isLightMode ? 0.19 : 0.26) * auraStrength
         })`,
       );
       auraGrad.addColorStop(
         0.52,
         `rgba(${secondaryColor[0]}, ${secondaryColor[1]}, ${secondaryColor[2]}, ${
-          isLightMode ? 0.08 : 0.11
+          (isLightMode ? 0.08 : 0.12) * auraStrength
         })`,
       );
       auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = auraGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseRadius * 1.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseRadius * 1.65, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rotation angles (gentle autonomous drift + pointer steering)
-      const yaw = elapsedSec * 0.28 + smoothNormX * 0.72;
+      // Rotation angles
+      const yaw = spinAccum * 0.28 + smoothNormX * 0.72;
       const pitch = Math.sin(elapsedSec * 0.19) * 0.22 - smoothNormY * 0.58;
       const cosYaw = Math.cos(yaw);
       const sinYaw = Math.sin(yaw);
       const cosPitch = Math.cos(pitch);
       const sinPitch = Math.sin(pitch);
 
-      // Ring tilts
-      const ring1Spin = elapsedSec * 0.42;
-      const ring2Spin = -elapsedSec * 0.33;
-      const tilt1 = 0.56 + smoothNormY * 0.18; // ~32 deg
-      const tilt2 = -0.91 + smoothNormX * 0.18; // ~-52 deg
+      const ring1Spin = spinAccum * 0.42;
+      const ring2Spin = -spinAccum * 0.33;
+      const tilt1 = 0.56 + smoothNormY * 0.18;
+      const tilt2 = -0.91 + smoothNormX * 0.18;
       const cosT1 = Math.cos(tilt1);
       const sinT1 = Math.sin(tilt1);
       const cosT2 = Math.cos(tilt2);
       const sinT2 = Math.sin(tilt2);
 
+      // Radius contraction during implosion anticipation
+      let sphereRadiusScale = 1;
+      if (phaseRef.current === 'imploding') {
+        const implodeT = Math.min(1, phaseTimeRef.current / IMPLODE_DURATION);
+        sphereRadiusScale = 1 - 0.46 * Math.sin((implodeT * Math.PI) / 2);
+      }
+
       const interactRadius = baseRadius * 0.92;
       const rippleR = rippleProgressRef.current;
       const pulseBoost = themePulseRef.current;
-
       const springK = 16;
       const damping = Math.exp(-8.5 * dt);
 
       const drawOrder: number[] = [];
 
+      // Always compute each particle's target position on the rotating sphere
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         let x = 0;
@@ -462,19 +585,22 @@ export function AureusOrbCanvas({
         let z = 0;
 
         if (p.kind === 'sphere') {
+          const jitter =
+            overcharge > 0.05 && !reducedMotion
+              ? 0.03 * overcharge * Math.sin(elapsedSec * 22 + p.phase * 5)
+              : 0;
           const breathe = reducedMotion
             ? 1
             : 1 +
               0.045 * Math.sin(elapsedSec * 1.15 + p.phase) +
-              pulseBoost * 0.08 * Math.sin(p.colorSeed * Math.PI * 4);
-          const x0 = p.bx * breathe;
-          const y0 = p.by * breathe;
-          const z0 = p.bz * breathe;
+              pulseBoost * 0.08 * Math.sin(p.colorSeed * Math.PI * 4) +
+              jitter;
+          const x0 = p.bx * breathe * sphereRadiusScale;
+          const y0 = p.by * breathe * sphereRadiusScale;
+          const z0 = p.bz * breathe * sphereRadiusScale;
 
-          // Yaw around Y
           const x1 = x0 * cosYaw - z0 * sinYaw;
           const z1 = x0 * sinYaw + z0 * cosYaw;
-          // Pitch around X
           const y2 = y0 * cosPitch - z1 * sinPitch;
           const z2 = y0 * sinPitch + z1 * cosPitch;
 
@@ -483,9 +609,8 @@ export function AureusOrbCanvas({
           z = z2 * baseRadius;
         } else if (p.kind === 'ring1') {
           const a = p.ringAngle + ring1Spin;
-          const rx = Math.cos(a) * p.ringRadius * baseRadius;
-          const rz = Math.sin(a) * p.ringRadius * baseRadius;
-          // Tilted elliptical orbit around X and Z
+          const rx = Math.cos(a) * p.ringRadius * baseRadius * sphereRadiusScale;
+          const rz = Math.sin(a) * p.ringRadius * baseRadius * sphereRadiusScale;
           const y1 = -rz * sinT1;
           const z1 = rz * cosT1;
           x = rx * cosYaw - z1 * sinYaw;
@@ -494,8 +619,8 @@ export function AureusOrbCanvas({
           z = y1 * sinPitch + zYaw * cosPitch;
         } else {
           const a = p.ringAngle + ring2Spin;
-          const ry = Math.cos(a) * p.ringRadius * baseRadius;
-          const rz = Math.sin(a) * p.ringRadius * baseRadius;
+          const ry = Math.cos(a) * p.ringRadius * baseRadius * sphereRadiusScale;
+          const rz = Math.sin(a) * p.ringRadius * baseRadius * sphereRadiusScale;
           const x1 = ry * sinT2;
           const y1 = ry * cosT2;
           x = x1 * cosYaw - rz * sinYaw;
@@ -504,54 +629,57 @@ export function AureusOrbCanvas({
           z = y1 * sinPitch + zYaw * cosPitch;
         }
 
-        // Perspective projection
         const fov = baseRadius * 3.8;
         const persp = fov / (fov - z);
         const basePx = cx + x * persp;
         const basePy = cy + y * persp;
 
-        // Cursor local magnetic swirl & shockwave impulse
         let targetDx = 0;
         let targetDy = 0;
         let nearCursor = false;
-        let sparkBoost = pulseBoost * 0.45;
+        let sparkBoost =
+          pulseBoost * 0.45 +
+          overcharge * 0.55 +
+          (phaseRef.current === 'imploding' ? 0.8 : 0);
 
-        if (!reducedMotion && pointerActive) {
-          const diffX = basePx - cursorLocalX;
-          const diffY = basePy - cursorLocalY;
-          const dist = Math.hypot(diffX, diffY);
-          if (dist < interactRadius && dist > 0.001) {
-            const influence = (1 - dist / interactRadius) ** 1.65;
-            nearCursor = influence > 0.28;
-            sparkBoost += influence;
-            const ux = diffX / dist;
-            const uy = diffY / dist;
-            // Gentle radial push + tangential golden vortex swirl
-            const swirlSign = p.kind === 'ring2' ? -1 : 1;
-            const radialPush = influence * 24;
-            const swirlPush = influence * 14 * swirlSign;
-            targetDx = ux * radialPush - uy * swirlPush;
-            targetDy = uy * radialPush + ux * swirlPush;
+        if (phaseRef.current === 'idle') {
+          if (!reducedMotion && pointerActive) {
+            const diffX = basePx - cursorLocalX;
+            const diffY = basePy - cursorLocalY;
+            const dist = Math.hypot(diffX, diffY);
+            if (dist < interactRadius && dist > 0.001) {
+              const influence = (1 - dist / interactRadius) ** 1.65;
+              nearCursor = influence > 0.28;
+              sparkBoost += influence;
+              const ux = diffX / dist;
+              const uy = diffY / dist;
+              const swirlSign = p.kind === 'ring2' ? -1 : 1;
+              targetDx = ux * influence * 24 - uy * influence * 14 * swirlSign;
+              targetDy = uy * influence * 24 + ux * influence * 14 * swirlSign;
+            }
           }
-        }
 
-        if (!reducedMotion && rippleR >= 0) {
-          const distCenter = Math.hypot(basePx - cx, basePy - cy) / (baseRadius * 1.4);
-          const waveBand = Math.exp(-((distCenter - rippleR) ** 2) * 26);
-          if (waveBand > 0.05 && distCenter > 0.01) {
-            const nx = (basePx - cx) / Math.max(1, Math.hypot(basePx - cx, basePy - cy));
-            const ny = (basePy - cy) / Math.max(1, Math.hypot(basePx - cx, basePy - cy));
-            targetDx += nx * waveBand * 22;
-            targetDy += ny * waveBand * 22;
-            sparkBoost += waveBand * 0.9;
+          if (!reducedMotion && rippleR >= 0) {
+            const rdx = basePx - cx;
+            const rdy = basePy - cy;
+            const rDist = Math.hypot(rdx, rdy);
+            const distCenter = rDist / (baseRadius * 1.4);
+            const waveBand = Math.exp(-((distCenter - rippleR) ** 2) * 26);
+            if (waveBand > 0.05 && rDist > 0.5) {
+              targetDx += (rdx / rDist) * waveBand * 22;
+              targetDy += (rdy / rDist) * waveBand * 22;
+              sparkBoost += waveBand * 0.9;
+            }
           }
-        }
 
-        // Critically damped spring displacement
-        p.vx = (p.vx + (targetDx - p.dx) * springK * dt) * damping;
-        p.vy = (p.vy + (targetDy - p.dy) * springK * dt) * damping;
-        p.dx += p.vx;
-        p.dy += p.vy;
+          p.vx = (p.vx + (targetDx - p.dx) * springK * dt) * damping;
+          p.vy = (p.vy + (targetDy - p.dy) * springK * dt) * damping;
+          p.dx += p.vx;
+          p.dy += p.vy;
+        } else if (phaseRef.current === 'imploding') {
+          p.dx *= Math.exp(-10 * dt);
+          p.dy *= Math.exp(-10 * dt);
+        }
 
         const px = basePx + p.dx;
         const py = basePy + p.dy;
@@ -572,7 +700,7 @@ export function AureusOrbCanvas({
           (isRing ? 1.15 : 1.38) *
           p.sizeWeight *
           (0.6 + depthNorm * 0.85) *
-          (1 + Math.min(0.8, sparkBoost * 0.55));
+          (1 + Math.min(0.85, sparkBoost * 0.5));
 
         const baseAlpha = isRing
           ? 0.24 + depthNorm * 0.52
@@ -598,67 +726,318 @@ export function AureusOrbCanvas({
         drawOrder.push(i);
       }
 
-      // Painter's depth sort (back to front)
       drawOrder.sort((a, b) => projected[a].pz - projected[b].pz);
 
-      // Delicate golden filament links between close front-facing particles near cursor
-      if (!reducedMotion && pointerActive) {
-        const activeIndices: number[] = [];
-        for (let k = drawOrder.length - 1; k >= 0 && activeIndices.length < 36; k--) {
-          const idx = drawOrder[k];
-          if (projected[idx].nearCursor && projected[idx].depthNorm > 0.45) {
-            activeIndices.push(idx);
+      // Phase transition: imploding -> exploded across the entire page
+      if (
+        phaseRef.current === 'imploding' &&
+        phaseTimeRef.current >= IMPLODE_DURATION
+      ) {
+        const rect = canvas.getBoundingClientRect();
+        const originX = rect.left + cx;
+        const originY = rect.top + cy;
+        blastOriginRef.current = { x: originX, y: originY };
+        blastRingProgressRef.current = 0;
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const pt = projected[i];
+          p.sx = rect.left + pt.px;
+          p.sy = rect.top + pt.py;
+
+          const outX = p.sx - originX;
+          const outY = p.sy - originY;
+          const outDist = Math.hypot(outX, outY);
+          const fallbackAngle = GOLDEN_ANGLE * i + elapsedSec;
+          const ux = outDist > 1 ? outX / outDist : Math.cos(fallbackAngle);
+          const uy = outDist > 1 ? outY / outDist : Math.sin(fallbackAngle);
+
+          // Varied speeds so some stars reach corners while others orbit mid-screen
+          const speed = 340 + ((i * 73) % 640);
+          const swirl = (90 + ((i * 31) % 160)) * p.swirlDir;
+          p.svx = ux * speed - uy * swirl;
+          p.svy = uy * speed + ux * swirl;
+        }
+
+        phaseRef.current = 'exploded';
+        phaseTimeRef.current = 0;
+        overchargeRef.current = 0;
+        window.dispatchEvent(
+          new CustomEvent('mythos:aurora-pulse', { detail: { strength: 1.7 } }),
+        );
+      }
+
+      // Draw local orb canvas (while idle or imploding) OR draw fullscreen roaming stars via portal
+      if (phaseRef.current === 'idle' || phaseRef.current === 'imploding') {
+        if (phaseRef.current === 'idle' && !reducedMotion && pointerActive) {
+          const activeIndices: number[] = [];
+          for (
+            let k = drawOrder.length - 1;
+            k >= 0 && activeIndices.length < 36;
+            k--
+          ) {
+            const idx = drawOrder[k];
+            if (projected[idx].nearCursor && projected[idx].depthNorm > 0.45) {
+              activeIndices.push(idx);
+            }
+          }
+          if (activeIndices.length >= 2) {
+            ctx.save();
+            ctx.lineWidth = 0.65;
+            const linkMaxDist = baseRadius * 0.36;
+            for (let i = 0; i < activeIndices.length; i++) {
+              const pA = projected[activeIndices[i]];
+              for (let j = i + 1; j < activeIndices.length; j++) {
+                const pB = projected[activeIndices[j]];
+                const d = Math.hypot(pA.px - pB.px, pA.py - pB.py);
+                if (d < linkMaxDist) {
+                  const lineAlpha =
+                    (1 - d / linkMaxDist) * (isLightMode ? 0.2 : 0.16);
+                  ctx.strokeStyle = `rgba(${pA.r}, ${pA.g}, ${pA.b}, ${lineAlpha.toFixed(3)})`;
+                  ctx.beginPath();
+                  ctx.moveTo(pA.px, pA.py);
+                  ctx.lineTo(pB.px, pB.py);
+                  ctx.stroke();
+                }
+              }
+            }
+            ctx.restore();
           }
         }
-        if (activeIndices.length >= 2) {
-          ctx.save();
-          ctx.lineWidth = 0.65;
-          const linkMaxDist = baseRadius * 0.36;
-          for (let i = 0; i < activeIndices.length; i++) {
-            const pA = projected[activeIndices[i]];
-            for (let j = i + 1; j < activeIndices.length; j++) {
-              const pB = projected[activeIndices[j]];
-              const d = Math.hypot(pA.px - pB.px, pA.py - pB.py);
-              if (d < linkMaxDist) {
-                const lineAlpha =
-                  (1 - d / linkMaxDist) * (isLightMode ? 0.2 : 0.16);
-                ctx.strokeStyle = `rgba(${pA.r}, ${pA.g}, ${pA.b}, ${lineAlpha.toFixed(3)})`;
-                ctx.beginPath();
-                ctx.moveTo(pA.px, pA.py);
-                ctx.lineTo(pB.px, pB.py);
-                ctx.stroke();
+
+        ctx.save();
+        ctx.globalCompositeOperation = isLightMode ? 'source-over' : 'lighter';
+        for (let k = 0; k < drawOrder.length; k++) {
+          const pt = projected[drawOrder[k]];
+          if (pt.depthNorm > 0.56 || pt.sparkBoost > 0.25) {
+            const haloRadius = pt.radius * (isLightMode ? 2.1 : 2.8);
+            const haloAlpha = pt.alpha * (isLightMode ? 0.14 : 0.18);
+            ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${haloAlpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(pt.px, pt.py, haloRadius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${pt.alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(pt.px, pt.py, pt.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        // Phase: 'exploded' or 'returning' — render across entire viewport via Portal canvas
+        const overlay = overlayCanvasRef.current;
+        const rect = canvas.getBoundingClientRect();
+        const vw = Math.max(1, window.innerWidth);
+        const vh = Math.max(1, window.innerHeight);
+
+        if (overlay) {
+          const expectedW = Math.round(vw * dpr);
+          const expectedH = Math.round(vh * dpr);
+          if (overlay.width !== expectedW || overlay.height !== expectedH) {
+            overlay.width = expectedW;
+            overlay.height = expectedH;
+          }
+        }
+
+        const octx = overlay?.getContext('2d') ?? null;
+        if (octx && overlay) {
+          octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          octx.clearRect(0, 0, vw, vh);
+
+          // Expanding shockwave ring from the orb blast center
+          if (blastRingProgressRef.current >= 0) {
+            const prog = blastRingProgressRef.current;
+            const ringR = prog * Math.max(vw, vh) * 0.72;
+            const ringAlpha = Math.max(0, (1 - prog / 1.25) * 0.35);
+            if (ringAlpha > 0.005) {
+              octx.save();
+              octx.strokeStyle = `rgba(${coreColor[0]}, ${coreColor[1]}, ${coreColor[2]}, ${ringAlpha.toFixed(3)})`;
+              octx.lineWidth = 2.2 * (1 - prog * 0.6);
+              octx.beginPath();
+              octx.arc(
+                blastOriginRef.current.x,
+                blastOriginRef.current.y,
+                ringR,
+                0,
+                Math.PI * 2,
+              );
+              octx.stroke();
+              octx.restore();
+            }
+          }
+
+          const cursorInfluenceRadius = 150;
+          const margin = 14;
+          const nearOverlayIndices: number[] = [];
+
+          octx.save();
+          octx.globalCompositeOperation = isLightMode ? 'source-over' : 'lighter';
+
+          for (let k = 0; k < drawOrder.length; k++) {
+            const idx = drawOrder[k];
+            const p = particles[idx];
+            const pt = projected[idx];
+
+            if (phaseRef.current === 'exploded') {
+              // Fluid drag settles burst into firefly-like cruising speed
+              const drag = Math.exp(-1.55 * dt);
+              p.svx *= drag;
+              p.svy *= drag;
+
+              // Gentle organic wandering drift
+              const wAngle =
+                elapsedSec * p.wanderFreq +
+                p.wanderPhase +
+                Math.sin(elapsedSec * 0.4 + p.phase) * 1.4;
+              p.svx += Math.cos(wAngle) * 58 * dt;
+              p.svy += Math.sin(wAngle) * 58 * dt;
+
+              // Interactive cursor sweep across the whole webpage
+              if (globalPointerActive) {
+                const cdx = p.sx - globalCursorX;
+                const cdy = p.sy - globalCursorY;
+                const cdist = Math.hypot(cdx, cdy);
+                if (cdist < cursorInfluenceRadius && cdist > 0.5) {
+                  const inf = (1 - cdist / cursorInfluenceRadius) ** 1.4;
+                  const ux = cdx / cdist;
+                  const uy = cdy / cdist;
+                  p.svx += (ux * 520 - uy * 260 * p.swirlDir) * inf * dt;
+                  p.svy += (uy * 520 + ux * 260 * p.swirlDir) * inf * dt;
+                  if (nearOverlayIndices.length < 34) {
+                    nearOverlayIndices.push(idx);
+                  }
+                }
+              }
+
+              p.sx += p.svx * dt;
+              p.sy += p.svy * dt;
+
+              // Soft elastic bounce off screen borders
+              if (p.sx < margin) {
+                p.sx = margin;
+                p.svx = Math.abs(p.svx) * 0.85;
+              } else if (p.sx > vw - margin) {
+                p.sx = vw - margin;
+                p.svx = -Math.abs(p.svx) * 0.85;
+              }
+              if (p.sy < margin) {
+                p.sy = margin;
+                p.svy = Math.abs(p.svy) * 0.85;
+              } else if (p.sy > vh - margin) {
+                p.sy = vh - margin;
+                p.svy = -Math.abs(p.svy) * 0.85;
+              }
+            } else {
+              // Phase: 'returning' — gradually peel back to live Fibonacci target on the orb
+              const targetX = rect.left + pt.px;
+              const targetY = rect.top + pt.py;
+
+              if (phaseTimeRef.current < p.returnDelay) {
+                // Still wandering slightly before its wave starts returning
+                const wAngle = elapsedSec * p.wanderFreq + p.wanderPhase;
+                p.svx = p.svx * Math.exp(-1.5 * dt) + Math.cos(wAngle) * 42 * dt;
+                p.svy = p.svy * Math.exp(-1.5 * dt) + Math.sin(wAngle) * 42 * dt;
+                p.sx += p.svx * dt;
+                p.sy += p.svy * dt;
+              } else {
+                const localT = Math.min(
+                  1,
+                  (phaseTimeRef.current - p.returnDelay) /
+                    (RETURN_DURATION - p.returnDelay),
+                );
+                const toX = targetX - p.sx;
+                const toY = targetY - p.sy;
+                const dist = Math.hypot(toX, toY);
+
+                // Escalating homing attraction + fading spiral arc
+                const accel = 8 + localT * 34;
+                const velDamp = Math.exp(-(4.2 + localT * 6.5) * dt);
+                const swirlFade = Math.max(0, 1 - localT * 1.15);
+                const ux = dist > 0.5 ? toX / dist : 0;
+                const uy = dist > 0.5 ? toY / dist : 0;
+
+                p.svx =
+                  p.svx * velDamp +
+                  (toX * accel - uy * swirlFade * 110 * p.swirlDir) * dt;
+                p.svy =
+                  p.svy * velDamp +
+                  (toY * accel + ux * swirlFade * 110 * p.swirlDir) * dt;
+
+                p.sx += p.svx * dt;
+                p.sy += p.svy * dt;
+
+                // Smooth final snap at tail end so lock-in is seamless
+                if (localT > 0.78) {
+                  const snap = ((localT - 0.78) / 0.22) * 0.35;
+                  p.sx += (targetX - p.sx) * snap;
+                  p.sy += (targetY - p.sy) * snap;
+                }
+              }
+            }
+
+            const starScale = phaseRef.current === 'exploded' ? 1.32 : 1.18;
+            const radius = pt.radius * starScale;
+            const haloRadius = radius * (isLightMode ? 2.2 : 2.9);
+            const haloAlpha = Math.min(0.28, pt.alpha * (isLightMode ? 0.16 : 0.22));
+
+            octx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${haloAlpha.toFixed(3)})`;
+            octx.beginPath();
+            octx.arc(p.sx, p.sy, haloRadius, 0, Math.PI * 2);
+            octx.fill();
+
+            octx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${Math.min(1, pt.alpha + 0.18).toFixed(3)})`;
+            octx.beginPath();
+            octx.arc(p.sx, p.sy, radius, 0, Math.PI * 2);
+            octx.fill();
+          }
+
+          // Connect nearby wandering stars near cursor
+          if (nearOverlayIndices.length >= 2) {
+            octx.lineWidth = 0.7;
+            const maxLink = 105;
+            for (let i = 0; i < nearOverlayIndices.length; i++) {
+              const idxA = nearOverlayIndices[i];
+              const pA = particles[idxA];
+              const cA = projected[idxA];
+              for (let j = i + 1; j < nearOverlayIndices.length; j++) {
+                const pB = particles[nearOverlayIndices[j]];
+                const d = Math.hypot(pA.sx - pB.sx, pA.sy - pB.sy);
+                if (d < maxLink) {
+                  const lineAlpha = (1 - d / maxLink) * (isLightMode ? 0.22 : 0.18);
+                  octx.strokeStyle = `rgba(${cA.r}, ${cA.g}, ${cA.b}, ${lineAlpha.toFixed(3)})`;
+                  octx.beginPath();
+                  octx.moveTo(pA.sx, pA.sy);
+                  octx.lineTo(pB.sx, pB.sy);
+                  octx.stroke();
+                }
               }
             }
           }
-          ctx.restore();
-        }
-      }
 
-      // Draw luminous particles
-      ctx.save();
-      ctx.globalCompositeOperation = isLightMode ? 'source-over' : 'lighter';
-
-      for (let k = 0; k < drawOrder.length; k++) {
-        const pt = projected[drawOrder[k]];
-
-        // Soft outer halo for prominent front dots
-        if (pt.depthNorm > 0.56 || pt.sparkBoost > 0.25) {
-          const haloRadius = pt.radius * (isLightMode ? 2.1 : 2.8);
-          const haloAlpha = pt.alpha * (isLightMode ? 0.14 : 0.18);
-          ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${haloAlpha.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(pt.px, pt.py, haloRadius, 0, Math.PI * 2);
-          ctx.fill();
+          octx.restore();
         }
 
-        // Crisp core particle
-        ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${pt.alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(pt.px, pt.py, pt.radius, 0, Math.PI * 2);
-        ctx.fill();
+        if (
+          phaseRef.current === 'exploded' &&
+          phaseTimeRef.current >= EXPLODE_DURATION
+        ) {
+          phaseRef.current = 'returning';
+          phaseTimeRef.current = 0;
+        } else if (
+          phaseRef.current === 'returning' &&
+          phaseTimeRef.current >= RETURN_DURATION
+        ) {
+          for (let i = 0; i < particles.length; i++) {
+            particles[i].dx = 0;
+            particles[i].dy = 0;
+            particles[i].vx = 0;
+            particles[i].vy = 0;
+          }
+          phaseRef.current = 'idle';
+          phaseTimeRef.current = 0;
+          setSupernovaActive(false);
+        }
       }
-
-      ctx.restore();
 
       rafId = window.requestAnimationFrame(renderFrame);
     };
@@ -678,6 +1057,9 @@ export function AureusOrbCanvas({
       resizeObserver.disconnect();
       attrObserver.disconnect();
       motionQuery.removeEventListener('change', onMotionChange);
+      window.removeEventListener('resize', resizeCanvas);
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      document.removeEventListener('mouseleave', handleWindowPointerOut);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       pointerTarget.removeEventListener('pointermove', handlePointerMove);
       pointerTarget.removeEventListener('pointerleave', handlePointerLeave);
@@ -685,31 +1067,79 @@ export function AureusOrbCanvas({
   }, [pointerContainerRef]);
 
   const handleTriggerPulse = () => {
+    const now = performance.now();
+    colorPhaseBoostRef.current += 0.25;
+
+    if (reducedMotionRef.current || phaseRef.current !== 'idle') {
+      rippleProgressRef.current = 0;
+      themePulseRef.current = 1;
+      window.dispatchEvent(
+        new CustomEvent('mythos:aurora-pulse', { detail: { strength: 1.0 } }),
+      );
+      return;
+    }
+
+    const recent = clickHistoryRef.current.filter(
+      (ts) => now - ts <= CLICK_WINDOW_MS,
+    );
+    recent.push(now);
+    clickHistoryRef.current = recent;
+
+    const charge = Math.min(
+      1,
+      Math.max(0, (recent.length - 1) / (SUPERNOVA_CLICK_THRESHOLD - 1)),
+    );
+    overchargeRef.current = Math.max(overchargeRef.current, charge);
     rippleProgressRef.current = 0;
     themePulseRef.current = 1;
-    colorPhaseBoostRef.current += 0.25;
-    window.dispatchEvent(new CustomEvent('mythos:aurora-pulse'));
+
+    window.dispatchEvent(
+      new CustomEvent('mythos:aurora-pulse', {
+        detail: { strength: 0.75 + charge * 0.55 },
+      }),
+    );
+
+    if (recent.length >= SUPERNOVA_CLICK_THRESHOLD) {
+      clickHistoryRef.current = [];
+      phaseRef.current = 'imploding';
+      phaseTimeRef.current = 0;
+      setSupernovaActive(true);
+    }
   };
 
   return (
-    <div
-      ref={wrapperRef}
-      onClick={handleTriggerPulse}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          handleTriggerPulse();
-        }
-      }}
-      role="button"
-      tabIndex={0}
-      aria-label={ariaLabel}
-      className={`relative cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 rounded-full ${className}`}
-    >
-      <canvas
-        ref={canvasRef}
-        className="block h-full w-full pointer-events-none"
-      />
-    </div>
+    <>
+      <div
+        ref={wrapperRef}
+        onClick={handleTriggerPulse}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleTriggerPulse();
+          }
+        }}
+        role="button"
+        tabIndex={0}
+        title={tooltip}
+        aria-label={ariaLabel}
+        className={`relative cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 rounded-full ${className}`}
+      >
+        <canvas
+          ref={canvasRef}
+          className="block h-full w-full pointer-events-none"
+        />
+      </div>
+
+      {supernovaActive && typeof document !== 'undefined'
+        ? createPortal(
+            <canvas
+              ref={overlayCanvasRef}
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 z-40 h-full w-full"
+            />,
+            document.body,
+          )
+        : null}
+    </>
   );
 }

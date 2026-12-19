@@ -309,8 +309,13 @@ export function AuroraBackground({
       targetMouseY = Math.max(0, Math.min(1, 1 - touch.clientY / h));
     };
 
-    const handleExternalPulse = () => {
-      pulseRef.current = 1.0;
+    const handleExternalPulse = (e: Event) => {
+      const detail = (e as CustomEvent<{ strength?: number }>).detail;
+      const strength =
+        typeof detail?.strength === 'number' && Number.isFinite(detail.strength)
+          ? Math.max(0.2, detail.strength)
+          : 1.0;
+      pulseRef.current = Math.min(1.8, Math.max(pulseRef.current, strength));
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
