@@ -23,6 +23,7 @@ import type {
   LanguageId,
   WorldThemeId,
 } from '../types/game';
+import { AureusOrbCanvas } from './AureusOrbCanvas';
 import { HomePwaCard } from './PwaInstallBanner';
 
 interface SanctuaryHomeProps {
@@ -72,6 +73,7 @@ export function SanctuaryHome({
 }: SanctuaryHomeProps) {
   const copy = UI_COPY[language];
   const { tr } = useI18n();
+  const heroSectionRef = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [freeformOpen, setFreeformOpen] = useState(false);
@@ -89,8 +91,22 @@ export function SanctuaryHome({
   return (
     <main className="animate-view-enter relative z-10 mx-auto max-w-[1280px] px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
       {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/90 p-7 shadow-[var(--shadow-elevated)] backdrop-blur-md sm:p-12">
-        <div className="max-w-2xl">
+      <section
+        ref={heroSectionRef}
+        className="relative overflow-hidden rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/90 p-7 shadow-[var(--shadow-elevated)] backdrop-blur-md sm:p-12"
+      >
+        {/* Soft non-interactive golden corner ambient glow behind the orb */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full opacity-35 blur-3xl"
+          style={{
+            background:
+              'radial-gradient(circle, var(--accent-glow) 0%, transparent 70%)',
+          }}
+        />
+
+        <div className="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px] lg:gap-8">
+          <div className="max-w-2xl">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-medium text-[var(--accent)]">
             <Sparkles className="h-3.5 w-3.5" />
             <span>
@@ -245,6 +261,28 @@ export function SanctuaryHome({
               </div>
             </div>
           ) : null}
+          </div>
+
+          {/* Interactive Aureus Living Orb (Gemini 4 style, responsive single mount) */}
+          <div className="order-first flex flex-col items-center justify-center lg:order-last">
+            <AureusOrbCanvas
+              theme={previewTheme}
+              pointerContainerRef={heroSectionRef}
+              ariaLabel={tr(
+                'Orbe interativo do Sistema Áureo — mova o mouse ou clique para pulsar cores',
+                'Interactive Aureus System orb — move cursor or click to pulse colors',
+                'Orbe interactif du Système Doré — déplacez le curseur ou cliquez pour pulser',
+              )}
+              className="h-[210px] w-[210px] sm:h-[250px] sm:w-[250px] lg:h-[330px] lg:w-[330px] xl:h-[390px] xl:w-[390px]"
+            />
+            <span className="pointer-events-none -mt-1 font-mono-tech text-[10px] tracking-[0.2em] text-[var(--text-muted)]/80 uppercase">
+              {tr(
+                'Sistema Áureo · Clique para pulsar',
+                'Aureus System · Click to pulse',
+                'Système Doré · Cliquer pour pulser',
+              )}
+            </span>
+          </div>
         </div>
 
         {/* Adaptive Theme Preview Strip */}
